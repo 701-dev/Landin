@@ -1,0 +1,86 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/mem
+import core/text
+
+image: type = struct
+    elf: []u8
+    d: sections
+    programs: u64
+    count: u64
+    p: firmware.profile
+    device: []u8
+    used: []bool
+    v: []u64
+    out: hosted.output
+end image
+
+--  PT_LOAD physical addresses describe the bytes present before reset.
+--  For startup code also require the same virtual address.
+loaded: (c: image, address: u64, size: u64, in_place: bool) -> (offset: u64) ! mem.out_of_bounds =
+    for i in u64(0)..<c.count do
+        h := c.programs + i * 32
+        first := try word(c.elf, h + 12)
+        length := try word(c.elf, h + 16)
+        if try word(c.elf, h) == 1 and address >= first and address + size <= first + length and
+          (not in_place or try word(c.elf, h + 8) == first) then
+            offset = try word(c.elf, h + 4) + address - first
+            fail mem.out_of_bounds when offset + size > u64(lenof c.elf)
+            return
+        end if
+    end for
+    offset = absent
+end loaded
+
+check: (elf: []u8, p: firmware.profile, device: []u8, used: []bool, o: hosted.output) -> none ! problem =
+    mut machine: u64 = 40
+    mut arch: []u8 = "Arm"
+    if firmware.is_rv32(p.cpu) then
+        machine = 243
+        arch = "RISC-V"
+    elsif firmware.is_xtensa(p.cpu) then
+        machine = 94
+        arch = "Xtensa"
+    end if
+    if lenof elf < 52 or not text.equal_bytes(elf[0..<6], "\x7fELF\x01\x01") or
+      try half(elf, 16) <> 2 or try half(elf, 18) <> machine then
+        try hosted.append(o, "the linked image is not a 32-bit little-endian ")
+        try hosted.append(o, arch)
+        try deny(o, " executable")
+    end if
+    d := try directory(elf)
+    fail mem.out_of_bounds when lenof p.regions > 16
+    mut values: [104]u64 = [of absent]
+    at_zero := try read_symbols(elf, d, p, values)
+    v: []u64 = values[0..<lenof startup_names + 5 * lenof p.regions]
+    try need_symbols(p, used, v, o)
+    c: image = (elf: elf, d: d, programs: try word(elf, 28), count: try half(elf, 44),
+                p: p, device: device, used: used, v: v, out: o)
+    try vectors(c)
+    try stack(c)
+    if p.ram then
+        try ram_layout(c)
+    end if
+    try initialized(c)
+    if lenof at_zero > 0 then
+        try hosted.append(o, "clause 5, address zero: ")
+        try hosted.append(o, at_zero)
+        try deny(o, " is at address zero, where a pointer is null; the derived script leaves the first eight bytes of a section there unused")
+    end if
+end check
+
+--  Validate the selected layout and its used regions against the linked
+--  image. Append just the first broken clause, nothing for a valid image.
+public contract_fault: (elf: []u8, p: firmware.profile, device: []u8, used: []bool, out: hosted.output)
+                      -> none ! syntax.no_room =
+    start := out.used[0]
+    check(elf, p, device, used, out) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        if reason == mem.out_of_bounds then
+            out.used[0] = start
+            try hosted.append(out, "the linked image is not a well-formed ELF executable")
+        end if
+        return
+    end
+end contract_fault

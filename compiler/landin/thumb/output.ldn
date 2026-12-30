@@ -25,6 +25,7 @@ context: type = struct
     plan: frames.context
     p: cortex.context
     item: usize
+    placed: bool
     data_prefix: usize
     serial: []mut usize
     frame: frames.frame

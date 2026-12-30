@@ -1,0 +1,885 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  A report may use a complete expression or the anchor of a
+--  declaration. Prefer a full span over an enclosing node's anchor.
+flow_site: (w: checking.table, source: usize, first: usize, limit: usize) -> (key: usize) =
+    key = 0
+    return when source == 0
+    tree := w.store.trees[source - 1]
+    for i in tree.start..<tree.start + tree.nodes do
+        item := w.store.items[i]
+        if item.first == first and item.limit == limit then
+            key = i + 1
+            return
+        elsif item.anchor == first and item.after == limit then
+            key = i + 1
+        end if
+    end for
+end flow_site
+
+flow_name: (w: checking.table, key: usize) -> (name: []u8 from w) =
+    name = ""
+    return when key == 0
+    name = scanning.spelling(w.names, w.store.items[key - 1].name) else []
+end flow_name
+
+flow_labels: (w: checking.table, issue: modules.issue, errors: hosted.output,
+              label: []u8, note: []u8) -> none ! failure =
+    try hosted.append(errors, "\n")
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    errors.used[0] = diagnostics.finish(errors.bytes,
+        diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
+    if issue.related <> 0 and lenof label <> 0 then
+        other := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+        errors.used[0] = diagnostics.finish(errors.bytes,
+            diagnostics.label(errors.bytes, errors.used[0], other, issue.start, issue.stop, label))
+    end if
+    try hosted.append(errors, "  = note: ")
+    try hosted.append(errors, note)
+end flow_labels
+
+flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    code := issue.code
+    handled = code == 302 or code == 303 or (code >= 310 and code <= 316) or (code >= 331 and code <= 333) or code == 337 or code == 348
+    return when not handled
+    try hosted.append(errors, "error[L0")
+    try hosted.decimal(errors, u128(code))
+    try hosted.append(errors, "]: ")
+    context := w.contexts[index]
+    a := usize(context.actual)
+    b := usize(context.expected)
+    key := flow_site(w, issue.source, issue.first, issue.limit)
+    other := flow_site(w, issue.related, issue.start, issue.stop)
+    if code == 310 then
+        try missing_fields(w, issue, errors, key, other)
+    elsif code == 314 then
+        try escape_report(w, issue, errors, a, b, context.secondary)
+    elsif code == 315 then
+        try loan_report(w, issue, errors, a, b, other, key)
+    elsif code == 316 then
+        try source_report(w, issue, errors, a, b, context.secondary)
+        try expression_instance(w, context.job, errors)
+    elsif code == 302 then
+        try assignment_report(w, issue, errors, a, b, key, other)
+    elsif code == 303 then
+        try place_report(w, issue, errors, context.primary, context.secondary, b)
+    elsif code == 337 then
+        try place_report(w, issue, errors, key, if a == 0 then other else a end if, b)
+    elsif code == 331 or code == 332 then
+        try control_report(w, issue, errors, key, other)
+    elsif code == 313 then
+        if key <> 0 and w.store.items[key - 1].kind == syntax.k_type_application then
+            try hosted.append(errors, "this nominal instance would contain itself by value")
+            if other <> 0 and w.store.items[other - 1].kind <> syntax.k_struct_body then
+                try flow_labels(w, issue, errors, "the substituted by-value use", "D137: identity-only mentions do not request layout, but this substituted value site does")
+            else
+                try flow_labels(w, issue, errors, if a == 0 then "the template that holds it by value" else "the recursive template field type" end if, "D137: a finite nominal value layout cannot include itself by value")
+            end if
+        elsif key <> 0 and w.store.items[key - 1].kind == syntax.k_struct_body then
+            try hosted.append(errors, "this nominal instance would contain itself by value")
+            try flow_labels(w, issue, errors, "the by-value use", "D137: a finite nominal value layout cannot include itself by value")
+        else
+            try hosted.append(errors, "this nominal value layout eventually contains itself by value")
+            try flow_labels(w, issue, errors, "the nominal struct body being laid out", "D137: a finite nominal value layout cannot include itself by value")
+        end if
+    elsif code == 348 then
+        try traversal_report(w, issue, errors, a, b)
+    else
+        try match_report(w, issue, errors, key, other, a, b)
+    end if
+    try hosted.append(errors, "\n")
+end flow_report
+
+escape_report: (w: checking.table, issue: modules.issue, errors: hosted.output, origin: usize, formal: usize, other: usize) -> none ! failure =
+    if origin == 0 and formal == 0 then
+        try hosted.append(errors, "this returned reference still has frame origin")
+    elsif origin == 0 then
+        try hosted.append(errors, "this frame-origin reference is kept in storage declared before it, which it may not outlive")
+    elsif origin == checking.thread_origin then
+        try hosted.append(errors, "this address of a thread's `link(thread)` instance cannot be kept in module storage")
+        try flow_labels(w, issue, errors, "the module binding every thread reads", "D772: an instance ends with its thread, and another thread could read the address after it; keep it in a local, or pass it as an argument")
+        return
+    elsif origin == checking.frame_origin then
+        if formal == 0 then
+            try hosted.append(errors, "this frame-origin reference cannot be stored in storage outside this frame")
+        elsif w.store.items[formal - 1].escapes <> 0 then
+            try hosted.append(errors, "this frame-origin reference cannot be retained beyond the call")
+        else
+            try hosted.append(errors, "this frame-origin reference cannot be kept in storage that outlives this frame")
+        end if
+    elsif formal == 0 and other <> 0 and w.store.items[other - 1].kind == syntax.k_parameter and w.store.items[other - 1].slots > 1 then
+        try hosted.append(errors, "this parameter may be kept only in the storage its `escaping into` names")
+    elsif formal == 0 then
+        try hosted.append(errors, "this non-escaping parameter cannot be retained in storage belonging to another origin")
+    elsif w.store.items[formal - 1].escapes <> 0 then
+        try hosted.append(errors, "this parameter is non-escaping, so its reference cannot be retained by the called function")
+    else
+        try hosted.append(errors, "this parameter is non-escaping, so its reference cannot be kept in another parameter's storage")
+    end if
+    try flow_labels(w, issue, errors, "the shorter-lived reference source", "[0770]/[0780]: frame references cannot escape and a retained parameter is declared `escaping`")
+    if formal <> 0 and other <> 0 and w.store.items[other - 1].kind == syntax.k_parameter and w.store.items[other - 1].convention == 1 then
+        try hosted.append(errors, ", here `escaping inout ")
+        try hosted.append(errors, flow_name(w, other))
+        try hosted.append(errors, ":`")
+    elsif origin == 0 then
+        if formal == 0 then
+            try hosted.append(errors, "; return a view of caller-supplied storage and declare the result `from` that parameter")
+        else
+            try hosted.append(errors, "; of two locals the one declared earlier lives longer, so declare what this refers to before the storage that keeps it")
+        end if
+    end if
+end escape_report
+
+source_report: (w: checking.table, issue: modules.issue, errors: hosted.output, param: usize, outside: usize, result: usize) -> none ! failure =
+    name := flow_name(w, result)
+    source := flow_name(w, param)
+    label: []u8 = "the named return and its declared sources"
+    if outside <> 0 and outside == param then
+        try hosted.append(errors, "the returned reference views `")
+        try hosted.append(errors, source)
+        try hosted.append(errors, "`'s storage, not something `")
+        try hosted.append(errors, source)
+        try hosted.append(errors, "` holds")
+        try flow_labels(w, issue, errors, label, "D1369: `from held ")
+        try hosted.append(errors, source)
+        try hosted.append(errors, "` is read out of an element `")
+        try hosted.append(errors, source)
+        try hosted.append(errors, "` holds, through a pointer or by an index; write `from ")
+        try hosted.append(errors, source)
+        try hosted.append(errors, "` for a view of its storage")
+    elsif outside <> 0 then
+        try hosted.append(errors, "this writable `from` result also carries an independent storage origin")
+        if outside == result then
+            try flow_labels(w, issue, errors, label, "[0790]/D222: pass each alternative as an explicit source, or return it separately")
+            return
+        end if
+        try flow_labels(w, issue, errors, label, "[0790]/D222: `")
+        try hosted.append(errors, flow_name(w, outside))
+        try hosted.append(errors, "` is module storage, which needs no `from`; ")
+        if param <> 0 then
+            try hosted.append(errors, "return it in a result of its own, apart from the one that derives from a parameter, or read and write it where it is chosen instead of returning it")
+        else
+            try hosted.append(errors, "declare the result without one, or return storage that derives from the parameters it names")
+        end if
+    elsif result <> 0 and w.store.items[result - 1].slots == 1 then
+        try hosted.append(errors, "return `")
+        try hosted.append(errors, name)
+        try hosted.append(errors, "` derives from parameter storage but has no `from` clause")
+        try flow_labels(w, issue, errors, label, "[0790]: add `from ")
+        try hosted.append(errors, source)
+        try hosted.append(errors, "` after the type of return `")
+        try hosted.append(errors, name)
+        try hosted.append(errors, "`; every returning body edge must agree with those sources")
+    else
+        try hosted.append(errors, "the returned reference does not derive from exactly the parameters named by its `from` clause")
+        try flow_labels(w, issue, errors, label, "[0790]: the `from` clause of return `")
+        try hosted.append(errors, name)
+        try hosted.append(errors, "` and every returning body edge must name the same sources")
+        if param <> 0 then
+            try hosted.append(errors, "; this edge derives from ")
+            try hosted.append(errors, source)
+        end if
+    end if
+end source_report
+
+loan_report: (w: checking.table, issue: modules.issue, errors: hosted.output, formal: usize, path: usize, other: usize, key: usize) -> none ! failure =
+    if formal == 0 then
+        try hosted.append(errors, "this may replace a variant while its payload storage is still in use")
+        try flow_labels(w, issue, errors, "the live payload alias or derived view", "D78/D85: payload aliases refer to the selected case's storage")
+        return
+    end if
+    sink_mode := w.store.items[formal - 1].convention == 2
+    param := flow_name(w, formal)
+    call := w.store.items[path - 1]
+    loop_view := call.kind == syntax.k_for_statement
+    named := not loop_view and call.kind <> syntax.k_call and call.kind <> syntax.k_labeled_application
+    holder := other
+    same_call := not named and issue.start >= call.first and issue.stop <= call.limit
+    if sink_mode then
+        try hosted.append(errors, "this argument is passed `sink`, so the call may take its storage while ")
+    else
+        try hosted.append(errors, "this argument is passed `inout`, so the call may change its storage while ")
+    end if
+    mut label: []u8 = ""
+    if named then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, flow_name(w, holder))
+        try hosted.append(errors, "` still views it")
+        label = "the live derived view"
+    elsif loop_view then
+        try hosted.append(errors, "the `for` loop around it is still walking a view of it")
+        label = "the view the loop walks"
+    elsif same_call then
+        try hosted.append(errors, "another argument of the same call still views it")
+        label = "the argument that views it"
+    else
+        try hosted.append(errors, "a view taken earlier in this expression is still in use")
+        label = "the view taken before the call"
+    end if
+    try flow_labels(w, issue, errors, label, "[0800]/[0830]: the ")
+    try hosted.append(errors, if sink_mode then "`sink`" else "`inout`" end if)
+    try hosted.append(errors, " parameter `")
+    try hosted.append(errors, param)
+    try hosted.append(errors, "` locks its argument whether or not the routine writes it; ")
+    if named then
+        try hosted.append(errors, "finish with `")
+        try hosted.append(errors, flow_name(w, holder))
+        try hosted.append(errors, "` before the call and take it again after")
+    elsif loop_view then
+        try hosted.append(errors, "make the call after the loop, leave the loop straight after the call, or loop over an index and read each element as it is needed")
+    elsif same_call then
+        try hosted.append(errors, "copy what the other argument views into storage of its own before the call")
+    else
+        try hosted.append(errors, "make this call first, in a statement of its own, and take the view after it")
+    end if
+    if not sink_mode then
+        try hosted.append(errors, ", or, if the routine only reads it, declare `")
+        try hosted.append(errors, param)
+        try hosted.append(errors, "` without `inout`")
+    end if
+    if named and key <> 0 and holder <> 0 then
+        try explain_path(w, errors, path, key, holder)
+    end if
+end loan_report
+
+--  Only the prefix of ordinary fields is separable. The checker
+--  supplies that prefix for the loan at the conflicting call.
+explain_path: (w: checking.table, errors: hosted.output, path: usize, key: usize, holder: usize) -> none ! failure =
+    return when w.rows[w.rows[path].typed].kind == checking.variant_kind
+    mut view := path
+    mut owner := holder
+    mut sibling := false
+    if w.store.items[holder - 1].kind == syntax.k_binding then
+        init := checking.child(w, holder, 2)
+        if init <> 0 and w.store.items[path - 1].kind == syntax.k_binding then
+            return when w.store.items[init - 1].kind == syntax.k_call or w.store.items[init - 1].kind == syntax.k_labeled_application
+        end if
+        if init <> 0 and w.store.items[init - 1].kind == syntax.k_address_of then
+            local := checking.child(w, init, 1)
+            sibling = w.store.items[local - 1].kind == syntax.k_member_selection and w.store.items[path - 1].kind == syntax.k_binding
+            d := w.meanings[local - 1].bound
+            if d <> 0 and w.store.items[local - 1].kind == syntax.k_name_reference then
+                through := checking.declared(w, d)
+                if w.store.items[through - 1].kind == syntax.k_binding then
+                    part := checking.child(w, through, 2)
+                    if part <> 0 and w.store.items[part - 1].kind == syntax.k_member_selection then
+                        owner = through
+                        view = part
+                    end if
+                end if
+            end if
+        end if
+    end if
+    mut actual := key
+    while w.store.items[actual - 1].kind == syntax.k_element_index do actual = checking.child(w, actual, 1) end while
+    b := w.store.items[view - 1]
+    return when w.rows[view].source == 0 or w.rows[actual].source <> w.rows[view].source
+    mut fields: usize = 0
+    mut at := actual
+    while w.store.items[at - 1].kind == syntax.k_member_selection and w.meanings[at - 1].bound == 0 do
+        inc fields
+        at = checking.child(w, at, 1)
+    end while
+    mut depth: usize = 0
+    mut base := view
+    while w.store.items[base - 1].kind == syntax.k_member_selection and w.meanings[base - 1].bound == 0 do
+        inc depth
+        base = checking.child(w, base, 1)
+    end while
+    return when fields == depth or (b.kind <> syntax.k_member_selection and fields == 0)
+    return when w.store.items[base - 1].name <> w.store.items[at - 1].name
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[view].source)
+    try hosted.append(errors, "; `")
+    try hosted.append(errors, flow_name(w, owner))
+    if sibling then
+        try hosted.append(errors, "` reaches `")
+        try hosted.append(errors, flow_name(w, base))
+        try hosted.append(errors, "`, and a reference stored in `")
+        try hosted.append(errors, flow_name(w, base))
+        try hosted.append(errors, "` may point into `")
+        part := w.store.items[actual - 1]
+        try hosted.append(errors, snap.text[part.first..<part.limit])
+        try hosted.append(errors, "`")
+    elsif depth == 0 then
+        try hosted.append(errors, "` views all of `")
+        try hosted.append(errors, flow_name(w, base))
+        try hosted.append(errors, "`")
+    else
+        try hosted.append(errors, "` views `")
+        try hosted.append(errors, snap.text[b.first..<b.limit])
+        if depth > fields then
+            try hosted.append(errors, "`, a part of the argument")
+        else
+            try hosted.append(errors, "`, which contains the argument")
+        end if
+    end if
+end explain_path
+
+--  A binding's initializer includes reads inside its arguments and
+--  aggregate literals. A statement in a nested block has its own context.
+array_initializer: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    mut p := expression_parent(w, key)
+    while p <> 0 do
+        kind := expression_kind(w, p)
+        yes = kind == syntax.k_binding or kind == syntax.k_destructuring_binding
+        return when yes or kind == syntax.k_block or kind == syntax.k_assignment
+        p = expression_parent(w, p)
+    end while
+end array_initializer
+
+array_read_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, part: usize) -> none ! failure =
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    if expression_kind(w, part) == syntax.k_element_index then
+        base := w.store.items[checking.child(w, part, 1) - 1]
+        position := checking.assignment_index(w, checking.child(w, part, 2))
+        try hosted.append(errors, "`")
+        try hosted.append(errors, snap.text[base.first..<base.limit])
+        if position.kind == 0 then
+            try hosted.append(errors, "` is read at a computed index and no path that arrives assigned it as a whole")
+            try flow_labels(w, issue, errors, "declared here with no value", "D22: a computed local array read requires the whole-array fact, because D19's element facts are compiler-known positions")
+        else
+            try hosted.append(errors, "[")
+            try hosted.decimal(errors, position.magnitude)
+            try hosted.append(errors, "]` is read here and a path that arrives has not assigned it")
+            try flow_labels(w, issue, errors, "declared here with no value", "D19: compiler-known elements of a local array are assigned independently")
+        end if
+    else
+        try hosted.append(errors, "the whole of `")
+        try hosted.append(errors, snap.text[issue.first..<issue.limit])
+        try hosted.append(errors, "` is read here and a path that arrives has not assigned every element")
+        if array_initializer(w, key) then
+            try flow_labels(w, issue, errors, "declared here with no value", "D21: a local array initializer reads every element of its source")
+        else
+            try flow_labels(w, issue, errors, "declared here with no value", "D20: copying a local array reads every element")
+        end if
+    end if
+end array_read_report
+
+assignment_report: (w: checking.table, issue: modules.issue, errors: hosted.output, result: usize, site: usize, key: usize, other: usize) -> none ! failure =
+    if expression_kind(w, site) == syntax.k_field or expression_kind(w, site) == syntax.k_variant_part then
+        try hosted.append(errors, "the whole of `")
+        try hosted.append(errors, flow_name(w, result))
+        try hosted.append(errors, "` is read here and a path that arrives has not assigned its `")
+        try hosted.append(errors, flow_name(w, site))
+        try hosted.append(errors, "`")
+    elsif result <> 0 then
+        name := flow_name(w, result)
+        kind := w.store.items[site - 1].kind
+        if w.store.items[result - 1].kind == syntax.k_parameter then
+            try hosted.append(errors, "this returns with a place sunk out of an `inout` parameter still dead")
+            try flow_labels(w, issue, errors, "the `inout` parameter", "[0910]: a consumed part of `inout` must be assigned again before return")
+            return
+        elsif kind == syntax.k_binding or kind == syntax.k_destructured_name then
+            try hosted.append(errors, "this declares a new `")
+            try hosted.append(errors, name)
+            try hosted.append(errors, "`, so the return of that name is never assigned")
+            try flow_labels(w, issue, errors, "the return it hides", "[1840]: a binding in a body hides the return it shares a name with; assign the return with `")
+            try hosted.append(errors, name)
+            try hosted.append(errors, " = ...`")
+            return
+        elsif issue.stop == w.store.items[result - 1].limit then
+            try hosted.append(errors, "this returns a result with a consumed place still dead")
+            try flow_labels(w, issue, errors, "the named result", "[0910]: a sunk result must be assigned again before return")
+            return
+        elsif kind == syntax.k_return_statement then
+            try hosted.append(errors, "this returns, and a path that arrives has not assigned the return `")
+        else
+            try hosted.append(errors, "this function can reach its `end` without assigning the return")
+            if kind == syntax.k_function_declaration then
+                body := checking.child(w, site, 3)
+                block := w.store.items[body - 1]
+                if block.kind == syntax.k_block and block.slots > 1 then
+                    last := checking.child(w, body, block.slots)
+                    if w.store.items[last - 1].kind == syntax.k_binding then
+                        init := checking.child(w, last, 2)
+                        if init <> 0 and w.store.items[init - 1].continued_end <> 0 then
+                            try hosted.append(errors, ", because its last line continues the line above it [1750] and gives no value to")
+                        end if
+                    end if
+                end if
+            end if
+            try hosted.append(errors, " `")
+        end if
+        try hosted.append(errors, name)
+        try hosted.append(errors, "`")
+    elsif other <> 0 and (w.store.items[other - 1].kind == syntax.k_call or w.store.items[other - 1].kind == syntax.k_labeled_application) then
+        try hosted.append(errors, "this place was consumed by `sink` and has not been assigned again")
+        try flow_labels(w, issue, errors, "consumed here", "[0910]: a sunk place is dead until assignment")
+        return
+    else
+        --  Selections below an element still require that element's fact.
+        mut part := key
+        while expression_kind(w, part) == syntax.k_member_selection do
+            part = checking.child(w, part, 1)
+        end while
+        if expression_kind(w, part) == syntax.k_element_index or (key <> 0 and w.rows[w.rows[key].typed].kind == checking.fixed_array) then
+            try array_read_report(w, issue, errors, key, part)
+            return
+        end if
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+        name := snap.text[issue.first..<issue.limit]
+        try hosted.append(errors, "`")
+        try hosted.append(errors, name)
+        try hosted.append(errors, "` is read here and a path that arrives has not assigned it")
+    end if
+    try flow_labels(w, issue, errors, "declared here with no value", "[1910]: a name must be assigned on every path; only written Boolean literals fix an `if` condition for this check")
+end assignment_report
+
+--  Inserting `mut` at the name must affect just this binding and
+--  must not follow a modifier such as `public`.
+can_mark_mutable: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    item := checking.node(w, key)
+    return when item.shares <> 0 or item.first <> item.anchor
+    index := w.meanings[key - 1].declared
+    return when index == 0
+    d := w.declarations[index - 1]
+    if index < lenof w.declarations and w.declarations[index].source == d.source and w.declarations[index].inside == d.inside then
+        next := checking.node(w, checking.declared(w, index + 1))
+        return when next.kind == syntax.k_binding and next.shares <> 0
+    end if
+    yes = true
+end can_mark_mutable
+
+place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize, formal: usize) -> none ! failure =
+    mut k: usize = 0
+    mut related: usize = 0
+    if key <> 0 then k = w.store.items[key - 1].kind end if
+    if other <> 0 then related = w.store.items[other - 1].kind end if
+    if issue.code == 337 then
+        if k == syntax.k_match_binding then
+            try hosted.append(errors, "a `sink` binding consumes the matched place, and this subject is not one")
+            try flow_labels(w, issue, errors, "this matched value", "[0910]/D433: match a binding or a field of one, without a dereference or a computed index")
+        elsif related == syntax.k_parameter then
+            try hosted.append(errors, "a `sink` argument must be a place rooted in a binding, without a dereference or computed index")
+            try flow_labels(w, issue, errors, "this `sink` parameter", "[0910]: this is the boundary at which one consumed place remains provable")
+            mut matched: bool = false
+            if key <> 0 and w.meanings[key - 1].bound <> 0 then
+                decl := checking.declared(w, w.meanings[key - 1].bound)
+                if w.store.items[decl - 1].kind == syntax.k_match_binding then
+                    matched = true
+                    try hosted.append(errors, "; a `ptr` arm that consumes the matched place binds it as `ptr (sink l)` (D433)")
+                end if
+            end if
+            if not matched then try hosted.append(errors, "; copy the value into a local binding first and pass that") end if
+        elsif related == syntax.k_address_of then
+            try hosted.append(errors, "a utf8 index decodes a codepoint value, which has no address")
+            try flow_labels(w, issue, errors, "the address operation", "[0610]: take the address of a byte in the text's []u8 view instead")
+        else
+            try hosted.append(errors, "this place is already passed as an `inout` argument")
+            try flow_labels(w, issue, errors, "the first `inout` use", "[0900]: a provably identical place is not exclusive")
+        end if
+    elsif k == syntax.k_match_binding then
+        try hosted.append(errors, "this `inout` binding would write the matched value, which may not be written")
+        try flow_labels(w, issue, errors, "the matched value, which is read-only here", "[1900]/D1085: an `inout` payload binding needs what an assignment to the payload needs: a mutable binding, a named return, an `inout` parameter or a `mut` reference; bind it without `inout` to read it")
+    elsif k == syntax.k_half_open_slice or k == syntax.k_inclusive_slice then
+        try hosted.append(errors, "a range selection is a view, not a place to assign")
+        try flow_labels(w, issue, errors, "the statement it is written in", "[0570]: write its elements, or give the view to a binding and replace that")
+    elsif issue.first == issue.start and issue.source == issue.related then
+        if k == syntax.k_element_index and w.rows[w.rows[other].typed].view <> 0 then
+            try hosted.append(errors, "a utf8 index decodes a codepoint value, which is not a place")
+            try flow_labels(w, issue, errors, "the utf8 value indexed here", "[0610]: indexing reads a scalar; utf8 text is never written in place")
+        else
+            try hosted.append(errors, "this place is reached through a read-only reference")
+            try flow_labels(w, issue, errors, "the reference path starts here", "[0430]/[0570]: only `mut` reference permission permits a write")
+        end if
+    else
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
+        mut name := snap.text[issue.start..<issue.stop]
+        if related == syntax.k_recovery_clause then name = flow_name(w, other) end if
+        try hosted.append(errors, "`")
+        try hosted.append(errors, name)
+        if related == syntax.k_parameter then
+            try hosted.append(errors, "` is an `in` or `sink` parameter, so its value may not be replaced")
+            try flow_labels(w, issue, errors, "declared here", "[1900]: to change a copy, copy the value into a `mut` local; to change the caller's place, declare the parameter `inout`")
+        elsif related == syntax.k_binding and checking.traversed_collection(w, other) <> 0 then
+            try hosted.append(errors, "` is an element of read-only storage, so it may not be written")
+            try flow_labels(w, issue, errors, "declared here", "[1160]: over `[]mut T` or mutable array storage an element is a writable place, and over anything else it is not")
+        else
+            try hosted.append(errors, "` is not mutable, so it may not be written")
+            if formal <> 0 and w.rows[w.rows[key].typed].kind == checking.slice and w.rows[w.rows[key].typed].writable <> 0 then
+                try flow_labels(w, issue, errors, "declared here", "[0900]: `inout` lets the callee replace the caller's slice, so the binding passed must be `mut`. A `[]mut` parameter writes the elements without it: remove `inout` from the parameter, or declare `")
+                try hosted.append(errors, name)
+                try hosted.append(errors, "` with `mut` if the callee does replace the slice.\n  = help (guess): remove `inout`")
+                return
+            end if
+            try flow_labels(w, issue, errors, "declared here", "[1900]: mutable bindings, named returns and `inout` parameters may be written")
+            if related == syntax.k_binding and can_mark_mutable(w, other) then
+                try hosted.append(errors, "\n  = help (guess): declare `")
+                try hosted.append(errors, name)
+                try hosted.append(errors, "` with `mut`")
+            end if
+        end if
+    end if
+end place_report
+
+--  A call in the last slot of a branch may have been checked as
+--  a statement. Its value belongs to the branch or recovery as a
+--  whole. Use the actual block edge, not source-line indentation.
+tail_context: (w: checking.table, call: usize) -> (context: usize) =
+    context = 0
+    tree := w.store.trees[w.rows[call].source - 1]
+    mut body: usize = 0
+    for i in call + 1..tree.start + tree.nodes do
+        item := w.store.items[i - 1]
+        if item.kind == syntax.k_block then
+            return when checking.child(w, i, 1) <> call
+            body = i
+            break
+        end if
+    end for
+    return when body == 0
+    for i in body + 1..tree.start + tree.nodes do
+        item := w.store.items[i - 1]
+        if item.kind == syntax.k_if_statement or item.kind == syntax.k_match_statement or item.kind == syntax.k_bare_block then
+            return when item.first > w.store.items[call - 1].first
+            if checking.child(w, i, 1) == body then context = i end if
+            for j in usize(2)..item.slots do
+                arm := checking.child(w, i, j)
+                if checking.child(w, arm, 2) == body then context = i end if
+            end for
+            return
+        elsif item.kind == syntax.k_recovery_clause and checking.child(w, i, 1) == body then
+            for j in i + 1..tree.start + tree.nodes do
+                if w.store.items[j - 1].recovery == i - tree.start then
+                    head := checking.child(w, j, 1)
+                    d := w.meanings[head - 1].bound
+                    if d <> 0 and w.declarations[d - 1].sort == 0 then context = checking.declared(w, d) end if
+                    return
+                end if
+            end for
+            return
+        elsif item.kind == syntax.k_function_declaration then
+            return
+        end if
+    end for
+end tail_context
+
+control_report: (w: checking.table, report: modules.issue, errors: hosted.output, key: usize, other: usize) -> none ! failure =
+    mut issue := report
+    mut k: usize = 0
+    mut related: usize = 0
+    if key <> 0 then k = w.store.items[key - 1].kind end if
+    if other <> 0 then related = w.store.items[other - 1].kind end if
+    if issue.code == 331 and (related == syntax.k_call or related == syntax.k_labeled_application) then
+        context := tail_context(w, other)
+        if context <> 0 then
+            item := w.store.items[context - 1]
+            related = item.kind
+            issue.first = issue.start
+            issue.limit = issue.stop
+            issue.related = w.rows[context].source
+            issue.start = item.first
+            issue.stop = item.limit
+        end if
+    end if
+    if issue.code == 332 then
+        if k == syntax.k_if_statement and checking.child(w, key, 1) == 0 then
+            try hosted.append(errors, "this value-producing `if` has a fallthrough path with no value")
+            try flow_labels(w, issue, errors, "this condition has an untaken edge", "D124: every fallthrough edge of a control expression produces its joined value")
+        elsif related == syntax.k_block and w.store.items[other - 1].slots == 1 and checking.child(w, other, 1) == 0 then
+            try hosted.append(errors, "this control expression can fall through an empty block without producing a value")
+            try flow_labels(w, issue, errors, "this block is empty", "D124: an early return needs no joined value, but every fallthrough edge does")
+        elsif other == 0 and issue.stop - issue.start == 4 then
+            try hosted.append(errors, "this arm produces no value, because the `else` after its call divides the `if` rather than recovering the call")
+            try flow_labels(w, issue, errors, "this `else` divides the `if`", "[1820]: to recover from a failing call inside an `if` arm, wrap the call and its recovery in parentheses, `(call(...) else value)` or `(call(...) else begin return end)`, or bind the error with `else (problem) ... end`")
+        else
+            try hosted.append(errors, "this control block can fall through without producing a value")
+            try flow_labels(w, issue, errors, "this control expression needs a value", "D124: an early return needs no joined value, but every fallthrough edge does")
+        end if
+    elsif k == syntax.k_recovery_clause then
+        try hosted.append(errors, "this call returns a value, so `else none` leaves nothing in its place")
+        try flow_labels(w, issue, errors, "the result `else none` would leave unset", "D376, D406: give the result a value with `else value`, handle the error with `else (problem) ... end`, or pass it on with `try`; to ignore both the failure and the result, write `_ = f() else none`")
+    elsif related == syntax.k_discard then
+        try hosted.append(errors, "this hands back nothing, so there is no result to discard")
+        try flow_labels(w, issue, errors, "the discard", "[1930]: discarding is for a result, and that call has none")
+    elsif related == syntax.k_function_declaration then
+        try hosted.append(errors, "this call returns nothing, so its `else` has no result to stand in for")
+        try flow_labels(w, issue, errors, "this signature returns none", "[1030]: `else none` ignores the error, and `else (problem) ... end` handles it in a block; neither yields a value")
+        if k == syntax.k_integer_literal then try hosted.append(errors, "\n  = help (guess): ignore the failure with `else none`") end if
+    elsif related == syntax.k_destructuring_binding then
+        if k == syntax.k_destructured_field then
+            try hosted.append(errors, "this returned field is bound twice")
+            try flow_labels(w, issue, errors, "this result binding", "[0990]: each selected field has one local")
+        else
+            try hosted.append(errors, "this does not produce multiple named returns to bind")
+            try flow_labels(w, issue, errors, "this result binding", "[0990]: destructuring binds an anonymous result aggregate by field name")
+        end if
+    elsif related == syntax.k_if_statement or related == syntax.k_match_statement or related == syntax.k_bare_block then
+        try hosted.append(errors, "this value ends a branch nothing takes a value from, so it would be dropped")
+        try flow_labels(w, issue, errors, "used as a statement", "[1020]: write the branch as a statement, discarding a value with `_ =`; where a call's recovery was meant, write `(f() else value)` or bind the error with `else (problem)` [1820]")
+    elsif related == syntax.k_call or related == syntax.k_labeled_application then
+        try hosted.append(errors, "this hands back a result, and a call standing alone would drop it; discard it with `_ =`")
+        try flow_labels(w, issue, errors, "the call standing alone", "[1020]: discarding a result must be explicit")
+    elsif key <> 0 and w.rows[key].diverges == 0 and (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block) then
+        if related == syntax.k_binding and checking.child(w, other, 1) == 0 and checking.child(w, other, 2) == key then
+            try hosted.append(errors, "this hands back nothing, so there is no type to infer")
+            try flow_labels(w, issue, errors, "this binding", "[1920]: a call of a function returning none has no type")
+        elsif related == syntax.k_binding and checking.child(w, other, 1) == 0 then
+            try hosted.append(errors, "this hands back nothing, so it cannot supply an array element type")
+            try flow_labels(w, issue, errors, "this inferred binding", "[0530]/[0560]: the first element, or the repeated value, supplies the element type of the inferred array")
+        else
+            mut label := expression_label(w, key, other, 0)
+            if related >= syntax.k_negation and related <= syntax.k_logical_or then label = "this operator" end if
+            if related == syntax.k_element_index or expression_kind(w, expression_parent(w, key)) == syntax.k_element_index then label = "the array indexed here" end if
+            try hosted.append(errors, "this hands back nothing, and a value belongs here")
+            try flow_labels(w, issue, errors, label, "[1920]: a call of a function returning none is not a value")
+        end if
+    elsif related == syntax.k_binding then
+        if w.rows[key].diverges <> 0 then
+            try hosted.append(errors, "this call never returns, so there is no type to infer")
+            try flow_labels(w, issue, errors, "this binding", "[0890]: this call is `noreturn`: it never returns, so it has no type; write it as a statement of its own")
+        else
+            try hosted.append(errors, "this hands back nothing, so it cannot supply an array element type")
+            try flow_labels(w, issue, errors, "this inferred binding", "[0530]/[0560]: the first element, or the repeated value, supplies the element type of the inferred array")
+        end if
+    else
+        try hosted.append(errors, "this call never returns, and a value belongs here")
+        try flow_labels(w, issue, errors, if related == syntax.k_for_statement then "this for loop needs a collection" else "the place written here" end if, "[0890]: this call is `noreturn`: it never returns, so it is not a value; write it as a statement of its own")
+    end if
+end control_report
+
+match_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize, a: usize, b: usize) -> none ! failure =
+    mut k: usize = 0
+    mut related: usize = 0
+    if key <> 0 then k = w.store.items[key - 1].kind end if
+    if other <> 0 then related = w.store.items[other - 1].kind end if
+    if issue.code == 311 then
+        if a <> 0 then
+            try hosted.append(errors, "this match covers `")
+            try hosted.append(errors, flow_name(w, key))
+            if b <> 0 then
+                try hosted.append(errors, ".")
+                try hosted.append(errors, flow_name(w, b))
+            end if
+            try hosted.append(errors, "` twice")
+            try flow_labels(w, issue, errors, "first matched here", "D7739: each case path must match exactly one arm")
+        elsif b == 2 then
+            try hosted.append(errors, "this match has two `ptr` arms")
+            try flow_labels(w, issue, errors, "first matched here", "[0480]: a pointer union has one present case")
+        elsif b == 1 then
+            try hosted.append(errors, "this case is matched twice")
+            try flow_labels(w, issue, errors, "first matched here", "[0480]: an exhaustive match names each case at most once")
+        else
+            try hosted.append(errors, "this atom is matched twice")
+            try flow_labels(w, issue, errors, "first matched here", "[0640]: an exhaustive match names each atom at most once")
+        end if
+    elsif issue.code == 312 then
+        try hosted.append(errors, "this match has no arm for `")
+        try hosted.append(errors, if a == 0 then "ptr" else flow_name(w, a) end if)
+        if b <> 0 then
+            try hosted.append(errors, ".")
+            try hosted.append(errors, flow_name(w, b))
+        end if
+        try hosted.append(errors, "`")
+        if b <> 0 then
+            try flow_labels(w, issue, errors, "", "[1210]: each `.` steps into a case's payload; add an arm whose nested pattern names this path")
+        elsif a == 0 or w.rows[w.rows[key].typed].kind == checking.pointer then
+            try flow_labels(w, issue, errors, "", "[0480]: matching a pointer union names the empty case and `ptr`")
+        elsif w.store.items[a - 1].kind == syntax.k_atom_declaration then
+            try flow_labels(w, issue, errors, "", "[0640]: matching an atom union is exhaustive")
+        else
+            try flow_labels(w, issue, errors, "", "D77: matching a variant part is exhaustive")
+        end if
+    elsif related == syntax.k_match_statement then
+        try hosted.append(errors, "a match subject is an atom set, a variant part or a pointer union")
+        try flow_labels(w, issue, errors, "this match", "[1210]: each arm names an atom or a case; compare numbers with `if` and `elsif`")
+    elsif k == syntax.k_pointer_case then
+        try hosted.append(errors, "a `ptr` arm matches a pointer union, not an atom set")
+        try flow_labels(w, issue, errors, "this matched atom set", "[0480]: `ptr` is the present case of a union of an atom and a pointer")
+    elsif k == syntax.k_match_binding and w.store.items[key - 1].convention == 2 then
+        try hosted.append(errors, "only a `ptr` arm's binding may be `sink`")
+        try flow_labels(w, issue, errors, "this matched value", "[0910]/D433: a payload or an atom is part of the matched value; sink the subject itself")
+    elsif w.rows[w.rows[other].typed].kind == checking.pointer then
+        if k == syntax.k_match_binding then
+            try hosted.append(errors, "a `ptr` arm binding is read-only")
+            try flow_labels(w, issue, errors, "this matched pointer union", "[1220]: `inout` aliases a payload field, and the present case is the union's own carrier")
+        else
+            try hosted.append(errors, "this case does not belong to the pointer union matched here")
+            try flow_labels(w, issue, errors, "this matched pointer union", "[0480]: matching a pointer union names the empty case and `ptr`")
+        end if
+    elsif a == 1 then
+        try hosted.append(errors, "a wildcard atom arm binds one read-only name or none")
+        try flow_labels(w, issue, errors, "this atom subject", "[0640]: `_ (rest):` names the atoms no other arm took; it is a value, not the subject's place")
+    elsif a == 2 then
+        try hosted.append(errors, "this wildcard arm binds no atom, because every atom has an arm of its own")
+        try flow_labels(w, issue, errors, "this atom subject", "[0640]: `_ (rest):` names the atoms no other arm took; remove the arm")
+    elsif a == 3 then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, flow_name(w, key))
+        try hosted.append(errors, "` is an atom set, and an arm names atoms")
+        try flow_labels(w, issue, errors, "this matched atom set", "[1210]: to take `")
+        try hosted.append(errors, flow_name(w, key))
+        try hosted.append(errors, "`'s atoms as a set, name every other atom (several may share one arm) and end with `_ (rest):`, which binds what is left")
+    elsif a == 4 then
+        try hosted.append(errors, "an atom arm has no payload to bind")
+        try flow_labels(w, issue, errors, "this atom subject", "[0630]: an atom is identity without payload; only the last arm, `_`, binds the atoms no other arm names, as `_ (rest):`")
+    elsif a == 5 then
+        try hosted.append(errors, "this arm binds ")
+        try hosted.decimal(errors, u128(w.store.items[b - 1].slots - 2))
+        try hosted.append(errors, " payload fields, but the case has ")
+        d := w.meanings[key - 1].bound
+        try hosted.decimal(errors, u128(w.store.items[checking.declared(w, d) - 1].slots))
+        try flow_labels(w, issue, errors, "the matched variant part", "D78: parenthesized payload names are positional and complete")
+    elsif a == 6 or related == syntax.k_destructuring_binding or k == syntax.k_destructuring_binding then
+        mut label: []u8 = "the enclosing pattern"
+        if a == 6 then
+            label = "this pattern"
+            d := w.meanings[key - 1].bound
+            if d == 0 or w.declarations[d - 1].sort <> 5 or checking.variant_case(w, w.rows[other].identity, key) == 0 then
+                try hosted.append(errors, "this case does not belong to field `")
+                try hosted.append(errors, flow_name(w, b))
+                try hosted.append(errors, "`")
+            else
+                try hosted.append(errors, "this case has ")
+                try hosted.decimal(errors, u128(w.store.items[checking.declared(w, d) - 1].slots))
+                try hosted.append(errors, " payload fields, but the pattern binds ")
+                try hosted.decimal(errors, u128(w.store.items[other - 1].slots - 2))
+            end if
+        elsif k == syntax.k_match_arm then
+            try hosted.append(errors, "a case pattern needs a variant field")
+        elsif k == syntax.k_destructuring_binding then
+            shape := w.rows[w.rows[other].typed]
+            if related == syntax.k_destructuring_binding or shape.kind <> checking.nominal then
+                try hosted.append(errors, "a field pattern needs a struct")
+            else
+                label = "the destructured value"
+                if shape.policy == 3 then
+                    try hosted.append(errors, "a field pattern cannot bind fields of a `layout(c, packed)` struct")
+                else
+                    try hosted.append(errors, "this struct's fields are private to its module")
+                end if
+            end if
+        else
+            mut selected: usize = 0
+            mut variant_field := false
+            source := checking.child(w, other, 1)
+            shape := w.rows[w.rows[source].typed]
+            for i in usize(2)..w.store.items[other - 1].slots do
+                field := checking.child(w, other, i)
+                if w.store.items[field - 1].name == w.store.items[key - 1].name then inc selected end if
+            end for
+            if shape.kind == checking.nominal and shape.element <> 0 then
+                for i in usize(1)..w.store.items[shape.element - 1].slots do
+                    field := checking.child(w, shape.element, i)
+                    if w.store.items[field - 1].name == w.store.items[key - 1].name and w.store.items[field - 1].kind == syntax.k_variant_part then variant_field = true end if
+                end for
+            end if
+            if selected > 1 or k == syntax.k_destructured_field then
+                label = "this pattern"
+                try hosted.append(errors, "this field is selected twice")
+            elsif variant_field then
+                try hosted.append(errors, "use `match` to test a case of this variant field")
+            else
+                try hosted.append(errors, "a packed bit field has no address to bind")
+            end if
+        end if
+        try flow_labels(w, issue, errors, label, "select distinct addressable fields by name and bind each case's payload in declaration order")
+    elsif k == syntax.k_name_reference and w.store.items[key - 1].name == 0 then
+        try hosted.append(errors, "a variant part is matched case by case, and `_` is no case")
+        try flow_labels(w, issue, errors, "the matched variant part", "D77: name the cases `_` was to cover in one arm, `")
+        mut printed: bool = false
+        part := w.rows[other].typed
+        for i in usize(1)..w.rows[part].members do
+            member := checking.variant_case_node(w, part, i)
+            mut found: bool = false
+            for j in other..<key do
+                if w.meanings[j - 1].bound == w.meanings[member - 1].declared then found = true end if
+            end for
+            continue when found
+            if printed then try hosted.append(errors, ", ") end if
+            try hosted.append(errors, flow_name(w, member))
+            printed = true
+        end for
+        try hosted.append(errors, ":`, as D405 lets several cases share it")
+    else
+        try hosted.append(errors, "this case does not belong to the variant part matched here")
+        try flow_labels(w, issue, errors, "the matched variant part", "D77: every arm names one case of the selected variant part")
+    end if
+end match_report
+
+missing_fields: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize) -> none ! failure =
+    mut body := other
+    mut first: usize = 2
+    if other <> 0 then
+        try hosted.append(errors, "this case construction gives no value for ")
+    else
+        try hosted.append(errors, "this struct literal gives no value for ")
+        body = w.rows[w.rows[key].typed].element
+        if key <> 0 and w.store.items[key - 1].kind == syntax.k_struct_literal then first = 3 end if
+    end if
+    mut printed: bool = false
+    if key <> 0 and body <> 0 then
+        for i in usize(1)..w.store.items[body - 1].slots do
+            field := checking.child(w, body, i)
+            mut found: bool = false
+            for j in first..w.store.items[key - 1].slots do
+                part := checking.child(w, key, j)
+                if part <> 0 and w.store.items[part - 1].name == w.store.items[field - 1].name then found = true end if
+            end for
+            continue when found
+            if printed then try hosted.append(errors, ", ") end if
+            try hosted.append(errors, "`")
+            try hosted.append(errors, flow_name(w, field))
+            try hosted.append(errors, "`")
+            printed = true
+        end for
+    end if
+    if not printed then try hosted.append(errors, "a required field") end if
+    if other <> 0 then
+        try flow_labels(w, issue, errors, "", "D76: every payload field is labelled or covered by trailing `of zeroed`")
+    else
+        try flow_labels(w, issue, errors, "", "[0670]/D72: every field is labelled or covered by a trailing `of zeroed`")
+    end if
+end missing_fields
+
+traversal_report: (w: checking.table, issue: modules.issue, errors: hosted.output, id: usize, detail: usize) -> none ! failure =
+    source := w.rows[id]
+    if id == 0 and detail > 1 then
+        try hosted.append(errors, "this type has more than one iterable Cur and Item pair")
+        try flow_labels(w, issue, errors, "the loop that traverses it", "D180: a traversal source selects one exact iterable conformance without declaration-order precedence")
+    elsif id == 0 then
+        try hosted.append(errors, "a range traversal starts with an integer")
+        try flow_labels(w, issue, errors, "this for loop", "[1150]: `a..<b` and `a..b` are integer ranges")
+    elsif source.kind == checking.pointer then
+        try hosted.append(errors, "this traverses a pointer, and only the exact `cstring` view has text traversal")
+        try flow_labels(w, issue, errors, "this for loop", "D184: an ordinary pointer does not inherit [0600]'s iterable conformance")
+    elsif source.owner <> 0 and (source.kind == checking.nominal or source.kind == checking.erased_type) then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, flow_name(w, checking.declared(w, source.owner)))
+        if detail <> 0 then
+            try hosted.append(errors, "` has no conformance to core/iter's `iterable`; `for` takes no other concept of that name")
+            try flow_labels(w, issue, errors, "the loop that traverses it", "D1957: import core/iter and conform to `iter.iterable` in place of declaring one")
+            if checking.replaceable_iterable(w, detail) then
+                try hosted.append(errors, "\n  = help: write `iter.iterable`")
+            end if
+        else
+            try hosted.append(errors, "` has no [1320] iterable conformance")
+            for unit in w.units do
+                continue when unit.logical == 0
+                path := scanning.spelling(w.names, unit.logical) else []
+                if modules.same(path, "core/iter") then
+                    try flow_labels(w, issue, errors, "the loop that traverses it", "[1150]: a struct or `any C` traversal takes its one conformance to core/iter's `iter.iterable`")
+                    return
+                end if
+            end for
+            try flow_labels(w, issue, errors, "the loop that traverses it", "[1150]: a struct or `any C` traversal uses core/iter's `iterable`; import core/iter and conform to `iter.iterable`")
+        end if
+    else
+        if source.kind == 20 then
+            try hosted.append(errors, "this traverses `bool`")
+        else
+            try hosted.append(errors, "this value is not traversable")
+        end if
+        try hosted.append(errors, ", and a traversal source is a slice, a fixed array or an integer range")
+        try flow_labels(w, issue, errors, "this for loop", "[1150]: `for item in items` walks the elements of `items`")
+    end if
+end traversal_report

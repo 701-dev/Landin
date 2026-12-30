@@ -1,0 +1,76 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  A result is replaced only if every path that reaches the trailing
+--  expression wrote it. An exit has no vote in a branch join.
+unwritten: usize = 0
+written: usize = 1
+exited: usize = 2
+
+assignment_state: (w: checking.table, task: checking.instance, key: usize, result: usize, before: usize) -> (state: usize) =
+    state = before
+    return when key == 0 or before == exited
+    item := checking.node(w, key)
+    if item.kind == syntax.k_assignment then
+        place := checking.child(w, key, 1)
+        if w.meanings[place - 1].bound == result then state = written end if
+    elsif item.kind == syntax.k_return_statement or item.kind == syntax.k_fail_statement then
+        if checking.child(w, key, item.slots) == 0 then state = exited end if
+    elsif item.kind == syntax.k_block then
+        for i in usize(2)..item.slots do
+            state = assignment_state(w, task, checking.child(w, key, i), result, state)
+            return when state == exited
+        end for
+        state = assignment_state(w, task, checking.child(w, key, 1), result, state)
+    elsif item.kind == syntax.k_bare_block and item.name == 0 then
+        state = assignment_state(w, task, checking.child(w, key, 1), result, before)
+    elsif item.kind == syntax.k_if_statement or item.kind == syntax.k_match_statement then
+        state = exited
+        for i in usize(2)..item.slots do
+            arm := checking.child(w, key, i)
+            mut guard: usize = 0
+            if item.kind == syntax.k_if_statement then
+                guard = w.store.items[checking.child(w, arm, 1) - 1].kind
+                continue when guard == syntax.k_false_literal
+            end if
+            branch := assignment_state(w, task, checking.child(w, arm, 2), result, before)
+            if branch < state then state = branch end if
+            return when guard == syntax.k_true_literal
+        end for
+        if item.kind == syntax.k_if_statement then
+            fallback := assignment_state(w, task, checking.child(w, key, 1), result, before)
+            if fallback < state then state = fallback end if
+        end if
+    elsif w.rows[view(task, key)].diverges <> 0 and item.recovery == 0 then
+        state = exited
+    end if
+end assignment_state
+
+replacement: type = struct
+    tail: usize
+    job: usize
+    more: usize
+end replacement
+
+--  Read each specialization in its saved view. Keep the site on the
+--  result declaration so a second instance does not repeat the warning.
+replaced_results: (w: checking.table, job: usize, replaced: []mut replacement) -> none =
+    task := w.work[job]
+    routine := task.routine
+    body := checking.child(w, routine, 3)
+    results := checking.child(w, routine, 1)
+    return when body == 0 or results == 0 or w.store.items[body - 1].kind <> syntax.k_block
+    tail := checking.child(w, body, 1)
+    return when tail == 0 or w.rows[view(task, tail)].typed == 0 or kind_of(w, task, tail) == 3
+    for i in usize(1)..w.store.items[results - 1].slots do
+        result := checking.child(w, results, i)
+        index := w.meanings[result - 1].declared
+        if index <> 0 and assignment_state(w, task, body, index, unwritten) == written then
+            if replaced[index - 1].tail == 0 then
+                replaced[index - 1] = (tail: tail, job: job, more: 0)
+            else
+                inc replaced[index - 1].more
+            end if
+        end if
+    end for
+end replaced_results

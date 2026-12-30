@@ -1,0 +1,176 @@
+--  Build the immutable host consumed by modules.load. The growing source
+--  prefix doubles as a FIFO. Each selected directory appends its sorted
+--  direct sources, so a cycle never needs recursion or a second snapshot.
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text/locations
+import core/text/scanning
+
+failure: type = syntax.no_room | syntax.invalid_tree | scanner.exhausted |
+    scanning.full | scanning.absent | locations.outside | mem.out_of_bounds
+
+folder: type = struct
+    object: files.identity
+    visited: bool
+    populated: bool
+end folder
+
+search: type = struct
+    fs: any files.filesystem
+    names: scanning.table
+    roots: []usize
+    library: usize
+    sources: files.table
+    entries: []mut modules.entry
+    folders: []mut folder
+    count: usize
+    imports: []mut usize
+    followed: usize
+    listing: []mut u8
+    scratch: []mut u8
+    errors: hosted.output
+end search
+
+refuse: (errors: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_room =
+    try hosted.append(errors, message)
+    try hosted.append(errors, path)
+    try hosted.append(errors, "\n")
+    fail syntax.no_room
+end refuse
+
+read_source: (inout s: search, path: usize) -> none ! failure =
+    fail syntax.no_room when s.count >= lenof s.entries
+    name := try scanning.spelling(s.names, path)
+    mut table := s.sources
+    answer := files.load(s.fs, table, name, false, s.scratch)
+    fail syntax.no_room when answer.status == files.exhausted
+    if answer.status == files.missing then
+        try refuse(s.errors, "error[L0003]: source not found: ", name)
+    elsif answer.status <> files.ok then
+        dir := files.ask(s.fs, files.directory, name)
+        if dir.flag then
+            try hosted.append(s.errors, "error[L0003]: ")
+            try hosted.append(s.errors, name)
+            try refuse(s.errors, " is a directory: name its source files, or compile it as a module with --root=DIR ", name)
+        end if
+        try refuse(s.errors, "error[L0003]: source not readable: ", name)
+    end if
+    s.sources = table
+    item: modules.entry = (kind: modules.regular, path: path, identity: path, snapshot: s.sources.count)
+    s.entries[s.count] = item
+    inc s.count
+end read_source
+
+--  Explicit files form one entry module, in command-line order. Mark
+--  their directories so an import cannot load the same sources again.
+start: (inout s: search, operands: [][]u8) -> (id: usize) ! failure =
+    main := operands[0]
+    dir := files.ask(s.fs, files.directory, main)
+    if lenof operands == 1 and lenof s.roots > 0 and dir.flag then
+        id = try scanning.intern(s.names, main)
+        index := try directory(s, id)
+        _ = try collect(s, index, false)
+        if s.entries[index - 1].kind == modules.denied then
+            try refuse(s.errors, "error[L0007]: module directory cannot be listed: ", main)
+        end if
+        return
+    end if
+    if lenof s.roots > 0 and (lenof main <= 4 or not modules.same(main[lenof main - 4..<lenof main], ".ldn")) then
+        try hosted.append(s.errors, "error[L0007]: entry module is not a directory: ")
+        try hosted.append(s.errors, main)
+        try refuse(s.errors, "\n  = note: [1410]: a module is one directory", "")
+    end if
+    id = 0
+    for path in operands do
+        cut := files.split(path)
+        mut folder_id: usize = 0
+        if cut == 0 then
+            folder_id = try scanning.intern(s.names, ".")
+        else
+            mut n := cut
+            if n > 1 then dec n end if
+            folder_id = try scanning.intern(s.names, path[0..<n])
+        end if
+        index := try directory(s, folder_id)
+        s.folders[index - 1].visited = true
+        s.folders[index - 1].populated = true
+        name := try scanning.intern(s.names, path)
+        try read_source(s, name)
+        if s.entries[index - 1].snapshot == 0 then
+            s.entries[index - 1].snapshot = s.sources.count
+        end if
+        if id == 0 then id = folder_id end if
+    end for
+    --  The entry directory records the end of the explicit prefix.
+    first := try directory(s, id)
+    s.entries[first - 1].snapshot = s.sources.count
+end start
+
+walk: (inout s: search, work: modules.workspace, operands: [][]u8, startup: []u8) -> (id: usize) ! failure =
+    id = try start(s, operands)
+    mut i: usize = 0
+    mut pending := lenof startup > 0
+    while i < s.sources.count or pending do
+        if i == s.sources.count then
+            pending = false
+            try follow(s, startup, true)
+            continue
+        end if
+        inc i
+        item := try sources.get(s.sources.slots, s.sources.data, s.sources.lines, s.sources.count, i)
+        try imports(s, work, item)
+    end while
+end walk
+
+public discover: (fs: any files.filesystem, work: modules.workspace, names: scanning.table, operands: [][]u8,
+                  roots: [][]u8, library: []u8, startup: []u8, slots: []mut sources.record,
+                  data: []mut u8, lines: []mut usize, entries: []mut modules.entry,
+                  paths: []mut usize, objects: []mut files.identity, errors: hosted.output)
+                 -> (tree: modules.host from slots, lines, entries, paths) ! syntax.no_room =
+    fail syntax.no_room when lenof errors.used == 0 or lenof operands == 0
+    before := errors.used[0]
+    if lenof roots > lenof paths then
+        try refuse(errors, "refine: too many import roots", "")
+    end if
+    mut lib: usize = 0
+    if lenof library > 0 then
+        lib = scanning.intern(names, library) else (problem)
+            _ = problem
+            try refuse(errors, "refine: cannot store library root: ", library)
+            fail syntax.no_room
+        end
+    end if
+    for i in usize(0)..<lenof roots do
+        paths[i] = scanning.intern(names, roots[i]) else begin
+            try refuse(errors, "refine: cannot store import root: ", roots[i])
+            fail syntax.no_room
+        end
+        if lib <> 0 and paths[i] <> lib then
+            same := fs.request(files.same_file, roots[i], library, 0, data[0..<0])
+            if same.flag then lib = paths[i] end if
+        end if
+    end for
+    mut folders: [1024]folder = zeroed
+    mut seen: [1024]usize = zeroed
+    mut listing: [131072]u8 = zeroed
+    mut scratch: [1048576]u8 = zeroed
+    table: files.table = (slots: slots, data: data, lines: lines, objects: objects, count: 0)
+    mut s: search = (fs: fs, names: names, roots: paths[0..<lenof roots], library: lib,
+                     sources: table, entries: entries, folders: folders[0..<1024],
+                     count: 0, imports: seen[0..<1024], followed: 0,
+                     listing: listing[0..<131072],
+                     scratch: scratch[0..<1048576], errors: errors)
+    id := walk(s, work, operands, startup) else begin
+        if before == errors.used[0] then
+            try refuse(errors, "refine: source discovery exceeded its workspace for ", operands[0])
+        end if
+        fail syntax.no_room
+    end
+    tree = (slots: slots[0..<s.sources.count], lines: lines, entries: entries[0..<s.count],
+            roots: paths[0..<lenof roots], library: lib, main: id)
+end discover

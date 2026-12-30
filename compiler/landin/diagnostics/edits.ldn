@@ -196,3 +196,73 @@ public revised: (out: []mut u8, at: usize, snap: sources.snapshot, issue: parser
         inc i
     end while
 end revised
+
+--  D1654. A name lifted before its holder must be fresh in the file.
+named_function: (d: detail, at: usize) -> (n: usize) =
+    n = at
+    return when d.issue.inside == 0 or d.issue.stopped == 0 or d.seq[d.issue.stopped - 1].kind <> scanner.kw_end
+    holder := d.seq[d.issue.inside - 1]
+    return when holder.kind <> scanner.identifier
+    mut buffer: [4096]u8 = zeroed
+    prefix := put(buffer, 0, d.snap.text[holder.first..<holder.limit])
+    stem := put(buffer, prefix, "_function")
+    mut number: usize = 1
+    loop do
+        mut size := stem
+        if number > 1 then
+            size = render_number(buffer, put(buffer, stem, "_"), number)
+        end if
+        return when size > lenof buffer
+        mut taken := false
+        for word in d.seq do
+            continue when word.kind <> scanner.identifier or word.limit - word.first <> size
+            mut i: usize = 0
+            while i < size and d.snap.text[word.first + i] == buffer[i] do inc i end while
+            if i == size then
+                taken = true
+                break
+            end if
+        end for
+        if not taken then
+            n = put(d.out, n, "  = help: declare the function as `")
+            n = put(d.out, n, buffer[0..<size])
+            n = put(d.out, n, "` and pass it by name\n")
+            return
+        end if
+        inc number
+    end loop
+end named_function
+
+--  D1657. A field run may share a type. Commas in a nested signature
+--  do not split the run, and rewriting must never discard a comment.
+can_expand_struct: (d: detail) -> (yes: bool) =
+    yes = false
+    opened := parser.token_from(d.seq, d.issue.first)
+    stop := d.issue.stopped
+    return when d.owner.name == 0 or stop <= opened + 2 or d.seq[stop - 1].kind <> scanner.right_paren
+    mut depth: usize = 0
+    mut colon := false
+    mut first := opened + 1
+    for i in first..<stop do
+        for b in d.snap.text[d.seq[i - 1].limit..<d.seq[i].first] do
+            return when b <> 32 and b <> 9 and b <> 10 and b <> 13
+        end for
+        k := d.seq[i].kind
+        if depth == 0 and (k == scanner.comma or i + 1 == stop) then
+            return when i == first
+            if i + 1 == stop then
+                yes = colon
+                return
+            end if
+            first = i + 1
+            colon = false
+        elsif k == scanner.left_paren or k == scanner.left_bracket then
+            inc depth
+        elsif k == scanner.right_paren or k == scanner.right_bracket then
+            return when depth == 0
+            dec depth
+        elsif k == scanner.colon and depth == 0 then
+            colon = true
+        end if
+    end for
+end can_expand_struct

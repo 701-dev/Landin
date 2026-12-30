@@ -27,12 +27,15 @@ public row: type = struct
     diverges: usize
     refused_write: usize
     recovery_type: usize
+    discarded: bool
+    inferred_erasure: bool
     sink_subject: usize
     pattern_subject: usize
     lent: usize
     readonly_view: usize
     reached: usize
     initializer: usize
+    target_reason: u64
     target_order_id: usize
     target_inferred: usize
     parent_concept: usize
@@ -81,6 +84,9 @@ end row
 --  Shown in the Ada checker spells each scalar but describes all
 --  pointers alike. A fixed deduction conflict prints both magnitudes.
 public issue_context: type = struct
+    primary: usize
+    secondary: usize
+    more: usize
     job: usize
     actual: u64
     expected: u64
@@ -101,6 +107,7 @@ public table: type = struct
     meanings: []resolution.meaning
     configuration: []mut modules.state
     owners: []modules.file
+    units: []modules.unit
     facts: []mut fact
     work: []mut instance
     evidence: []mut conformance
@@ -130,6 +137,17 @@ public declared: (w: table, index: usize) -> (key: usize) =
     d: resolution.declaration = w.declarations[index - 1]
     key = w.store.trees[d.source - 1].start + d.node
 end declared
+
+--  Resolution records the loop's node within its own source tree.
+traversal_owner: (w: table, key: usize) -> (owner: usize) =
+    owner = 0
+    index: usize = w.meanings[key - 1].declared
+    return when index == 0
+    d: resolution.declaration = w.declarations[index - 1]
+    if d.traversal <> 0 then
+        owner = w.store.trees[d.source - 1].start + d.traversal
+    end if
+end traversal_owner
 
 word: (w: table, key: usize) -> (text: []u8 from w) =
     text = scanning.spelling(w.names, w.store.items[key - 1].name) else []
@@ -234,6 +252,8 @@ report_ordered: (w: table, code: usize, key: usize, other: usize, short: bool, b
         end if
     end if
     mut context: issue_context = order
+    context.primary = key
+    context.secondary = other
     job: usize = w.count[active_view]
     if w.work[job].arity <> 0 then
         context.job = job
@@ -313,6 +333,7 @@ coalesce: (w: table) -> none =
             same_body: bool = other.job <> 0 and other.job <> context.job and w.work[other.job].routine == w.work[context.job].routine
             same_report: bool = prior.code == issue.code and prior.related == issue.related and prior.start == issue.start and prior.stop == issue.stop
             if same_body and same_report and other.actual == context.actual and other.expected == context.expected then
+                inc w.contexts[j].more
                 repeated = true
                 break
             end if
@@ -434,7 +455,7 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         end if
     elsif k == syntax.k_type_name or k == syntax.k_type_reference then
         index: usize = w.meanings[key - 1].bound
-        if index <> 0 then
+        if index <> 0 and w.declarations[index - 1].sort == 2 then
             try start_layout(w, declared(w, index))
         end if
     elsif k == syntax.k_array_type then

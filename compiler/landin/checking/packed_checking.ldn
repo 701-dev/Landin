@@ -57,3 +57,53 @@ packed_address_error: (w: table, part: usize, key: usize) -> (refused: bool) ! s
         try report(w, 336, part, key, false, false)
     end if
 end packed_address_error
+
+--  Check storage requirements while the caller's instance is active.
+storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
+    return when key == 0
+    n := node(w, key)
+    if n.kind == syntax.k_struct_literal then
+        fill := child(w, key, 1)
+        id := w.rows[key].typed
+        if fill <> 0 and w.store.items[fill - 1].kind == syntax.k_zeroed_literal and w.rows[id].kind == nominal then
+            body := w.rows[id].element
+            for i in usize(1)..w.store.items[body - 1].slots do
+                field := child(w, body, i)
+                continue when w.rows[field_type(w, id, field)].kind <> atoms
+                mut supplied := false
+                for j in usize(3)..n.slots do
+                    if w.store.items[child(w, key, j) - 1].name == w.store.items[field - 1].name then supplied = true end if
+                end for
+                if not supplied then try report(w, 328, fill, field, false, false) end if
+            end for
+        end if
+    elsif n.kind == syntax.k_assignment or n.kind == syntax.k_binding then
+        value := child(w, key, 2)
+        if n.kind == syntax.k_binding and child(w, key, 1) == 0 and value <> 0 and w.store.items[value - 1].kind == syntax.k_array_repetition then
+            try repetition_extent(w, value)
+        elsif value <> 0 and w.store.items[value - 1].kind == syntax.k_zeroed_literal then
+            id := w.rows[value].typed
+            t := w.rows[id]
+            if t.kind == atoms then
+                try report(w, 328, value, key, false, false)
+            elsif t.kind == nominal and t.progress == 2 and zeroable(w, id) and not zeroable_image(w, id, true) then
+                try report(w, 328, value, child(w, key, 1), false, false)
+            end if
+        end if
+    elsif n.kind == syntax.k_name_reference or n.kind == syntax.k_member_selection then
+        d := w.meanings[key - 1].bound
+        if d <> 0 and w.declarations[d - 1].sort == 2 and w.rows[key].typed <> 0 and w.rows[key].visited <> 0 then
+            try report(w, 338, key, declared(w, d), false, false)
+        end if
+    end if
+    return when n.kind == syntax.k_size_of or n.kind == syntax.k_align_of or n.kind == syntax.k_offset_of
+    --  A fixed array type can supply a length without denoting a value.
+    if n.kind == syntax.k_len_of then
+        part := child(w, key, 1)
+        d := w.meanings[part - 1].bound
+        return when d <> 0 and w.declarations[d - 1].sort == 2 and w.rows[w.rows[part].typed].kind == fixed_array
+    end if
+    for i in usize(1)..n.slots do
+        try storage_uses(w, child(w, key, i))
+    end for
+end storage_uses

@@ -282,7 +282,9 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         inc i
     end while
     name: []u8 = sym(c, c.item)
-    try emit(c, try join(c, ".section .text.landin_", try num(c, c.item), ",\"ax\",%progbits"))
+    if not c.placed then
+        try emit(c, try join(c, ".section .text.landin_", try num(c, c.item), ",\"ax\",%progbits"))
+    end if
     if c.h.names.symbols[c.item - 1].visible or c.p.machine <> 0 then
         try unary(c, ".globl", name)
     end if
@@ -376,6 +378,10 @@ attempt: (base: context, count: usize, staging: usize, area: usize, record: bool
 end attempt
 
 public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize) -> (layout: cortex.frame) ! syntax.no_room =
+    layout = try routine_in(h, d, p, id, serial, parts, staging, area, false)
+end routine
+
+public routine_in: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize, placed: bool) -> (layout: cortex.frame) ! syntax.no_room =
     mut state: [25]usize = zeroed
     mut literals: [32]literal = zeroed
     mut carries: [16]usize = zeroed
@@ -386,7 +392,7 @@ public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usi
     empty: frames.frame = zeroed
     initial: cortex.frame = zeroed
     prefix: usize = try hosted.data_prefix(h)
-    c: context = (h: h, d: d, p: p, item: id, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<25], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
+    c: context = (h: h, d: d, p: p, item: id, placed: placed, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<25], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
     first: usize = h.o.used[0]
     saved: usize = serial[0]
     record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2
@@ -409,4 +415,4 @@ public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usi
         count = try cortex.make(p, false, false)
         layout = try attempt(c, count, staging, area, false)
     end if
-end routine
+end routine_in

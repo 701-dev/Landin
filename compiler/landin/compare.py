@@ -1375,7 +1375,7 @@ def probe_stack(programs, output, mib):
         resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
 
 
-def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False, local_only=False, proof_only=False, motion_only=False, vectors_only=False, aggregates_only=False, pipeline_only=False, abi_only=False, placement_only=False, allocation_only=False, static_only=False, routines_only=False, debug_only=False, emission_only=False, riscv_only=False, rv64_only=False, cortex_only=False):
+def compare(refine, reference, output, resolution_only=False, projects_only=False, semantics_only=False, types_only=False, expressions_only=False, instances_only=False, flow_only=False, scalar_only=False, lowering_only=False, liveness_only=False, layout_only=False, transport_only=False, specialization_only=False, inlining_only=False, slots_only=False, bits_only=False, local_only=False, proof_only=False, motion_only=False, vectors_only=False, aggregates_only=False, pipeline_only=False, abi_only=False, placement_only=False, allocation_only=False, static_only=False, routines_only=False, debug_only=False, emission_only=False, riscv_only=False, rv64_only=False, cortex_only=False, native_only=False):
     if vocabulary.REMOVED.read_text() != vocabulary.members():
         raise ValueError("stale removed members, run python3 compiler/landin/vocabulary.py")
     if vocabulary.OUTPUT.read_text() != vocabulary.vocabulary():
@@ -1389,13 +1389,16 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     stack = 192 * 1024 * 1024
     output.mkdir()
     programs = {}
+    translations = {}
     for arch, target in [("x86_64", "x86-64"), ("arm64", "arm64")]:
-        script = output / f"{arch}.py"
-        translation = PYTHON + ["compiler/trial/translate.py", HERE / "compare", arch]
-        source = run(translation, script)
-        if source != run(translation, output / f"{arch}.repeat"):
-            raise ValueError(f"nondeterministic translation for {arch}")
-        programs[arch + "-python"] = PYTHON + [script]
+        if not native_only:
+            script = output / f"{arch}.py"
+            translation = PYTHON + ["compiler/trial/translate.py", HERE / "compare", arch]
+            source = run(translation, script)
+            if source != run(translation, output / f"{arch}.repeat"):
+                raise ValueError(f"nondeterministic translation for {arch}")
+            translations[arch] = script
+            programs[arch + "-python"] = PYTHON + [script]
         binary = output / arch
         subprocess.run([refine, "compile", "--root=.", "--library=.", "--link=libc",
                         "--target=linux-" + target, HERE / "compare", "-o", binary],
@@ -1407,6 +1410,18 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
     # still run at the original stack limit.
     semantic = dict(programs)
     semantic["arm64"] = ["qemu-aarch64", "-s", str(32 << 20), output / "arm64"]
+
+    def cached_readers(controls=None):
+        # Each request gets a fresh process. Cache bytecode only for
+        # translations we built, and run their in-process mutations there.
+        readers = dict(semantic)
+        for arch, script in translations.items():
+            if controls:
+                controls(script, host, frame)
+            cached = py_compile.compile(str(script), doraise=True)
+            readers[arch + "-python"] = PYTHON + [cached]
+        return readers
+
     soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
     if soft != resource.RLIM_INFINITY and soft < 32 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (32 << 20, hard))
@@ -1416,10 +1431,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only,
                 motion_only, vectors_only, aggregates_only, pipeline_only)):
-            readers = dict(semantic)
-            for arch in ("x86_64", "arm64"):
-                cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
-                readers[arch + "-python"] = PYTHON + [cached]
+            readers = cached_readers()
             with probe_stack(readers, output, 512) as probes:
                 if cortex_only or not (rv64_only or riscv_only or emission_only or debug_only or routines_only or static_only or abi_only or placement_only or allocation_only):
                     import cortex_cases
@@ -1436,7 +1448,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 if riscv_only:
                     return
                 if emission_only or not (debug_only or routines_only or static_only or abi_only or placement_only or allocation_only):
-                    emission_cases.compare(reference, probes, output, host, frame, run)
+                    emission_cases.compare(reference, probes, output, host, frame, run, translations.values())
                 if emission_only:
                     return
                 if debug_only or not (routines_only or static_only or abi_only or placement_only or allocation_only):
@@ -1466,11 +1478,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only,
                 motion_only, vectors_only, aggregates_only)):
-            readers = dict(semantic)
-            for arch in ("x86_64", "arm64"):
-                cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
-                pipeline_cases.controls(output / f"{arch}.py", host, frame)
-                readers[arch + "-python"] = PYTHON + [cached]
+            readers = cached_readers(pipeline_cases.controls)
             with probe_stack(readers, output, 512) as probes:
                 pipeline_cases.compare(reference, probes, output, host, frame, run)
         if pipeline_only:
@@ -1480,11 +1488,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only,
                 motion_only, vectors_only)):
-            readers = dict(semantic)
-            for arch in ("x86_64", "arm64"):
-                aggregate_cases.controls(output / f"{arch}.py", host, frame)
-                cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
-                readers[arch + "-python"] = PYTHON + [cached]
+            readers = cached_readers(aggregate_cases.controls)
             with probe_stack(readers, output, 320) as probes:
                 aggregate_cases.compare(reference, probes, output, host, frame, run)
         if aggregates_only:
@@ -1493,11 +1497,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only, motion_only)):
-            readers = dict(semantic)
-            for arch in ("x86_64", "arm64"):
-                vector_cases.controls(output / f"{arch}.py", host, frame)
-                cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
-                readers[arch + "-python"] = PYTHON + [cached]
+            readers = cached_readers(vector_cases.controls)
             with probe_stack(readers, output, 320) as probes:
                 vector_cases.compare(reference, probes, output, host, frame, run)
         if vectors_only:
@@ -1506,11 +1506,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only, proof_only)):
-            readers = dict(semantic)
-            for arch in ("x86_64", "arm64"):
-                motion_cases.controls(output / f"{arch}.py", host, frame)
-                cached = py_compile.compile(str(output / f"{arch}.py"), doraise=True)
-                readers[arch + "-python"] = PYTHON + [cached]
+            readers = cached_readers(motion_cases.controls)
             with probe_stack(readers, output, 288) as probes:
                 motion_cases.compare(reference, probes, output, host, frame, run)
         if motion_only:
@@ -1520,14 +1516,7 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only, local_only)):
             observed = local_reference.build(output / "proof-observation", reference, proofs=True)
-            # Each request still gets a fresh process. Compile each
-            # deterministic translation once for this many invocations.
-            readers = dict(semantic)
-            for arch in ("x86_64", "arm64"):
-                script = output / f"{arch}.py"
-                proof_cases.controls(script, host, frame)
-                cached = py_compile.compile(str(script), doraise=True)
-                readers[arch + "-python"] = PYTHON + [cached]
+            readers = cached_readers(proof_cases.controls)
             with probe_stack(readers, output, 224) as probes:
                 proof_cases.compare(observed, probes, output, host, frame, run)
         if proof_only:
@@ -1537,8 +1526,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only, bits_only)):
             observed = local_reference.build(output / "observation", reference)
-            for arch in ("x86_64", "arm64"):
-                local_cases.controls(output / f"{arch}.py", host, frame)
+            for script in translations.values():
+                local_cases.controls(script, host, frame)
             with probe_stack(semantic, output, 160) as probes:
                 local_cases.compare(observed, probes, output, host, frame, run)
         if local_only:
@@ -1547,8 +1536,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only, slots_only)):
-            for arch in ("x86_64", "arm64"):
-                bit_cases.controls(output / f"{arch}.py", host, frame)
+            for script in translations.values():
+                bit_cases.controls(script, host, frame)
             with probe_stack(semantic, output, 96) as bits:
                 bit_cases.compare(reference, bits, output, host, frame, run)
         if bits_only:
@@ -1557,8 +1546,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only, inlining_only)):
-            for arch in ("x86_64", "arm64"):
-                slot_cases.controls(output / f"{arch}.py", host, frame)
+            for script in translations.values():
+                slot_cases.controls(script, host, frame)
             with probe_stack(semantic, output, 96) as slots:
                 slot_cases.compare(reference, slots, output, host, frame, run)
         if slots_only:
@@ -1567,8 +1556,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only,
                 specialization_only)):
-            for arch in ("x86_64", "arm64"):
-                inlining_cases.controls(output / f"{arch}.py", host, frame)
+            for script in translations.values():
+                inlining_cases.controls(script, host, frame)
             with probe_stack(semantic, output, 96) as inlined:
                 inlining_cases.compare(reference, inlined, output, host, frame, run)
         if inlining_only:
@@ -1576,8 +1565,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
         if specialization_only or not any((
                 resolution_only, projects_only, types_only, expressions_only, instances_only,
                 flow_only, scalar_only, lowering_only, liveness_only, layout_only, transport_only)):
-            for arch in ("x86_64", "arm64"):
-                specialization_cases.controls(output / f"{arch}.py", host, frame)
+            for script in translations.values():
+                specialization_cases.controls(script, host, frame)
             with probe_stack(semantic, output, 64) as specialized:
                 specialization_cases.compare(reference, specialized, output, host, frame, run)
         if specialization_only:
@@ -1585,8 +1574,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
         if transport_only or not (resolution_only or projects_only or types_only or
                                   expressions_only or instances_only or flow_only or
                                   scalar_only or lowering_only or liveness_only or layout_only):
-            for arch in ("x86_64", "arm64"):
-                transport_cases.controls(output / f"{arch}.py", host, frame)
+            for script in translations.values():
+                transport_cases.controls(script, host, frame)
             # Two independent units keep the original available on a short fill.
             with probe_stack(semantic, output, 64) as transport:
                 lowering_cases.compare(reference, transport, output, host, frame, run,
@@ -1596,8 +1585,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
         if layout_only or not (resolution_only or projects_only or types_only or
                                expressions_only or instances_only or flow_only or
                                scalar_only or lowering_only or liveness_only):
-            for arch in ("x86_64", "arm64"):
-                layout_cases.controls(output / f"{arch}.py")
+            for script in translations.values():
+                layout_cases.controls(script)
             # Layout holds the graph, permutation and decision buffer
             # alongside the lowered unit. Scope the extra stack to it.
             with probe_stack(semantic, output, 48) as layout:
@@ -1607,8 +1596,8 @@ def compare(refine, reference, output, resolution_only=False, projects_only=Fals
             return
         if liveness_only or not (resolution_only or projects_only or types_only or
                                  expressions_only or instances_only or flow_only or scalar_only or lowering_only):
-            for arch in ("x86_64", "arm64"):
-                liveness_cases.controls(output / f"{arch}.py")
+            for script in translations.values():
+                liveness_cases.controls(script)
             # The graph and intervals coexist with the full instruction
             # table, which now carries source loop depth for each call.
             with probe_stack(semantic, output, 48) as live:
@@ -1779,5 +1768,7 @@ if __name__ == "__main__":
     mode.add_argument("--flow-only", action="store_true")
     mode.add_argument("--instances-only", action="store_true")
     mode.add_argument("--expressions-only", action="store_true")
+    parser.add_argument("--native-only", action="store_true",
+                        help="run any mode with both compiled probes, skipping Python translations and their mutation controls")
     args = parser.parse_args()
-    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only, args.local_only, args.proof_only, args.motion_only, args.vectors_only, args.aggregates_only, args.pipeline_only, args.abi_only, args.placement_only, args.allocation_only, args.static_only, args.routines_only, args.debug_only, args.emission_only, args.riscv_only, args.rv64_only, args.cortex_only)
+    compare(args.refine.resolve(), args.reference.resolve(), args.output.resolve(), args.resolution_only, args.projects_only, args.semantics_only, args.types_only, args.expressions_only, args.instances_only, args.flow_only, args.scalar_only, args.lowering_only, args.liveness_only, args.layout_only, args.transport_only, args.specialization_only, args.inlining_only, args.slots_only, args.bits_only, args.local_only, args.proof_only, args.motion_only, args.vectors_only, args.aggregates_only, args.pipeline_only, args.abi_only, args.placement_only, args.allocation_only, args.static_only, args.routines_only, args.debug_only, args.emission_only, args.riscv_only, args.rv64_only, args.cortex_only, args.native_only)

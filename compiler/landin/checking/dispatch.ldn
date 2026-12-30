@@ -4,14 +4,16 @@ import compiler/landin/modules
 inherits: (w: table, index: usize, parent: usize, depth: usize) -> (yes: bool) =
     yes = index <> 0 and index == parent
     return when yes or index == 0 or depth >= lenof w.declarations
+    return when w.declarations[index - 1].sort <> 3
     body: usize = concept_body(w, index)
+    return when w.rows[body].invalid <> 0
     mut i: usize = 1
     while i <= w.store.items[body - 1].slots and not yes do
         mut part: usize = child(w, body, i)
         if w.store.items[part - 1].kind == syntax.k_type_formal then
             part = child(w, part, 1)
         end if
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+        if parent_reference(w, part) then
             yes = inherits(w, w.meanings[part - 1].bound, parent, depth + 1)
         end if
         inc i
@@ -77,7 +79,7 @@ visit_entries: (w: table, index: usize, name: usize, first: usize, prior: entry_
         if i == 1 and w.store.items[part - 1].kind == syntax.k_type_formal then
             part = child(w, part, 1)
         end if
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+        if parent_reference(w, part) then
             found = try visit_entries(w, w.meanings[part - 1].bound, name, first, found)
         end if
         inc i
@@ -214,20 +216,22 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         end if
     end if
     if dynamic == 0 then
-        mut provider: cell = w.cells[c.providers + entry - 1]
-        mut depth: usize = 0
-        while provider.site <> 0 do
-            fail unsupported when depth >= w.count[tables] or provider.formal == 0
-            provider = w.cells[w.evidence[provider.formal].providers + entry - 1]
-            inc depth
-        end while
-        if provider.id <> 0 and provider.target == 0 then
-            try schedule(w, declared(w, provider.id))
-        end if
+        try schedule_provider(w, c, entry)
+    elsif selected <> 0 then
+        --  In the absence of an explicit construction, lowering uses
+        --  this concrete witness as the receiver's full dispatch table.
+        fallback := w.evidence[selected]
+        for j in usize(1)..fallback.entries do
+            try schedule_provider(w, fallback, j)
+        end for
     end if
     try record_call(w, head, 0, selected, slot, position, forward)
     mut dispatch: selection = w.selections[w.count[calls]]
     dispatch.dynamic = dynamic
+    --  Even an infallible entry has a signature for flow checking.
+    --  Its result sources belong to the concept, before flattening
+    --  inherited entries into the receiver's dispatch table.
+    dispatch.related = operation
     w.selections[w.count[calls]] = dispatch
     faults: usize = child(w, operation, 2)
     if faults <> 0 then
@@ -302,10 +306,44 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     id = try result_type(w, key, env)
 end select_entry
 
+--  An erased parameter may be the element of a slice supplied by
+--  an array literal. Point to the entire parameter introducing it.
+erased_requirement: (w: table, want: usize) -> (site: usize) =
+    site = want
+    return when want == 0 or want > w.count[nodes]
+    tree := w.store.trees[w.rows[want].source - 1]
+    for i in want + 1..tree.start + tree.nodes do
+        part := node(w, i)
+        if part.kind == syntax.k_parameter and child(w, i, 1) == site then
+            site = i
+            return
+        elsif (part.kind == syntax.k_slice_type or part.kind == syntax.k_array_type) and child(w, i, part.slots) == site then
+            site = i
+        end if
+    end for
+end erased_requirement
+
 erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | unsupported =
     p: usize = try expression(w, child(w, key, 1), 0, key)
     id = 0
-    fail unsupported when w.rows[p].kind <> pointer
+    return when p == 0
+    --  Substitution may have saved the element of a slice beyond
+    --  the syntax rows. Keep its type for the conformance search and
+    --  point diagnostics at the original spelling.
+    mut written: usize = want
+    if want > w.count[nodes] then
+        written = w.rows[want].identity
+        if written == 0 or written > w.count[nodes] then
+            written = w.rows[want].destination
+        end if
+    end if
+    if w.rows[p].kind <> pointer then
+        try report(w, 342, child(w, key, 1), written, false, false)
+        return
+    elsif w.rows[p].empty <> 0 then
+        try report(w, 335, child(w, key, 1), declared(w, w.rows[p].empty), false, false)
+        return
+    end if
     represented: usize = w.rows[p].element
     if w.rows[represented].arity <> 0 then
         try collect(w, represented, w.rows[want].owner)
@@ -316,7 +354,7 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
         c: conformance = w.evidence[i]
         if c.origin == 0 and same_actual_type(w, represented, c.represented) and (want == 0 or w.rows[want].owner == c.concept_id) then
             if found <> 0 then
-                try report(w, 341, key, c.site, false, false)
+                try report_values(w, 342, key, child(w, key, 1), false, false, u64(represented), 0)
                 return
             end if
             found = i
@@ -324,18 +362,22 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
         inc i
     end while
     if found == 0 then
-        if w.rows[represented].kind == erased_type then
-            try report(w, 318, child(w, key, 1), want, false, false)
+        if want == 0 then
+            try report(w, 342, key, child(w, key, 1), false, false)
+        elsif w.rows[represented].kind == erased_type then
+            try report_values(w, 318, child(w, key, 1), written, false, false, u64(represented), u64(w.rows[want].owner))
         else
-            try report(w, 318, key, want, false, false)
+            try report_values(w, 318, key, erased_requirement(w, written), false, false, u64(represented), u64(w.rows[want].owner))
         end if
         return
     end if
     c: conformance = w.evidence[found]
-    try erasable(w, c, key, want, p, 0)
+    try erasable(w, c, key, written, p, 0)
     try record_call(w, key, 0, found, 0, 0, 0)
     mut r: row = w.rows[key]
     r.kind = erased_type
+    r.inferred_erasure = want == 0
+    leaf_storage(r, w.target.bits)
     r.owner = w.evidence[found].concept_id
     w.rows[key] = r
     id = key
@@ -346,6 +388,7 @@ erasable: (w: table, c: conformance, key: usize, want: usize, p: usize, depth: u
     fail unsupported when depth > lenof w.declarations
     mut i: usize = 1
     while i <= c.entries do
+        try schedule_provider(w, c, i)
         operation: usize = entry_at(w, c.concept_id, i)
         self: usize = runtime_part(w, operation, 1)
         env: instance = entry_env(w, c, operation)
@@ -398,7 +441,7 @@ erasable: (w: table, c: conformance, key: usize, want: usize, p: usize, depth: u
         if w.store.items[part - 1].kind == syntax.k_type_formal then
             part = child(w, part, 1)
         end if
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+        if parent_reference(w, part) then
             parent: usize = find_table(w, w.meanings[part - 1].bound, c.represented)
             if parent <> 0 then
                 try erasable(w, w.evidence[parent], key, want, p, depth + 1)
@@ -417,3 +460,19 @@ public dispatch_slot: (w: table, index: usize, name: usize) -> (slot: usize) ! s
     fail unsupported when found.matches <> 1
     slot = found.slot
 end dispatch_slot
+
+
+--  A through cell names the same entry in its field's witness.
+--  Generic providers already have an instance in the worklist.
+schedule_provider: (w: table, c: conformance, entry: usize) -> none ! syntax.no_room | unsupported =
+    mut provider := w.cells[c.providers + entry - 1]
+    mut depth: usize = 0
+    while provider.site <> 0 do
+        fail unsupported when depth >= w.count[tables] or provider.formal == 0
+        provider = w.cells[w.evidence[provider.formal].providers + entry - 1]
+        inc depth
+    end while
+    if provider.id <> 0 and provider.target == 0 then
+        try schedule(w, declared(w, provider.id))
+    end if
+end schedule_provider

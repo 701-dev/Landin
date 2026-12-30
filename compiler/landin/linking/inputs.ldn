@@ -1,0 +1,178 @@
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/publication
+import core/mem
+import core/text
+
+--  Recurse through disjoint suffixes of the caller's file buffer. The
+--  parent remains live while a child's scanner uses its file name.
+public scan: type = struct
+    names: []mut usize
+    seen: []mut files.identity
+    assembly: []mut bool
+    count: usize
+    total: usize
+end scan
+
+symbol: (b: u8) -> (yes: bool) =
+    yes = (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or
+        (b >= 48 and b <= 57) or b == 95 or b == 46 or b == 36
+end symbol
+
+space_byte: (b: u8) -> (yes: bool) =
+    yes = b == 9 or b == 10 or b == 13 or b == 32
+end space_byte
+
+delimiter: (b: u8) -> (yes: bool) =
+    yes = b == 40 or b == 41 or b == 44 or b == 59 or b == 123 or b == 125 or b == 61
+end delimiter
+
+next: (s: []u8, inout at: usize, inout quoted: bool) -> (word: []u8 from s) ! publication.refused =
+    quoted = false
+    while at < lenof s do
+        if space_byte(s[at]) then inc at
+        elsif s[at] == 35 then at += mem.find(s[at..<lenof s], 10)
+        elsif at + 1 < lenof s and s[at] == 47 and s[at + 1] == 42 then
+            at += 2
+            while at + 1 < lenof s and (s[at] <> 42 or s[at + 1] <> 47) do inc at end while
+            fail publication.refused when at + 1 >= lenof s
+            at += 2
+        else break
+        end if
+    end while
+    word = ""
+    return when at == lenof s
+    first := at
+    if delimiter(s[at]) then inc at
+    elsif s[at] == 34 or s[at] == 39 then
+        quoted = true
+        inc at
+        at += mem.find(s[at..<lenof s], s[first])
+        fail publication.refused when at == lenof s
+        word = s[first + 1..<at]
+        inc at
+        return
+    else
+        while at < lenof s and not space_byte(s[at]) and not delimiter(s[at]) do inc at end while
+    end if
+    word = s[first..<at]
+end next
+
+reference: (fs: any files.filesystem, inout p: publication.inputs, inout state: scan,
+            path: []u8, assembly: bool, opaque: bool, depth: usize, buffer: []mut u8) -> none ! publication.problem =
+    fail publication.refused when lenof path == 0 or path[0] <> 47 or mem.find(path, 92) < lenof path
+    if opaque then
+        seen := files.ask(fs, files.identity_of, path)
+        try publication.protect(p, path, seen.object)
+    else
+        try inspect(fs, p, state, path, assembly, depth + 1, buffer)
+    end if
+end reference
+
+script_inputs: (fs: any files.filesystem, inout p: publication.inputs, inout state: scan,
+                s: []u8, depth: usize, buffer: []mut u8) -> none ! publication.problem =
+    mut at: usize = 0
+    mut quoted := false
+    while at < lenof s do
+        token := try next(s, at, quoted)
+        if not quoted and modules.same(token, "INCLUDE") then
+            path := try next(s, at, quoted)
+            try reference(fs, p, state, path, false, false, depth, buffer)
+        elsif not quoted and modules.among(token, "INPUT GROUP SEARCH_DIR STARTUP") then
+            open := try next(s, at, quoted)
+            fail publication.refused when not modules.same(open, "(")
+            mut nesting: usize = 1
+            while nesting > 0 do
+                path := try next(s, at, quoted)
+                if modules.same(path, "(") then inc nesting
+                elsif modules.same(path, ")") then dec nesting
+                elsif not modules.among(path, ", AS_NEEDED") then
+                    try reference(fs, p, state, path, false, modules.same(token, "SEARCH_DIR"), depth, buffer)
+                end if
+                fail publication.refused when lenof path == 0
+            end while
+        end if
+    end while
+end script_inputs
+
+--  Comment syntax differs across assemblers. Even a directive behind
+--  a comment marker counts. Quotes inside /* ... */ open no strings.
+public assembly_inputs: (fs: any files.filesystem, inout p: publication.inputs, inout state: scan,
+                  s: []u8, depth: usize, buffer: []mut u8) -> none ! publication.problem =
+    mut at: usize = 0
+    mut comment := false
+    while at < lenof s do
+        b := s[at]
+        inc at
+        if not comment and b == 47 and at < lenof s and s[at] == 42 then
+            comment = true
+            inc at
+        elsif comment and b == 42 and at < lenof s and s[at] == 47 then
+            comment = false
+            inc at
+        elsif not comment and b == 39 and at < lenof s then inc at
+        elsif not comment and b == 34 then
+            while at < lenof s and s[at] <> 34 and s[at] <> 10 do
+                if s[at] == 92 and at + 1 < lenof s and s[at + 1] <> 10 then inc at end if
+                inc at
+            end while
+            if at < lenof s then inc at end if
+        elsif b == 46 and (at == 1 or not symbol(s[at - 2])) then
+            mut lower: [10]u8 = zeroed
+            first := at - 1
+            while at < lenof s and symbol(s[at]) do inc at end while
+            if at - first <= lenof lower then
+                for i in first..<at do
+                    lower[i - first] = if s[i] >= 65 and s[i] <= 90 then s[i] + 32 else s[i] end if
+                end for
+                word := lower[0..<at - first]
+                fail publication.refused when modules.among(word, ".macro .irp .irpc .altmacro")
+                if modules.among(word, ".include .incbin") then
+                    while at < lenof s and (s[at] == 32 or s[at] == 9) do inc at end while
+                    fail publication.refused when at == lenof s or s[at] <> 34
+                    inc at
+                    start := at
+                    while at < lenof s and s[at] <> 34 and s[at] <> 10 do inc at end while
+                    fail publication.refused when at == lenof s or s[at] <> 34
+                    try reference(fs, p, state, s[start..<at], true, modules.same(word, ".incbin"), depth, buffer)
+                    inc at
+                end if
+            end if
+        end if
+    end while
+end assembly_inputs
+
+inspect: (fs: any files.filesystem, inout p: publication.inputs, inout state: scan,
+          path: []u8, assembly: bool, depth: usize, buffer: []mut u8) -> none ! publication.problem =
+    fail publication.refused when depth > 16
+    key := publication.index_of(p, path)
+    for i in usize(0)..<state.count do
+        return when state.assembly[i] == assembly and state.names[i] == key
+    end for
+    read := fs.request(files.snapshot, path, "", 0, buffer)
+    fail publication.space when read.status == files.exhausted
+    fail publication.refused when read.status <> files.ok
+    try publication.protect(p, path, read.object)
+    n := state.count
+    fail publication.space when n >= 4096 or n >= lenof state.seen
+        or n >= lenof state.assembly or n >= lenof state.names
+    state.names[n] = key
+    state.seen[n] = read.object
+    state.assembly[n] = assembly
+    inc state.count
+    for i in usize(0)..<n do
+        return when state.assembly[i] == assembly and files.same(read.object, state.seen[i])
+    end for
+    s := buffer[0..<read.size]
+    if not assembly then
+        return when mem.find(s, 0) < lenof s or (lenof s >= 4 and text.equal_bytes(s[0..<4], "\x7fELF"))
+            or (lenof s >= 8 and (text.equal_bytes(s[0..<8], "!<arch>\n") or text.equal_bytes(s[0..<8], "!<thin>\n")))
+    end if
+    fail publication.space when read.size > 67108864 - state.total
+    state.total += read.size
+    if assembly then
+        try assembly_inputs(fs, p, state, s, depth, buffer[read.size..<lenof buffer])
+    else
+        try script_inputs(fs, p, state, s, depth, buffer[read.size..<lenof buffer])
+    end if
+end inspect

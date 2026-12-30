@@ -1,0 +1,552 @@
+"""Build the independent driver and retain both sides of each native comparison."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import difflib
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from files_cases import PLATFORM, ROOT
+import stack_reports_cases as stack
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import lane_refine  # noqa: E402
+
+sys.path.insert(0, str(ROOT / 'compiler/tests'))
+import fixture_meta  # noqa: E402
+
+FIXTURES = ROOT / 'compiler/tests/fixtures'
+CONSTANT = 'runtime/constant-return-exits-with-its-code'
+
+
+def build(refine, out):
+    # Link only the platform primitives already used by the host probes.
+    names = ('file_identity', 'format_replace', 'executable', 'publication',
+             'tool_process', 'channel', 'resource_usage')
+    objects = []
+    for name in names:
+        source = PLATFORM / f'landin_{name}.c'
+        obj = out / (source.stem + '.o')
+        subprocess.run(['cc', '-O2', '-c', source, '-o', obj], check=True)
+        objects.append(obj)
+    subprocess.run(['ar', 'rcs', out / 'libhostfiles.a', *objects], check=True)
+    exe = out / 'independent'
+    subprocess.run([*lane_refine.command(refine, 'compile'), '--root=.', '--library=.',
+                    '--link=libc', '-L', out, 'compiler/landin/native_driver', '-o', exe],
+                   cwd=ROOT, timeout=900, check=True)
+    return exe
+
+
+def source(fixture):
+    return (FIXTURES / fixture / 'main.ldn').read_bytes()
+
+
+def cases():
+    simple = source(CONSTANT)
+    base = ['--library=' + str(ROOT), '--link=libc']
+    asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
+    reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
+    for name, args in (
+            ('missing-source', []),
+            ('missing-value', ['-L']),
+            ('missing-before-flag', ['--stdout', '-L', '--check']),
+            ('detached', ['-L', 'absent']),
+            ('attached', ['--check', '-Labsent']),
+            ('equals', ['--stdout', '-L=absent']),
+            ('repeat', ['--check', 'main.ldn', '--check']),
+            ('flag-value', ['--stdout=yes']),
+            ('conflict', ['--stdout', 'main.ldn', '--check']),
+            ('repeat-source', ['main.ldn', 'main.ldn']),
+            ('many-sources', ['--stdout', 'main.ldn', 'other.ldn']),
+            ('stdin', ['-']),
+            ('invalid-emit', ['--emit=invalid']),
+            ('compile-option', ['--emit=asm']),
+            ('warning', ['--warn=all']),
+            ('invalid-warning', ['--warn=invalid']),
+            ('shared', ['-q', '--color=never', '--check', '--target=linux-arm64'])):
+        yield 'fmt-' + name, ['fmt', *args], simple, 2
+    yield 'compile-check', ['compile', '--check', 'main.ldn'], simple, 2
+    yield 'check-stdout', ['check', '--stdout', 'main.ldn'], simple, 2
+    yield 'identify-operand', ['--identify', 'x'], simple, 2
+    yield 'identify-command', ['compile', '--identify'], simple, 2
+    yield 'identify-repeat', ['--identify', '--identify'], simple, 2
+    yield 'identify-shared', ['--color=never', '--identify'], simple, 0
+    yield 'directory-first', ['check', *base, 'tmp', 'main.ldn'], simple, 1
+    yield 'directory-last', ['check', *base, 'main.ldn', 'tmp'], simple, 1
+    yield 'directory-mixed', ['check', *base, '--root=.', 'tmp', 'main.ldn'], simple, 2
+    yield 'together', [*asm, '--debug=full', *reports], simple, 0
+    yield 'clock', ['check', *base, '--stage-report=stage.json', '--build-report=build.json', 'main.ldn'], simple, 0
+    yield 'check-alias', ['check', *base, '--stage-report=main.ldn', 'main.ldn'], simple, 2
+    yield 'check-stack', ['check', *base, '--stack-report=stack.json', 'main.ldn'], simple, 2
+    yield 'response-alias', ['@request'], simple, 2
+    yield 'directory', ['run', *base, '--root=.', 'entry'], simple, 42
+    yield 'unrooted', ['run', *base, 'entry'], simple, 1
+    for name in ('unresolved', 'configuration-only'):
+        declaration = b'option absent: i32 = 1\n' if name == 'configuration-only' else b''
+        yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], (
+            declaration + simple.replace(b'42', b'absent')), 1
+    yield 'trap', ['run', *base, 'main.ldn'], b"""public main: () -> (code: i32) =
+    compiler.unreachable()
+end main
+""", 132
+    yield 'linked', ['compile', *base, *reports, 'main.ldn', '-o', 'program'], simple, 0
+    yield 'configuration', ['run', *base, '--option=yes=true', 'main.ldn'], b"""option yes: bool = false
+fixed if yes then
+    answer: i32 = 42
+else
+    answer: i32 = 1
+end if
+public main: () -> (code: i32) =
+    code = answer
+end main
+""", 42
+    yield 'dry-reports', [*asm, '--dry-run', '--debug=full', *reports], simple, 0
+    yield 'dry-link', ['compile', *base, '--dry-run', 'main.ldn', '-o', 'test'], simple, 0
+    yield 'run-reports', ['run', *base, *reports, 'main.ldn'], simple, 42
+    yield 'collision', [*asm, '--stage-report=out.s'], simple, 2
+    library = '--library=' + str(ROOT)
+    for module in ('core/text', 'core/io', 'core/math', 'hosted/blocking'):
+        program = b'import ' + module.encode() + b'\n' + simple
+        yield 'import-' + module.replace('/', '-'), ['check', library, 'main.ldn'], program, 0
+    # Exercise run with only the source and library, independently
+    # of the launcher's metadata (extra roots, C linkage or run args).
+    for name, status in (
+            ('core-text-search-everyday', 42), ('fractional-conversions', 42),
+            ('complex-signs', 42), ('filter-fractional-q15', 42),
+            ('encoding-utf-3', 42), ('any-aggregate-storage', 42),
+            ('checked-negation-traps', 132), ('hosted-system-alone', 2),
+            ('benchmark-game-binary-trees', 1), ('cstring-first-nul-validation', 1),
+            ('dense-lapack-symmetric-drivers-f64', 1)):
+        yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
+    yield 'naked-view', ['run', library, 'main.ldn'], source('runtime/assembly-naked-labels'), 42
+    cortex = ['compile', library, '--target=cortex-m0', '--emit=asm', 'main.ldn', '-o', 'out.s']
+    routine = b'start: () -> none =\nend start\n'
+    yield 'private-entry', [*cortex, '--firmware-entry=start'], routine, 0
+    yield 'missing-entry', [*cortex, '--firmware-entry=nope'], routine, 1
+    yield 'wrong-entry', [*cortex, '--firmware-entry=start'], (
+        b'start: (n: i32) -> none =\nend start\n'), 1
+    yield 'two-locals', ['compile', library, '--target=cortex-m0', '--firmware-entry=start',
+                         '--emit=asm', 'main.ldn', '-o', 'out.s'], b"""start: () -> none =
+    mut first: [2304]u8 = zeroed
+    mut second: [2304]u8 = zeroed
+    first[20] = 3
+    second[10] = first[20]
+    _ = first[20] + second[10]
+end start
+""", 1
+    yield 'argument-root', ['run', library, 'main.ldn', '--', 'one', 'input.txt'], source('runtime/hosted-system-alone'), 0
+    yield 'binary-trees', ['run', library, 'main.ldn', '--', '10'], source('runtime/benchmark-game-binary-trees'), 0
+    yield 'unused-provider', ['run', library, 'main.ldn'], source('runtime/hosted-assembly-reaches-no-evidence-entry'), 0
+    yield 'empty-result', ['check', library, 'main.ldn'], (
+        FIXTURES / 'negative/one-line-handler-without-value/program.ldn').read_bytes(), 1
+    yield 'rotate', ['run', library, 'main.ldn'], source('runtime/bitwise-identities'), 42
+    yield 'always-error', ['check', *base, '--color=always', 'main.ldn'], simple.replace(b'42', b'absent'), 1
+    yield 'run-output', ['run', *base, '-o', 'out', 'main.ldn'], simple, 2
+    yield 'always', ['check', *base, '--color=always', 'main.ldn'], simple, 0
+    yield 'check-emit', ['check', *base, '--emit=asm', 'main.ldn'], simple, 2
+    warning = b"""public main: () -> (code: i32) =
+    mut a: i32 = 2147483647
+    mut b: i32 = 1
+    a = a + i32(1)
+    code = a
+end main
+"""
+    yield 'unwritten', ['run', *base, 'main.ldn'], warning, 132
+    yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, 132
+    yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
+    for name in ('r491-match-extra-paren', 'r491-public-import'):
+        yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], source('negative/' + name), 1
+    yield 'option', ['check', '--unknown', 'main.ldn'], simple, 2
+    yield 'missing-response', ['check', '@missing'], simple, 2
+    yield 'response', ['@request'], simple, 42
+    yield 'dry', [*asm, '--dry-run'], simple, 0
+    yield 'alias', [*asm[:-1], 'alias.ldn'], simple, 2
+    yield 'missing-parent', [*asm[:-1], 'absent/a.s'], simple, 2
+    yield 'root', ['run', *base, '--root=.', 'main.ldn'], (
+        b'import sibling\npublic main: () -> (code: i32) =\n    code = sibling.answer()\nend main\n'), 42
+    yield 'streams', ['run', *base, 'main.ldn', '--', 'space here', '@literal'], b"""
+extern(c) putchar: (b: i32) -> (written: i32)
+public main: () -> (code: i32) =
+    _ = putchar(65)
+    code = 23
+end main
+""", 23
+    yield 'static', ['run', '--library=' + str(ROOT), 'main.ldn'], simple, 42
+    yield 'exe', ['compile', *base, 'main.ldn', '-o', 'program'], simple, 0
+    yield 'abi', asm, source('abi/link-symbol-exports'), 0
+    for name in ('fail', 'cancel'):
+        yield name, ['compile', *base, *reports, '--toolchain=./tool', 'main.ldn', '-o', 'program'], simple, (
+            143 if name == 'cancel' else 1)
+    for cpu in ('linux-x86-64', 'linux-arm64'):
+        yield cpu + '-debug', [*asm, '--target=' + cpu, '--debug=full'], simple, 0
+        for opt in ('none', 'size', 'speed'):
+            yield cpu + '-' + opt, [*asm, '--target=' + cpu, '--optimize=' + opt,
+                                    '--stack-report=stack.json', '--build-report=build.json'], source('runtime/add-exits-with-its-sum'), 0
+    for name in ('VALUE', 'OPEN', 'RATIO', 'ERASED', 'SWITCH'):
+        yield name, [*asm, '--optimize=none', '--specialize=off', '--stack-report=stack.json'], (
+            getattr(stack, name).encode()), 0
+
+
+def prepare(work, name, data):
+    work.mkdir()
+    (work / 'tmp').mkdir()
+    (work / 'main.ldn').write_bytes(data)
+    if name == 'argument-root':
+        shutil.copyfile(FIXTURES / 'runtime/hosted-system-alone/input.txt', work / 'input.txt')
+    if name == 'alias':
+        os.link(work / 'main.ldn', work / 'alias.ldn')
+    if name == 'root':
+        (work / 'sibling').mkdir()
+        (work / 'sibling/value.ldn').write_text('public answer: () -> (n: i32) =\n    n = 42\nend answer\n')
+    if name in ('directory', 'unrooted'):
+        (work / 'entry').mkdir()
+        (work / 'entry/main.ldn').write_bytes(data)
+    if name == 'response-alias':
+        (work / 'request').write_text('compile\n--link=libc\n--emit=asm\nmain.ldn\n-o\nrequest\n')
+    if name == 'response':
+        (work / 'request').write_text('run\n--link=libc\nmain.ldn\n')
+    if name == 'abi':
+        shutil.copyfile(FIXTURES / 'abi/link-symbol-exports/peer.c', work / 'peer.c')
+    if name in ('fail', 'cancel'):
+        (work / 'program').write_bytes(b'prior')
+        (work / 'tool').write_text(f'#!{sys.executable}\n' + """
+import os, signal, sys
+from pathlib import Path
+Path(os.environ['DRIVER_RECORD']).write_text(os.environ['DRIVER_MARKER'])
+Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(b'partial')
+if os.environ['DRIVER_MARKER'] == 'cancel':
+    os.kill(os.getppid(), signal.SIGTERM)
+    signal.pause()
+else:
+    print('injected failure', file=sys.stderr)
+    sys.exit(17)
+""")
+        (work / 'tool').chmod(0o700)
+
+
+def run(exe, work, name, args, data):
+    prepare(work, name, data)
+    env = os.environ | {'TMPDIR': str(work / 'tmp'), 'DRIVER_MARKER': name,
+                        'DRIVER_RECORD': str(work / 'environment')}
+    result = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=60, env=env)
+    (work / 'stdout').write_bytes(result.stdout)
+    (work / 'stderr').write_bytes(result.stderr)
+    (work / 'status').write_text(str(result.returncode))
+    if result.returncode == 0 and name in ('abi', 'exe'):
+        if name == 'abi':
+            subprocess.run(['cc', 'out.s', 'peer.c', '-o', 'program'], cwd=work, check=True)
+        child = subprocess.run(['./program'], cwd=work, timeout=10, capture_output=True)
+        if (child.returncode, child.stdout, child.stderr) != (42, b'', b''):
+            raise AssertionError((name, child))
+    return result.returncode
+
+
+def unsupported_format(driver, out):
+    # These are intentionally independent-only checks. Valid formatting
+    # requests must fail explicitly and leave the unformatted file intact.
+    data = b'public main:()->(code:i32)=code=42 end main\n'
+    for mode in ('', '--check', '--stdout'):
+        work = out / ('unsupported-fmt' + mode)
+        args = ['fmt', *([mode] if mode else []), 'main.ldn']
+        status = run(driver, work, work.name, args, data)
+        if (status != 2 or (work / 'stdout').read_bytes() or (work / 'main.ldn').read_bytes() != data
+                or (work / 'stderr').read_bytes() !=
+                b'error[L0002]: the independent driver does not implement source formatting\n'):
+            raise AssertionError(('unsupported formatting', work))
+    print('3 independent formatting requests explicitly refused without rewriting', flush=True)
+
+
+def compare(refine, driver, out):
+    unsupported_format(driver, out)
+    failures = []
+    count = 0
+    for name, args, data, expected in cases():
+        folder = out / name
+        folder.mkdir()
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        before, after = folder / 'ada', folder / 'landin'
+        try:
+            # Debug records include the absolute working directory. Reuse
+            # its spelling while retaining disjoint, unmodified products.
+            statuses = []
+            work = folder / 'work'
+            for exe, path in ((refine, before), (driver, after)):
+                try:
+                    statuses.append(run(exe, work, name, args, data))
+                finally:
+                    work.rename(path)
+            for path in (before, after):
+                if list((path / 'tmp').iterdir()) or list(path.rglob('.refine-publication-*')):
+                    raise AssertionError(('temporary files retained', path))
+                if (path / 'main.ldn').read_bytes() != data:
+                    raise AssertionError(('source replaced', path))
+                if name in ('fail', 'cancel') and ((path / 'program').read_bytes() != b'prior'
+                        or (path / 'environment').read_text() != name):
+                    raise AssertionError(('prior generation or child environment', path))
+            if statuses != [expected, expected]:
+                raise AssertionError((statuses, [(p / 'stderr').read_bytes()[:400] for p in (before, after)]))
+            files = {f.relative_to(p) for p in (before, after) for f in p.rglob('*') if f.is_file()}
+            for file in sorted(files):
+                a, b = (before / file).read_bytes(), (after / file).read_bytes()
+                if file.name == 'stage.json':
+                    # Measurements vary. Keep every other byte, including
+                    # the stage order, source counts and step boundaries.
+                    for data in (a, b):
+                        json.loads(data)
+                    metric = rb'("(?:processor_us|peak_kib)":)[0-9]+'
+                    a, b = (re.sub(metric, rb'\g<1>0', data) for data in (a, b))
+                if a != b:
+                    diff = difflib.diff_bytes(difflib.unified_diff, a.splitlines(True), b.splitlines(True))
+                    raise AssertionError((file, b''.join(diff)[:600]))
+            count += 1
+        except (AssertionError, OSError, subprocess.SubprocessError) as problem:
+            print(name, problem, flush=True)
+            failures.append(name)
+    print(f'{count} paired driver cases matched', flush=True)
+    if failures:
+        raise SystemExit('mismatches: ' + ', '.join(failures))
+
+
+def negative_streams(refine, driver, out):
+    """Retain the complete report even where metadata pins only codes."""
+    # A library-shadow warning quotes the executable's library path. Give
+    # both drivers the same prefix and leave the fixture arguments alone.
+    exe = out / 'bin/refine'
+    exe.parent.mkdir()
+    (out / 'lib').mkdir()
+    (out / 'lib/landin').symlink_to(ROOT, target_is_directory=True)
+    cases = list(fixture_meta.discover(['negative']))
+    failures = []
+
+    def capture(meta):
+        base = '../tests/fixtures/' + meta.label
+        args = meta.verdict_arguments(base)
+        if not meta.get('expect') and not meta.get('root') and meta.args:
+            args += meta.module_arguments(base)
+        folder = out / meta.name
+        folder.mkdir(exist_ok=True)
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        run = subprocess.run([exe, *args], cwd=ROOT / 'compiler/ada',
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+        (folder / label).write_bytes(run.stdout)
+        (folder / f'{label}.status').write_text(str(run.returncode))
+        codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', run.stdout)
+        report = fixture_meta.recorded_report(run.stdout, base)
+        if run.returncode != meta.status or [code.decode() for code in codes] != meta.codes:
+            return f'{label} verdict'
+        if meta.get('expect') and report != (meta.directory / meta['expect']).read_bytes():
+            return f'{label} recording'
+        if label == 'landin' and report != fixture_meta.recorded_report((folder / 'ada').read_bytes(), base):
+            return 'different reports'
+
+    # Compile requests without -o share the working directory's default
+    # destination. Keep them serial even in a disposable checkout.
+    checks, compile_cases = [], []
+    for meta in cases:
+        args = meta.verdict_arguments('../tests/fixtures/' + meta.label)
+        (compile_cases if args[0] == 'compile' else checks).append(meta)
+    jobs = int(os.environ.get('LANDIN_TEST_JOBS', '1'))
+    for label, binary in [('ada', refine), ('landin', driver)]:
+        exe.unlink(missing_ok=True)
+        shutil.copy2(binary, exe)
+        with ThreadPoolExecutor(jobs) as pool:
+            for meta, error in zip(checks, pool.map(capture, checks)):
+                if error:
+                    failures.append(f'{meta.name}: {error}')
+        for meta in compile_cases:
+            if error := capture(meta):
+                failures.append(f'{meta.name}: {error}')
+    print(f'{len(cases)} paired negative fixtures, {len(failures)} differences')
+    if failures or not cases:
+        raise SystemExit('\n'.join(failures) or 'no negative fixtures')
+
+
+def checked_map(path):
+    """Check both digests before comparing the source table across emissions."""
+    side = (path / 'output.s.sources.json').read_bytes()
+    doc = json.loads(side)
+    assembly = (path / 'output.s').read_bytes()
+    body, marker, trailer = assembly.rpartition(b'# Landin caller files ')
+    rows = side.split(b'"files": [\n', 1)[1].rsplit(b'\n  ]', 1)[0]
+    identity = hashlib.sha256(b'Landin caller files\n' + rows + b'\n' + body).hexdigest()
+    if (not marker or trailer.splitlines()[0] != identity.encode()
+            or doc.pop('build_id') != identity
+            or doc.pop('assembly_sha256') != hashlib.sha256(assembly).hexdigest()):
+        raise ValueError(f'invalid caller map in {path}')
+    return doc
+
+
+def assemble(path):
+    """Check the file with the host assembler and retain its external symbols."""
+    obj = path / 'output.o'
+    subprocess.run(['cc', '-c', path / 'products/output.s', '-o', obj], check=True, timeout=120)
+    symbols = subprocess.check_output(['nm', '-g', '-P', obj], timeout=30)
+    (path / 'symbols').write_bytes(symbols)
+    return sorted(line.split()[:2] for line in symbols.splitlines())
+
+
+def positive_products(refine, driver, out):
+    """Retain native emission and every recorded positive or end-to-end command."""
+    from assemble_targets import host_target
+
+    target = host_target()
+    if not target:
+        raise SystemExit('no native fixture lane for this host')
+    commands = []
+    for meta in fixture_meta.discover(['positive', 'end-to-end']):
+        base = '../tests/fixtures/' + meta.label
+        if meta.cls == 'positive' and meta.applies_to(target):
+            commands.append((meta, 'emit', ['compile', *meta.module_arguments(base),
+                                            '--emit=asm', '-o', 'output.s']))
+        if meta.get('expect'):
+            commands.append((meta, 'recorded', meta.verdict_arguments(base)))
+
+    def capture(command):
+        meta, mode, args = command
+        folder = out / mode / meta.label
+        folder.mkdir(parents=True)
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        problems = []
+        # A fresh sibling of compiler/ada preserves both ../tests and
+        # --library=../.. while isolating even the default destinations.
+        for label, exe in [('ada', refine), ('landin', driver)]:
+            path = folder / label
+            path.mkdir()
+            products = path / 'products'
+            with tempfile.TemporaryDirectory(dir=ROOT / 'compiler') as work:
+                (Path(work) / 'build').mkdir()
+                run = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=120)
+                shutil.copytree(work, products, symlinks=True)
+            (path / 'stdout').write_bytes(run.stdout)
+            (path / 'stderr').write_bytes(run.stderr)
+            (path / 'status').write_text(str(run.returncode))
+            if mode == 'emit':
+                asm = products / 'output.s'
+                if run.returncode or not asm.is_file() or not asm.stat().st_size:
+                    problems.append(label + ' emission')
+                codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', run.stderr)
+                if [code.decode() for code in codes] != meta.codes:
+                    problems.append(label + ' codes')
+            else:
+                report = run.stdout if meta.stream == 'output' else run.stdout + run.stderr
+                base = '../tests/fixtures/' + meta.label
+                if (run.returncode != meta.status or (meta.stream == 'output' and run.stderr)
+                        or fixture_meta.recorded_report(report, base) != (meta.directory / meta['expect']).read_bytes()):
+                    problems.append(label + ' recording')
+        left, right = folder / 'ada', folder / 'landin'
+        for stream in ('status', 'stdout', 'stderr'):
+            if (left / stream).read_bytes() != (right / stream).read_bytes():
+                problems.append(stream)
+        a, b = left / 'products', right / 'products'
+        # Native positives pin successful emission and the ordered codes.
+        # Inventory code generation differences independently of that verdict.
+        different = False
+        for name in sorted({f.relative_to(p) for p in (a, b) for f in p.rglob('*')}):
+            x, y = a / name, b / name
+            if x.is_symlink() or y.is_symlink():
+                if not x.is_symlink() or not y.is_symlink() or x.readlink() != y.readlink():
+                    problems.append(str(name))
+            elif x.is_dir() and y.is_dir():
+                continue
+            elif not x.is_file() or not y.is_file():
+                problems.append(str(name))
+            elif mode == 'emit' and name == Path('output.s'):
+                different = x.read_bytes() != y.read_bytes()
+                if assemble(left) != assemble(right):
+                    problems.append('external symbols')
+            elif mode == 'emit' and name == Path('output.s.sources.json'):
+                if checked_map(a) != checked_map(b):
+                    problems.append('source table')
+            elif x.read_bytes() != y.read_bytes():
+                problems.append(str(name) + ' bytes')
+        return problems, different
+
+    failures, changed = [], []
+    with ThreadPoolExecutor(int(os.environ.get('LANDIN_TEST_JOBS', '1'))) as pool:
+        for (meta, mode, _), (problems, different) in zip(commands, pool.map(capture, commands)):
+            if problems:
+                failures.append(f'{mode} {meta.label}: {", ".join(problems)}')
+            if different:
+                changed.append(meta.label)
+    emitted = sum(mode == 'emit' for _, mode, _ in commands)
+    print(f'{emitted} paired emissions, {len(commands) - emitted} paired recordings, {len(failures)} failures')
+    print(f'{emitted - len(changed)} byte-identical assemblies, {len(changed)} different:', *changed)
+    if failures or not emitted or emitted == len(commands):
+        raise SystemExit('\n'.join(failures) or 'empty comparison')
+
+
+def negative_products(refine, driver, out):
+    """Check both an empty destination and a prior generation on refusal."""
+    failures = []
+    count = 0
+    for meta in fixture_meta.discover(['negative']):
+        args = meta.verdict_arguments('../tests/fixtures/' + meta.label)
+        if args[0] != 'compile' or meta.status != 1:
+            continue
+        folder = out / meta.name
+        folder.mkdir()
+        # Preserve the cwd-relative arguments in the recording, including
+        # a module root that climbs out of the fixture into the library.
+        (folder / 'tests').symlink_to(ROOT / 'compiler/tests', target_is_directory=True)
+        args.extend(['--library=' + str(ROOT), '-o', 'products/output'])
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        for label, exe in [('ada', refine), ('landin', driver)]:
+            work = folder / label
+            products = work / 'products'
+            products.mkdir(parents=True)
+            for phase in ('absent', 'prior'):
+                if phase == 'prior':
+                    for name in ('output', 'output.sources.json'):
+                        (products / name).write_bytes(b'prior ' + name.encode())
+                before = {p.name: (p.stat().st_ino, p.read_bytes()) for p in products.iterdir()}
+                result = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=60)
+                for stream in ('stdout', 'stderr'):
+                    (work / f'{phase}.{stream}').write_bytes(getattr(result, stream))
+                (work / f'{phase}.status').write_text(str(result.returncode))
+                codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', result.stderr)
+                after = {p.name: (p.stat().st_ino, p.read_bytes()) for p in products.iterdir()}
+                if (result.returncode != meta.status or [code.decode() for code in codes] != meta.codes
+                        or before != after or list(work.rglob('.refine-publication-*'))):
+                    failures.append((meta.name, label, phase, result.returncode, codes,
+                                     list(before), list(after)))
+        count += 1
+    if failures or not count:
+        raise SystemExit(f'failed compilation product checks: {failures}')
+    print(f'{count} paired compilation refusals left empty and prior destinations intact')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    lane_refine.argument(parser)
+    parser.add_argument('out', type=Path)
+    parser.add_argument('--driver', type=Path)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--build-only', action='store_true')
+    modes.add_argument('--negative-streams', action='store_true',
+                       help='retain and compare every negative report in a disposable checkout')
+    modes.add_argument('--negative-products', action='store_true',
+                       help='check publication on every shared negative compile refusal')
+    modes.add_argument('--positive-products', action='store_true',
+                       help='retain native positive assembly and recorded command products and streams')
+    args = parser.parse_args()
+    out = args.out.resolve()
+    out.mkdir()
+    driver = args.driver.resolve() if args.driver else build(args.refine, out)
+    if args.negative_streams:
+        negative_streams(args.refine, driver, out)
+    elif args.negative_products:
+        negative_products(args.refine, driver, out)
+    elif args.positive_products:
+        positive_products(args.refine, driver, out)
+    elif not args.build_only:
+        compare(args.refine, driver, out)
+
+
+if __name__ == '__main__':
+    main()

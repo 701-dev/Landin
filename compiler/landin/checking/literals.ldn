@@ -185,12 +185,12 @@ text_type: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! sy
         w.rows[key] = r
         id = key
     end if
+    mut site: usize = owner
+    --  An array element gets its context from the whole binding.
+    if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 and w.rows[w.rows[owner].identity].kind <> fixed_array then
+        site = child(w, owner, 1)
+    end if
     if not text_valid(w, id) then
-        mut site: usize = owner
-        --  An array element gets its context from the whole binding.
-        if owner <> 0 and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 1) <> 0 and w.rows[w.rows[owner].identity].kind <> fixed_array then
-            site = child(w, owner, 1)
-        end if
         try report(w, 301, key, site, false, false)
         id = 0
         return
@@ -201,7 +201,7 @@ text_type: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! sy
         p = text_next(w.bytes, p)
         fail unsupported when p.fault <> 0
         if (p.escape == 117 and w.rows[id].view == 0) or (p.escape == 120 and w.rows[id].view <> 0) then
-            try report(w, 301, key, owner, false, false)
+            try report_values(w, 301, key, site, false, false, u64(p.escape), u64(w.rows[id].kind))
             id = 0
             return
         end if

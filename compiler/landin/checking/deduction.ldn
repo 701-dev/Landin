@@ -4,6 +4,8 @@ import compiler/landin/modules
 --  Repeated occurrences of a formal must agree. Keep the first use
 --  as the related location even when both occur inside one pattern.
 bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none ! syntax.no_room =
+    --  The first deduction cell holds both the original value and the
+    --  deciding formal, even after the caller's row view is restored.
     mut c: cell = w.cells[at]
     if c.site <> 0 then
         if not same_actual_type(w, c.id, id) or c.amount <> amount then
@@ -12,9 +14,9 @@ bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none 
                 related = c.formal
             end if
             if id == 0 then
-                try report_values(w, 340, site, related, false, false, amount, c.amount)
+                try report_values(w, 340, site, related, false, false, amount, u64(at))
             else
-                try report_types(w, 340, site, related, false, false, id, c.id)
+                try report_values(w, 340, site, related, false, false, u64(w.rows[id].kind), u64(at))
             end if
         end if
         return
@@ -29,7 +31,7 @@ deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) ->
     return when actual == 0
     --  An anonymous result list is not a type actual for an instance.
     if multiple_results(w, actual) then
-        try report(w, 340, site, pattern, false, false)
+        try report_values(w, 340, site, pattern, false, false, u64(actual), 0)
         return
     end if
     at: usize = lookup(w, env, pattern)
@@ -143,6 +145,13 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
         if c.site == 0 then
             try report(w, 340, site, c.formal, false, false)
             return
+        elsif w.rows[c.id].kind == callable then
+            signature := signature_node(w, c.id)
+            errors := child(w, signature, 2)
+            if errors <> 0 and w.store.items[errors - 1].kind == syntax.k_inferred_error_set then
+                try report_values(w, 340, site, c.formal, false, false, u64(callable), 0)
+                return
+            end if
         end if
         inc i
     end while
@@ -151,7 +160,7 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
         part: usize = child(w, faults, 1)
         at: usize = lookup(w, env, part)
         if at <> 0 and w.rows[w.cells[at].id].kind <> atoms then
-            try report(w, 340, faults, env.routine, false, false)
+            try report_values(w, 340, faults, env.routine, false, false, u64(site), u64(env.actuals))
             try report(w, 338, site, part, false, false)
             return
         end if
@@ -176,7 +185,12 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
     job = w.count[jobs] + 1
     fail syntax.no_room when job >= lenof w.work
     mut task: instance = env
-    task.parent = w.count[active_view]
+    --  An ordinary routine has a single body independent of which
+    --  instance first made it live. A provider can itself call the
+    --  generic routine that selected it with a different provider.
+    if task.arity <> 0 then
+        task.parent = w.count[active_view]
+    end if
     --  Keep a separate descriptor for each atom formal. The instance
     --  key compares members, but the original set used for storage is
     --  chosen in discovery order once all calls have been resolved.
@@ -348,16 +362,23 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 elsif phase == 2 then
                     want: usize = try substitute(w, env, pattern)
                     actual: usize = try contextual(w, part, want, p, true)
-                    if actual == 0 and w.rows[want].kind <> slice and w.count[0] == before + 1 and w.issues[before].code == 301 then
+                    --  Lending an array to a slice is checked as an ordinary
+                    --  argument. A mismatched view is a pattern failure.
+                    actual_kind := w.store.items[part - 1].kind
+                    loan := w.rows[want].kind == slice and (w.rows[part].lent <> 0 or w.rows[w.rows[part].typed].kind == fixed_array or actual_kind == syntax.k_array_literal)
+                    text := actual_kind == syntax.k_text_literal or actual_kind == syntax.k_raw_literal
+                    if actual == 0 and not loan and not text and w.count[0] == before + 1 and w.issues[before].code == 301 then
                         w.count[0] = before
                         mut related: usize = pattern
                         at: usize = lookup(w, env, pattern)
                         if at <> 0 and explicit <> 0 then
                             related = w.cells[at].site
+                            try report_values(w, 340, part, related, false, false, w.contexts[before].actual, u64(at))
+                            return
                         elsif w.store.items[pattern - 1].kind == syntax.k_array_type then
                             related = child(w, pattern, 1)
                         end if
-                        try report(w, 340, part, related, false, false)
+                        try report_values(w, 340, part, related, false, false, u64(w.rows[part].typed), 0)
                         return
                     end if
                 end if
@@ -466,12 +487,43 @@ check_labels_at_call: (w: table, env: instance, key: usize) -> (explicit: usize)
     end while
 end check_labels_at_call
 
+--  Validate the operators without evaluating an unbound fixed formal.
+--  A computed pattern can wait for its value, never for a user call or
+--  an operation whose result depends on the operand width.
+check_bound_pattern: (w: table, key: usize) -> none ! syntax.no_room =
+    return when key == 0 or configured_kind(w, key) == integer
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_call or k == syntax.k_labeled_application then
+        target := w.meanings[child(w, key, 1) - 1].bound
+        if target <> 0 and w.declarations[target - 1].sort == 0 then
+            try report(w, 305, key, 0, false, false)
+        end if
+    elsif k == syntax.k_complement or k == syntax.k_wrapping_multiply or (k >= syntax.k_wrapping_add and k <= syntax.k_bitwise_or) then
+        try report(w, 305, key, 0, false, false)
+    elsif k == syntax.k_negation or (k >= syntax.k_multiply and k <= syntax.k_subtract) then
+        for i in usize(1)..w.store.items[key - 1].slots do
+            try check_bound_pattern(w, child(w, key, i))
+        end for
+    end if
+end check_bound_pattern
+
 --  Look through signatures even when no application demands the
 --  body. A shadowing runtime parameter cannot be a type constructor.
 check_pattern: (w: table, key: usize, applied: bool) -> none ! syntax.no_room =
     return when key == 0
     item: syntax.node = node(w, key)
-    if item.kind == syntax.k_type_reference then
+    --  Resolution binds a qualified name on the selection. Its prefix
+    --  names an import and has no type declaration of its own.
+    if item.kind == syntax.k_member_selection and w.meanings[key - 1].bound <> 0 then
+        index: usize = w.meanings[key - 1].bound
+        if applied and w.declarations[index - 1].sort <> 2 then
+            try report(w, 304, key, 0, true, false)
+        end if
+        return
+    end if
+    if item.kind == syntax.k_array_type then
+        try check_bound_pattern(w, child(w, key, 1))
+    elsif item.kind == syntax.k_type_reference then
         index: usize = w.meanings[key - 1].bound
         text: []u8 = word(w, key)
         builtin: bool = modules.among(text, "utf8 utf16 cstring")
@@ -487,3 +539,19 @@ check_pattern: (w: table, key: usize, applied: bool) -> none ! syntax.no_room =
         inc i
     end while
 end check_pattern
+
+--  A function supplied as an initializer is a value, with no call
+--  arguments from which to choose a generic instance.
+check_template_initializer: (w: table, decl: usize) -> none ! syntax.no_room =
+    value := child(w, decl, 2)
+    return when value == 0
+    kind := w.store.items[value - 1].kind
+    return when kind <> syntax.k_name_reference and kind <> syntax.k_member_selection
+    index := w.meanings[value - 1].bound
+    return when index == 0 or w.declarations[index - 1].sort <> 0
+    routine := declared(w, index)
+    return when not template(w, routine)
+    try report(w, 340, value, routine, false, false)
+    w.rows[value].visited = 1
+    w.rows[value].invalid = 1
+end check_template_initializer

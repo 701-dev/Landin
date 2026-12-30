@@ -27,6 +27,13 @@ exchange: (w: table, job: usize) -> none ! syntax.no_room =
         while i <= task.routine do
             mut blank: row = zeroed
             blank.source = w.rows[i].source
+            --  The template walk marks its own nodes to defer their
+            --  checks. Once instantiated, follow each module reference
+            --  so referenced data get symbols alongside ordinary roots.
+            bound := w.meanings[i - 1].bound
+            if bound <> 0 and w.declarations[bound - 1].sort == 4 then
+                reach(w, declared(w, bound))
+            end if
             blank.reached = 1
             _ = try persist(w, blank)
             inc i
@@ -106,6 +113,7 @@ end add_error
 
 include_errors: (w: table, job: usize, id: usize) -> none ! syntax.no_room | unsupported =
     r: row = w.rows[id]
+    return when id == 0 or r.kind == pointer
     fail unsupported when r.kind <> atoms
     if r.owner <> 0 then
         try add_error(w, job, r.owner)
@@ -186,6 +194,7 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
     try activate(w, s.caller)
     mut r: row = w.rows[s.pending]
     r.kind = atoms
+    leaf_storage(r, w.target.bits)
     r.fields = w.work[s.target].errors
     mut at: usize = r.fields
     while at <> 0 do
@@ -209,7 +218,7 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
             if w.rows[s.site].recovery_type <> 0 then
                 expected = w.rows[s.site].recovery_type
             end if
-            if w.store.items[tail - 1].kind == syntax.k_try_expression then
+            if w.store.items[tail - 1].kind == syntax.k_try_expression or w.store.items[tail - 1].kind == syntax.k_call or w.store.items[tail - 1].kind == syntax.k_labeled_application then
                 actual: usize = try expression(w, tail, 0, 0)
                 if w.rows[actual].kind <> 3 and w.rows[tail].diverges == 0 then
                     _ = try expression(w, tail, expected, s.site)
@@ -233,9 +242,8 @@ depends_on_error: (w: table, key: usize, arm: usize) -> (yes: bool) =
         decl: usize = declared(w, index)
         yes = decl == arm
         if not yes and decl <> 0 and decl < key then
-            traversal: usize = w.declarations[index - 1].traversal
-            if traversal <> 0 then
-                owner: usize = w.store.trees[w.rows[decl].source - 1].start + traversal
+            owner: usize = traversal_owner(w, decl)
+            if owner <> 0 then
                 yes = depends_on_error(w, child(w, owner, 1), arm) or depends_on_error(w, child(w, owner, 2), arm)
             elsif w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
                 yes = depends_on_error(w, child(w, decl, 2), arm)
@@ -358,6 +366,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
                     try include_errors(w, next, try describe(w, faults))
                 end if
                 try routine_body(w, routine)
+                try storage_uses(w, child(w, routine, 3))
                 mut task: instance = w.work[next]
                 task.done = 1
                 w.work[next] = task
@@ -492,6 +501,8 @@ end check_effect
 
 schedule: (w: table, routine: usize) -> none ! syntax.no_room | unsupported =
     return when template(w, routine)
+    faults := child(w, routine, 2)
+    return when faults <> 0 and w.rows[w.rows[faults].identity].kind == pointer
     reach(w, routine)
     mut env: instance = zeroed
     env.routine = routine

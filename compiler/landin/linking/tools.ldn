@@ -1,0 +1,276 @@
+import compiler/landin/files
+import compiler/landin/processes
+import compiler/landin/publication
+import compiler/landin/toolchain
+import compiler/landin/modules
+import compiler/landin/assembler_sites
+import core/text
+import core/mem
+
+public fault: type = publication.problem | toolchain.invalid | toolchain.space | mem.out_of_memory
+    | assembler_sites.no_room | mem.out_of_bounds
+
+public diagnostics: type = struct
+    output: []mut u8
+    child: processes.result
+    blocks: []assembler_sites.block
+    messages: []mut u8
+    reports: []mut assembler_sites.report
+    count: usize
+    --  The first unresolved library, meaningful only after an unplaced link failure.
+    missing: usize
+    --  The linked ELF validator classifies the first forbidden section.
+    foreign: usize
+    phase: []u8
+end diagnostics
+
+public work: type = struct
+    protected: publication.inputs
+    outputs: publication.group
+    scanned: scan
+    data: []mut u8
+    diag: diagnostics
+end work
+
+--  PATH lookup happens in the invocation directory. Preserve the selected
+--  spelling for argv and missing-tool advice, and protect the resolved name.
+observe: (fs: any files.filesystem, inout p: publication.inputs, path: []u8) -> none ! publication.problem =
+    return when lenof path == 0
+    seen := files.ask(fs, files.observe, path)
+    if seen.status <> files.missing or seen.flag then
+        try publication.protect(p, path, seen.object)
+    end if
+end observe
+
+program: (fs: any files.filesystem, tools: any processes.runner, inout p: publication.inputs,
+          name: []u8) -> (found: bool) ! publication.problem =
+    mut path: [8192]u8 = zeroed
+    r := tools.resolve(name, path)
+    found = r.status == processes.ok
+    fail publication.space when r.status == processes.exhausted
+    fail publication.refused when not found and r.status <> processes.missing
+    if not found or mem.find(name, 47) < lenof name then try observe(fs, p, name) end if
+    if found then try observe(fs, p, path[0..<r.size]) end if
+end program
+
+choose: (fs: any files.filesystem, tools: any processes.runner, inout w: work,
+         plan: toolchain.request, names: []mut u8) -> (driver: []u8 from names) ! fault =
+    mut used: [1]usize = zeroed
+    v: toolchain.vector = (bytes: names, used: used[0..<1])
+    try toolchain.candidates(v, plan)
+    mut at: usize = 0
+    while at < used[0] do
+        last := at + mem.find(names[at..<used[0]], 0)
+        driver = names[at..<last]
+        if try program(fs, tools, w.protected, driver) then return end if
+        at = last + 1
+    end while
+    w.diag.child.status = processes.missing
+    used[0] = 0
+    try toolchain.install_advice(v, plan)
+    try mem.copy(w.diag.output, names[0..<used[0] - 1])
+    w.diag.child.size = used[0] - 1
+    fail publication.refused
+end choose
+
+trim: (data: []u8) -> (s: []u8 from data) =
+    mut a: usize = 0
+    mut b := lenof data
+    while a < b and space_byte(data[a]) do inc a end while
+    while b > a and space_byte(data[b - 1]) do dec b end while
+    s = data[a..<b]
+end trim
+
+item: (paths: toolchain.paths, i: usize) -> (name: []u8 from paths) ! toolchain.invalid =
+    pos := paths.items[i]
+    fail toolchain.invalid when pos.first >= pos.limit or pos.limit > lenof paths.bytes
+    name = paths.bytes[pos.first..<pos.limit]
+end item
+
+--  A failed lookup cannot establish that a library is absent. On
+--  Darwin, Clang also links stubs invisible to -print-file-name.
+sdk: type = struct
+    asked: bool
+    path: [8192]u8
+    size: usize
+end sdk
+
+sdk_holds: (fs: any files.filesystem, tools: any processes.runner, inout cache: sdk,
+            names: []u8) -> (found: bool) ! mem.out_of_memory =
+    found = true
+    if not cache.asked then
+        cache.asked = true
+        args: [3][]u8 = ["--sdk", "macosx", "--show-sdk-path"]
+        mut q := processes.tool("xcrun", args)
+        q.separate = true
+        mut answer: [8192]u8 = zeroed
+        mut errors: [8192]u8 = zeroed
+        ran := tools.run(q, answer, errors)
+        return when ran.status <> processes.ok or ran.ended <> processes.exited or ran.code <> 0
+        value := trim(answer[0..<ran.size])
+        return when lenof value == 0
+        mut b := text.over(cache.path)
+        try text.append(b, value)
+        try text.append(b, "/usr/lib")
+        directory := files.ask(fs, files.directory, text.used(b))
+        return when not directory.flag
+        cache.size = text.length(b)
+    end if
+    return when cache.size == 0
+    mut path: [8192]u8 = zeroed
+    mut at: usize = 0
+    while at < lenof names do
+        last := at + mem.find(names[at..<lenof names], 0)
+        mut b := text.over(path)
+        try text.append(b, cache.path[0..<cache.size])
+        try text.append_byte(b, 47)
+        try text.append(b, names[at..<last])
+        exists := files.ask(fs, files.regular, text.used(b))
+        return when exists.flag
+        at = last + 1
+    end while
+    found = false
+end sdk_holds
+
+library: (fs: any files.filesystem, tools: any processes.runner, inout w: work,
+          plan: toolchain.request, driver: []u8, name: []u8, inout cache: sdk) -> (found: bool) ! fault =
+    mut names: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    v: toolchain.vector = (bytes: names[0..<8192], used: used[0..<1])
+    try toolchain.library_files(v, plan, name)
+    mut path: [8192]u8 = zeroed
+    mut answer: [8192]u8 = zeroed
+    mut errors: [8192]u8 = zeroed
+    found = false
+    --  Every existing candidate in the explicit directories is an input.
+    --  Only ask the driver if none exists. MSVC searches LIB itself.
+    for i in usize(0)..<lenof plan.directories.items + 1 do
+        query := i == lenof plan.directories.items
+        if query and (found or toolchain.microsoft(plan)) then
+            found = true
+            return
+        end if
+        mut at: usize = 0
+        while at < used[0] do
+            last := at + mem.find(names[at..<used[0]], 0)
+            file := names[at..<last]
+            mut b := text.over(path)
+            if query then
+                try text.append(b, "-print-file-name=")
+                try text.append(b, file)
+                args: [1][]u8 = [text.used(b)]
+                mut q := processes.tool(driver, args)
+                q.separate = true
+                ran := tools.run(q, answer, errors)
+                text.clear(b)
+                if ran.status == processes.ok and ran.ended == processes.exited and ran.code == 0 then
+                    result := trim(answer[0..<ran.size])
+                    if not modules.same(result, file) then try text.append(b, result) end if
+                else
+                    found = true
+                end if
+            else
+                try text.append(b, try item(plan.directories, i))
+                try text.append_byte(b, 47)
+                try text.append(b, file)
+            end if
+            candidate := text.used(b)
+            if lenof candidate > 0 then
+                exists := files.ask(fs, files.regular, candidate)
+                if exists.flag then
+                    try inspect(fs, w.protected, w.scanned, candidate, false, 0, w.data)
+                    found = true
+                end if
+            end if
+            at = last + 1
+        end while
+    end for
+    if not found and modules.same(plan.target, "darwin-arm64") then
+        found = try sdk_holds(fs, tools, cache, names[0..<used[0]])
+    end if
+end library
+
+protect_tools: (fs: any files.filesystem, tools: any processes.runner, inout w: work,
+                plan: toolchain.request, driver: []u8) -> none ! fault =
+    if plan.object then _ = try program(fs, tools, w.protected, "/usr/bin/dsymutil") end if
+    if lenof plan.linker == 0 then
+        _ = try program(fs, tools, w.protected, "ld")
+    else
+        _ = try program(fs, tools, w.protected, plan.linker)
+        if mem.find(plan.linker, 47) == lenof plan.linker then
+            mut data: [8192]u8 = zeroed
+            mut b := text.over(data)
+            try text.append(b, "ld.")
+            try text.append(b, plan.linker)
+            _ = try program(fs, tools, w.protected, text.used(b))
+        end if
+    end if
+    mut cache: sdk = zeroed
+    for i in usize(0)..<lenof plan.libraries.items do
+        name := try item(plan.libraries, i)
+        if not (try library(fs, tools, w, plan, driver, name, cache)) and w.diag.missing == 0 then
+            w.diag.missing = i + 1
+        end if
+    end for
+end protect_tools
+
+assemble: u8 = 0
+link: u8 = 1
+package_debug: u8 = 2
+
+invoke: (fs: any files.filesystem, tools: any processes.runner, inout w: work,
+         plan: toolchain.request, driver: []u8, action: u8) -> none ! fault =
+    mut bytes: [65536]u8 = zeroed
+    mut used: [1]usize = zeroed
+    v: toolchain.vector = (bytes: bytes[0..<65536], used: used[0..<1])
+    if action == assemble then
+        w.diag.phase = "assembly"
+        try toolchain.assemble(v, plan)
+    elsif action == link then
+        w.diag.phase = "link"
+        try toolchain.link_arguments(v, plan)
+    else
+        w.diag.phase = "debug bundle"
+        try toolchain.bundle(v, plan)
+    end if
+    mut args: [2048][]u8 = [2048 of ""]
+    mut count: usize = 0
+    mut at: usize = 0
+    while at < used[0] do
+        fail toolchain.space when count == lenof args
+        last := at + mem.find(bytes[at..<used[0]], 0)
+        args[count] = bytes[at..<last]
+        inc count
+        at = last + 1
+    end while
+    mut q := processes.tool(driver, args[0..<count])
+    if action == package_debug then
+        q = processes.tool(args[0], args[1..<count])
+    end if
+    --  Link settings are supplied by the same planner as the command line.
+    mut settings: [1024]u8 = zeroed
+    used[0] = 0
+    settings_vector: toolchain.vector = (bytes: settings[0..<1024], used: used[0..<1])
+    if action == link then try toolchain.settings(settings_vector, plan) end if
+    mut environment: [1][]u8 = [""]
+    if used[0] > 0 then
+        environment[0] = settings[0..<used[0] - 1]
+        q.action = processes.settings
+        q.environment = environment[0..<1]
+    end if
+    ran := tools.run(q, w.diag.output, w.data[0..<0])
+    w.diag.child = ran
+    fail publication.refused when ran.status <> processes.ok or ran.ended <> processes.exited
+    if ran.code == 0 then
+        if action == link then w.diag.missing = 0 end if
+        return
+    end if
+    if action == link and lenof w.diag.blocks > 0 then
+        read := fs.request(files.snapshot, plan.assembly, "", 0, w.data)
+        if read.status == files.ok then
+            w.diag.count = try assembler_sites.place(w.diag.output[0..<ran.size],
+                w.data[0..<read.size], w.diag.blocks, w.diag.reports, w.diag.messages)
+        end if
+    end if
+    fail publication.refused
+end invoke

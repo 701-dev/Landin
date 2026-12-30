@@ -291,8 +291,10 @@ Once no run uses an old deployment, remove its worktree with
 `git worktree remove` from the receiving checkout. Keep the one
 `current` points to.
 
-`status` reports its commit, sessions and jobs. Both pools push a
-temporary commit over SSH with the working tree, HEAD and origin/main.
+`status` reports its commit, sessions and jobs. Both pools use a
+temporary commit with the working tree, HEAD and origin/main. The worker
+pins the previous commit for the new run if all three match. Otherwise
+the client pushes a new one over SSH.
 The client refuses private files such as `.env` and `docs/secrets.md`.
 If the worker's checkout differs from the requested tree, the worker
 rebuilds its index and tries once more. A persistent mismatch ends
@@ -321,9 +323,11 @@ Use `attach` after a wait expires or a connection is lost.
 and temporary refs. Saved results survive close.
 
 The [wait recipe](process.md#local-agent-feedback) covers `attach`.
-Find `result.json` and `changes.patch` under the item's `runs/RUN/`
-or in `box-runs/RUN/` outside an item. Use `--apply` to apply the
-patch while the local tree still matches, `--fetch PATH` for an
+Find `result.json` under the item's `runs/RUN/` or in `box-runs/RUN/`
+outside an item. Declare edits at submission with `--patch` to collect
+`changes.patch` or `--apply` to collect and apply it while the local tree
+still matches. Other jobs skip the result tree and patch, so a later
+`attach --apply` cannot recover those edits. Use `--fetch PATH` for an
 ignored file or directory under `artifacts/`, and `--log` for
 `command.log` (automatic for firmware limits). The client saves the
 verdict first and copies files over 4 MiB through SSH. A file error
@@ -332,6 +336,54 @@ for collection or transfer failures. Retry a transfer with `attach RUN`,
 adding `--log` for the log. For `--apply`, check `apply_outcome` for
 `applied`, `unchanged` or `refused`. A refused patch that reached the
 client stays on disk.
+
+### Build scripts and probes
+
+After updating the client, deploy the matching worker with `setup`.
+For several steps on one snapshot, use `try` or `full` with
+`--python FILE` or `--shell FILE` (Bash). Use `-` for standard input.
+The encoded request, including the script, must fit in 1 MiB. The
+script runs in the pinned environment with one slot, time limit and
+record. Progress and the summary go to stderr. Standard output gets
+the last 3500 bytes of the combined log even on success. Use `--log`
+to fetch the full log and the helper's step logs under `artifacts/steps/`.
+
+```sh
+python3 scripts/build_host.py try --python - <<'PY'
+import build_steps as steps
+
+if steps.test("--suite=parser", "--suite=lowering"):
+    raise SystemExit(steps.tail())
+if steps.refine("example.ldn", "check"):
+    raise SystemExit(steps.tail())
+PY
+```
+
+`test` checks the build and accepts exact suite, case and fixture
+selectors. Use `build()` for compilation alone. Each step returns its
+exit status. Compare `tail(size)` after each call for up to that many
+bytes of output (default 2000). Use `refine(None, "check", snippet=text)`
+for source in memory or `run(program, *args)` for another command.
+Scripts always run anew.
+
+For a short read in the last prepared `try` checkout, use `probe`.
+It skips synchronization, slots, records and collection. Local edits
+are invisible and the previous command's edits may still be there.
+Run a normal `try` after a service restart or to refresh the checkout.
+
+```sh
+python3 scripts/build_host.py probe --snippet - -- \
+    compiler/ada/build/nix-x86_64-linux/debug/bin/refine check < example.ldn
+```
+
+`--snippet FILE` appends a temporary source path to the command.
+The Linux host needs libseccomp.so.2 and a systemd user manager with
+cgroup v2 CPU, memory and task controls. The single probe service
+allows two seconds, one CPU and 128 MiB without swap. Its syscall
+filter permits read-only opens and denies file changes, networking
+and child processes. Use a single executable. A busy checkout or
+missing controls prevent execution. Output stops at 1 MiB and the
+client receives at most the last 3500 bytes.
 
 ### Item commands with a build host
 

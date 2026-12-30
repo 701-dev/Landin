@@ -73,7 +73,7 @@ validate_atoms: (c: context, id: usize, shape: usize) -> none ! syntax.no_room =
         end if
     end while
     if count == 0 then
-        try ins(c, "ud2")
+        try panic_value(c, id, 2)
     end if
     try raw(c, try cat(c, done, ":"))
 end validate_atoms
@@ -126,7 +126,7 @@ packed_atom: (c: context, id: usize, shape: usize, encode: bool) -> none ! synta
         inc i
     end while
     if count == 0 then
-        try ins(c, "ud2")
+        try panic_value(c, id, 2)
     elsif count > 4 then
         table: []u8 = try cat(c, done, "_table")
         search: []u8 = try cat(c, done, "_search")

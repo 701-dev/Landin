@@ -39,8 +39,7 @@ calls_out: (c: context) -> (yes: bool) =
     end while
 end calls_out
 
-check_limit: (c: context, bytes: usize) -> none ! syntax.no_room =
-    target: []u8 = try cat(c, try label(c, 1), "_stack_limit")
+limit_cell: (c: context) -> (place: []u8 from c) ! syntax.no_room =
     name: []u8 = try cat(c, hosted.word(c.h, c.h.prefix), "landin_stack_limit")
     if c.h.coff then
         --  The Windows TLS base already occupies the scratch register.
@@ -48,7 +47,16 @@ check_limit: (c: context, bytes: usize) -> none ! syntax.no_room =
         try ins(c, "shlq $3, %r11")
         try ins(c, "addq %gs:88, %r11")
         try ins(c, "movq (%r11), %r11")
-        place: []u8 = try cat(c, name, "@SECREL32(%r11)")
+        place = try cat(c, name, "@SECREL32(%r11)")
+    else
+        place = try join(c, "%fs:", name, "@tpoff")
+    end if
+end limit_cell
+
+check_limit: (c: context, bytes: usize) -> none ! syntax.no_room =
+    target: []u8 = try cat(c, try label(c, 1), "_stack_limit")
+    place := try limit_cell(c)
+    if c.h.coff then
         if bytes == 0 then
             try binary(c, "cmpq", place, "%rsp")
         else
@@ -58,7 +66,6 @@ check_limit: (c: context, bytes: usize) -> none ! syntax.no_room =
             try ins(c, "cmpq %r11, %rsp")
         end if
     else
-        place: []u8 = try join(c, "%fs:", name, "@tpoff")
         if bytes == 0 then
             try binary(c, "cmpq", place, "%rsp")
         else
@@ -152,6 +159,14 @@ invoke: (c: context, id: usize) -> none ! syntax.no_room =
         try binary(c, "movl", "%r10d", try home(c, v.extra))
     end if
     if bytes <> 0 then
+        --  Only native calls reach here. The callee has returned its
+        --  result in %rax and any failure in %r10d.
+        if hosted.clears_frame(c.h, c.item) then
+            try ins(c, "xorl %edx, %edx")
+            for offset in usize(0)..<(bytes / 8) do
+                try binary(c, "movq", "%rdx", try c_stack(c, offset * 8))
+            end for
+        end if
         try binary(c, "addq", try imm(c, bytes), "%rsp")
     end if
     if v.kind >= 6 and v.kind <= 20 then
@@ -324,6 +339,43 @@ native_entry: (c: context) -> none ! syntax.no_room =
     end while
 end native_entry
 
+--  Restore the caller's registers before clearing their saved copies.
+--  Keep only the declared result width across STOS and leave any
+--  failure in %r10d. The frame record lies above the cleared extent.
+clear_frame: (c: context) -> none ! syntax.no_room =
+    r: lowering.item = c.plan.r
+    result: bool = r.kind >= 6 and r.kind <= 20
+    if result then
+        n := frames.size(r.kind)
+        if n < 4 then
+            try extend(c, n, acc(n), arg_reg(3, n))
+        else
+            try move(c, n, acc(n), arg_reg(3, n))
+        end if
+    end if
+    try ins(c, "xorl %eax, %eax")
+    try ins(c, "movq %rsp, %rdi")
+    try binary(c, "movq", try imm(c, c.frame.size), "%rcx")
+    try ins(c, "cld")
+    try ins(c, "rep stosb")
+    if result then
+        try ins(c, "movq %rdx, %rax")
+    end if
+    try ins(c, "xorl %edx, %edx")
+    try ins(c, "xorl %edi, %edi")
+    try ins(c, "xorl %esi, %esi")
+    try ins(c, "xorl %r8d, %r8d")
+    try ins(c, "xorl %r9d, %r9d")
+    if r.faults == 0 then
+        try ins(c, "xorl %r10d, %r10d")
+    end if
+    try ins(c, "xorl %r11d, %r11d")
+    for i in usize(1)..<17 do
+        reg := try c_xmm(c, i)
+        try binary(c, "pxor", reg, reg)
+    end for
+end clear_frame
+
 epilogue: (c: context, remember: bool) -> none ! syntax.no_room =
     cfi: bool = debug.enabled(c.d) and not c.h.coff
     if cfi and remember then
@@ -334,6 +386,9 @@ epilogue: (c: context, remember: bool) -> none ! syntax.no_room =
     end if
     try preserve(c, true)
     try windows(c, true)
+    if hosted.clears_frame(c.h, c.item) then
+        try clear_frame(c)
+    end if
     if c.h.coff then
         try ins(c, "leaq (%rbp), %rsp")
     else
@@ -355,6 +410,9 @@ leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     r: lowering.item = c.plan.r
     if v.op == 79 then
         try binary(c, "movl", try val(c, operand(c, id, 1)), "%r10d")
+        if hosted.clears_frame(c.h, c.item) then
+            try ins(c, "xorl %eax, %eax")
+        end if
     elsif r.c_abi <> 0 then
         try c_result(c, id)
     else

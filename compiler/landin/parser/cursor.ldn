@@ -44,6 +44,7 @@ public layout: (seq: []scanner.token, spaces: []scanner.space, facts: []mut line
 end layout
 
 public cursor: type = struct
+    declaration_start: usize
     has_ending: usize
     lexical_issue: usize
     declaration_issue: usize

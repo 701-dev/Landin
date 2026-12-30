@@ -242,3 +242,4 @@ Answered:
 - [Q-1753 — Where should the hosted emitter port reach its first batch?](questions/Q-1753.md)
 - [Q-1798 — Where should the RISC-V and Cortex-M port reach its first batch?](questions/Q-1798.md)
 - [Q-1878 — Where should the driver port reach its first batch?](questions/Q-1878.md)
+- [Q-1908 — Where should the independent fixture differences be closed?](questions/Q-1908.md)

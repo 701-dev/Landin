@@ -2487,6 +2487,10 @@ also checks assignment, cleanup and reference lifetimes on a subset
 of the language. Its [IR verifier](../compiler/landin/verifier/graph.ldn)
 checks lowered units before the [comparison driver](../compiler/landin/compare.py)
 compares them with Ada on in-memory projects at two target widths.
+Use `--native-only` for every comparison mode on the current sources.
+This runs the compiled Linux x86-64 and arm64 readers against Ada.
+The trial Python translator cannot read the module loader's listener
+concept, so these runs omit both translations and their mutation controls.
 The driver also compares the [Landin simplifier](../compiler/landin/optimization/simplification.ldn)
 with Ada after check proofs and dead code removal. It checks which
 instructions survive and compares the verified result, including
@@ -2571,7 +2575,45 @@ tool selection, child environments and working directories, captured
 and attached streams, termination, channel I/O and resource counters.
 It compares the two adapters on Linux, including cleanup after a
 timeout, cancellation or an injected failure.
-`refine` still uses Ada for these passes.
+The [report comparison](../compiler/landin/report_cases.py) checks
+build decisions, source coordinates, file digests and the identities
+in native assembly and WebAssembly sidecars. Separate comparisons
+cover [stage timing](../compiler/landin/stage_reports_cases.py),
+[stack depths](../compiler/landin/stack_reports_cases.py),
+[firmware measurements](../compiler/landin/firmware_measure_cases.py)
+and [publication after a failure](../compiler/landin/report_publication_cases.py).
+The [independent driver](../compiler/landin/driver_cases.py) connects
+the Landin stages in a separate executable. On Linux x86-64 its 102
+paired cases exercise option handling, `check`, `compile` and `run`.
+They cover imports of `core/text`, `core/io`, `core/math` and
+`hosted/blocking`, the L0326 warning, failed links, cancellation
+and cleanup. The cases compare
+Linux x86-64 and Arm64 assembly and reports and execute programs on
+x86-64. Across all [1,612 negative fixtures](../roadmap/inputs/backends.md#comparing-all-negative-reports),
+the two drivers agree on status, diagnostic codes and complete reports.
+All eight refused compilations leave the output directory empty or
+preserve the existing product and source map. Both drivers also pass
+[296 native emissions and 65 recorded commands](../roadmap/inputs/backends.md#positive-emission-and-recorded-commands),
+including target levels, static imports, link plans and failed firmware
+links. The `fmt` recording checks an option refusal. The independent
+driver parses `--check` and `--stdout` and validates explicit source
+arguments. It cannot format source yet. Separate tests check that it
+refuses valid formatting requests without rewriting the files.
+
+Of the 296 assemblies, 295 are identical. The independent driver can
+assemble and link the Cortex-M serial example. It requires an explicit
+firmware entry even for assembly and cannot produce a Cortex-M stack
+report. Its stack check uses the Cortex-M frame layout. Xtensa still
+checks a lower bound. The independent driver has fixed workspaces and its
+`--identify` output describes the bootstrap toolchain's targets.
+Checking a target's restrictions does not establish that the driver
+can emit code for that target. On Linux x86-64 both drivers
+pass [all 1,616 runtime fixtures](../roadmap/inputs/backends.md#independent-runtime-execution)
+across 6,972 profile and CPU level combinations. That includes prepared
+stack traps, the selected panic handler and frame clearing on return.
+The [earlier ABI comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
+still has failures.
+The installed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on

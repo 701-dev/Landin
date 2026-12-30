@@ -174,7 +174,15 @@ arguments: (p: header_state, start: scanner.token, direct: bool, assembly: bool)
                 anonymous.name = 0
                 try push_id(p, try combine(p, base, anonymous))
             elsif assembly and base == first + 1 then
-                try complain(p, at_unnamed_operand, 696, at, start)
+                source := try syntax.element(p.store, p.tree[0], p.stack[first])
+                value := try syntax.element(p.store, p.tree[0], p.stack[base])
+                mut span := at
+                span.limit = value.limit
+                prior := p.c[0].reports
+                try complain(p, at_unnamed_operand, 696, span, start)
+                if p.c[0].reports > prior and (source.kind == syntax.k_text_literal or source.kind == syntax.k_raw_literal) then
+                    p.issues[prior].exact = 1
+                end if
             end if
         end if
         return when p.c[0].index == before or not take(p, scanner.comma)

@@ -1,0 +1,47 @@
+import compiler/landin/lowering
+import compiler/landin/modules
+
+public roots: type = struct
+    main_item: usize
+    handler: usize
+    initializer: usize
+    level_check: usize
+end roots
+
+public identify: (c: context, id: usize, r: lowering.item, inout found: roots) -> none =
+    return when r.foreign <> 0
+    link := word(c, r.link_name)
+    if modules.same(link, "_landin_host_initialize_arguments") then
+        found.initializer = id
+    elsif modules.same(link, "_landin_host_check_level") then
+        found.level_check = id
+    end if
+    return when r.declaration == 0 or c.names.symbols[id - 1].path <> 0
+    d := c.w.declarations[r.declaration - 1]
+    name := word(c, d.name)
+    if modules.same(name, "panic_handler") then
+        found.handler = id
+    elsif modules.same(name, "main") and d.exported <> 0 and r.c_abi == 0 and r.parameters == 0
+      and r.kind == 13 and r.faults == 0 and r.result <> 0 and (r.link_name == 0 or modules.same(link, "main")) then
+        result := c.t.slots[r.slot_base + r.result - 1].declaration
+        if result <> 0 and modules.same(word(c, c.w.declarations[result - 1].name), "code") then
+            found.main_item = id
+        end if
+    end if
+end identify
+
+--  The hosted entry alone receives the process arguments. Find the
+--  two optional hooks using the same link identities as stack reports.
+public startup: (c: context, id: usize) -> (found: roots) =
+    found = zeroed
+    identify(c, id, c.t.items[id - 1], found)
+    return when found.main_item == 0
+    for i in usize(0)..<c.t.used[0] do
+        identify(c, i + 1, c.t.items[i], found)
+    end for
+end startup
+
+public naked: (c: context, id: usize) -> (yes: bool) =
+    job := c.t.items[id - 1].job
+    yes = job <> 0 and c.w.store.items[c.w.work[job].routine - 1].machine == 2
+end naked

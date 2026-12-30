@@ -1,0 +1,110 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+--  A template's syntax is shared, but each checked instance keeps its
+--  parameter and result descriptors in a separate saved view.
+prototype: type = struct
+    key: usize
+    node: usize
+    job: usize
+    c_abi: usize
+end prototype
+
+signatures: type = struct
+    representatives: []mut prototype
+    count: usize
+end signatures
+
+shape: (c: hosted.context, p: prototype, part: usize) -> (id: usize) =
+    if p.job == 0 then
+        id = checking.signature_part(c.w, p.key, part)
+    else
+        local := lowering.inst_view_key(c.w, c.t, p.job, part)
+        id = lowering.inst_view_key(c.w, c.t, p.job, c.w.rows[local].identity)
+    end if
+end shape
+
+same_part: (c: hosted.context, a: prototype, b: prototype, left: usize, right: usize) -> (yes: bool) =
+    w := c.w
+    x := checking.node(w, left)
+    y := checking.node(w, right)
+    yes = false
+    return when x.convention <> y.convention or x.escapes <> y.escapes or x.slots <> y.slots
+    for i in usize(2)..<x.slots + 1 do
+        u := checking.child(w, left, i)
+        v := checking.child(w, right, i)
+        return when w.meanings[u - 1].parameter <> w.meanings[v - 1].parameter
+        return when w.store.items[u - 1].held <> w.store.items[v - 1].held
+    end for
+    yes = verifier.matches_signature(w, shape(c, a, left), shape(c, b, right))
+end same_part
+
+agree: (c: hosted.context, a: prototype, b: prototype) -> (yes: bool) =
+    w := c.w
+    if a.job == 0 and b.job == 0 then
+        yes = verifier.matches_signature(w, a.key, b.key)
+        return
+    end if
+    yes = true
+    return when a.key == b.key and a.job == b.job
+    yes = false
+    x := checking.node(w, a.node)
+    y := checking.node(w, b.node)
+    return when a.c_abi <> b.c_abi or x.variadic <> y.variadic or x.machine <> y.machine
+    mut i: usize = 1
+    loop do
+        left := checking.runtime_part(w, a.node, i)
+        right := checking.runtime_part(w, b.node, i)
+        return when (left == 0) <> (right == 0)
+        break when left == 0
+        return when not same_part(c, a, b, left, right)
+        inc i
+    end loop
+    lhs := checking.child(w, a.node, 1)
+    rhs := checking.child(w, b.node, 1)
+    return when (lhs == 0) <> (rhs == 0)
+    if lhs <> 0 then
+        n := w.store.items[lhs - 1].slots
+        return when n <> w.store.items[rhs - 1].slots
+        for j in usize(1)..<n + 1 do
+            return when not same_part(c, a, b, checking.child(w, lhs, j), checking.child(w, rhs, j))
+        end for
+    end if
+    l := checking.child(w, a.node, 2)
+    r := checking.child(w, b.node, 2)
+    yes = (l == 0 and r == 0) or (l <> 0 and r <> 0 and verifier.matches_signature(w, shape(c, a, l), shape(c, b, r)))
+end agree
+
+intern: (c: hosted.context, inout sigs: signatures, key: usize, job: usize) -> (id: usize) ! syntax.no_room =
+    mut p: prototype = zeroed
+    p.key = key
+    if lowering.inst_view_key(c.w, c.t, job, key) <> key then
+        p.node = key
+        p.job = job
+    else
+        p.node = checking.signature_node(c.w, key)
+    end if
+    p.c_abi = c.w.store.items[p.node - 1].c_abi
+    for i in usize(0)..<sigs.count do
+        if agree(c, p, sigs.representatives[i]) then
+            id = i + 1
+            return
+        end if
+    end for
+    fail syntax.no_room when sigs.count == lenof sigs.representatives
+    sigs.representatives[sigs.count] = p
+    inc sigs.count
+    id = sigs.count
+end intern
+
+--  Erased dispatch has a distinct self parameter. Ordinary function
+--  values cannot match its signature. Keep the two id spaces disjoint.
+dispatch: (signature: usize, erased: bool) -> (id: usize) =
+    id = signature
+    if erased and signature <> 0 then
+        id = signature + 4096
+    end if
+end dispatch

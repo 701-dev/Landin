@@ -54,7 +54,7 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         try assign(b, key, scope)
     elsif k == syntax.k_discard then
         discarded: usize = checking.child(b.w, key, 1)
-        try drop_value(b, discarded, scope)
+        try drop_value(b, discarded, scope, true)
     elsif k == syntax.k_defer_statement or k == syntax.k_undo_statement then
         try register_cleanup(b, key, scope)
     elsif k == syntax.k_match_statement then
@@ -68,7 +68,7 @@ statement: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block then
         try conditional(b, key, scope, 0)
     elsif k == syntax.k_try_expression or k == syntax.k_call or k == syntax.k_labeled_application then
-        try drop_value(b, key, scope)
+        try drop_value(b, key, scope, false)
     else
         fail unsupported
     end if

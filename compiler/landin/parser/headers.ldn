@@ -129,6 +129,29 @@ complain: (p: header_state, site: usize, code: usize, at: scanner.token, owner: 
     issue.inside = c.owner
     issue.first = primary.first
     issue.limit = primary.limit
+    if site == at_anonymous then
+        --  Lift before the whole declaration, including a module binding.
+        mut holder := c.declaration_start
+        issue.inside = 0
+        if p.facts[holder].starts <> 0 then
+            if p.seq[holder].kind == scanner.kw_public then inc holder end if
+            if holder < c.index and p.seq[holder].kind == scanner.identifier then
+                issue.inside = holder + 1
+            end if
+        end if
+    elsif site == at_shared_field or site == at_shared_atom or site == at_shared_local then
+        --  Splitting a declaration moves the entire line, prefixes included.
+        mut head := token_from(p.seq, owner.first)
+        if site == at_shared_local and c.owner == 0 then head = c.declaration_start end if
+        while head > 0 and p.facts[head].starts == 0 and (p.seq[head - 1].kind == scanner.kw_public or p.seq[head - 1].kind == scanner.kw_mut) do
+            dec head
+        end while
+        colon := token_from(p.seq, at.limit)
+        if p.facts[head].starts <> 0 and colon < c.index and p.seq[colon].kind == scanner.colon and
+           p.seq[c.index - 1].kind <> scanner.equal and (p.facts[c.index].starts <> 0 or peek(p, 0) == scanner.end_of_input) then
+            issue.exact = 1
+        end if
+    end if
     if code <> 100 and code <> 696 and code <> 110 and code <> 10 and code <> 105 and code <> 112 then
         issue.related = owner.first
         issue.until = owner.limit
@@ -261,6 +284,7 @@ public headers: (seq: []scanner.token, facts: []line_fact, names: scanning.table
     while peek(p, 0) <> scanner.end_of_input do
         before: usize = c[0].index
         mut fresh: cursor = c[0]
+        fresh.declaration_start = before
         fresh.lexical_issue = 0
         fresh.declaration_issue = 0
         c[0] = fresh

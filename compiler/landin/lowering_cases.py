@@ -1187,6 +1187,18 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
         stage, tag64 = "transport", 65512
     groups = [(name, host(source), negative) for name, source, negative in cases()]
     groups.extend(projects(host))
+    empty = set()
+    if stage == "lowering":
+        # The type-only module has no IR records on either width. The
+        # reader still has to verify the unit and return successfully.
+        empty.add("array-type-is-declared")
+        for name in ("array-type-is-declared", "declaration-text-operands",
+                     "pointer-comparison-same-referent", "r440-optional-origin-edges",
+                     "r720-discard-inferred-values", "variant-case-construction",
+                     "variant-runtime-array-payload"):
+            directory = Path("compiler/tests/fixtures/positive") / name
+            source, = directory.glob("*.ldn")
+            groups.append((name, host(source.read_text()), False))
     witnesses = {}
     if transport:
         groups[0:0] = [(name, host(text), False) for name, text in transport_cases.cases()]
@@ -1204,7 +1216,7 @@ def compare(reference, programs, output, host, frame, run, analysis=False, layou
         ada = run([reference], output / f"{key}.ada", data)
         status, records = ada.split(b"\n", 1)
         refused = int(status) != 0
-        if not records or refused != (negative or (width == 32 and name in HOST_ONLY)):
+        if (not records) != (name in empty) or refused != (negative or (width == 32 and name in HOST_ONLY)):
             raise ValueError(f"{key}: unexpected Ada response")
         if refused and len(records.splitlines()) != int(status):
             raise ValueError(f"{key}: incomplete Ada refusal")

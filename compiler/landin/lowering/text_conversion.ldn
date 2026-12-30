@@ -46,8 +46,10 @@ text_cast: (w: checking.table, key: usize) -> (yes: bool) =
     head: usize = checking.child(w, key, 1)
     decl: usize = w.meanings[head - 1].bound
     kind: usize = w.store.items[head - 1].kind
-    if decl <> 0 and w.declarations[decl - 1].sort == 2 then
-        yes = true
+    if decl <> 0 then
+        --  A type formal converts by the same rule as its actual type.
+        sort := w.declarations[decl - 1].sort
+        yes = sort == 2 or (kind == syntax.k_name_reference and sort == 6)
     elsif kind == syntax.k_slice_type then
         yes = true
     elsif decl == 0 and kind == syntax.k_name_reference then

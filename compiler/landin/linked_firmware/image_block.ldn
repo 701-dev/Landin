@@ -1,0 +1,77 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/mem
+import core/text
+
+--  Unlike the second stage, the ROM reads this metadata in place.
+--  A relocation applied to it would change the bytes after validation.
+block_checked: (data: []u8, cpu: usize, o: hosted.output) -> none ! problem =
+    rv := firmware.is_rv32(cpu)
+    mut machine: u64 = 40
+    if rv then
+        machine = 243
+    end if
+    if lenof data < 52 or not text.equal_bytes(data[0..<6], "\x7fELF\x01\x01") or
+      try half(data, 16) <> 1 or try half(data, 18) <> machine then
+        if rv then
+            try deny(o, "the assembled object is not a 32-bit little-endian RISC-V relocatable object")
+        end if
+        try deny(o, "the assembled object is not a 32-bit little-endian Arm relocatable object")
+    end if
+    d := try directory(data)
+    mut block: u64 = 0
+    for i in u64(1)..<d.count do
+        if text.equal_bytes(try section_name(data, d, i), ".embedded_block") then
+            block = i
+        end if
+    end for
+    if block == 0 or try word(data, try header(d, block) + 4) == 8 then
+        try deny(o, "the assembled object holds no .embedded_block section of the image block's bytes")
+    end if
+    for i in u64(1)..<d.count do
+        h := try header(d, i)
+        kind := try word(data, h + 4)
+        mut step: u64 = 8
+        if kind == 4 then
+            step = 12
+        end if
+        if (kind == 9 or kind == 4) and try word(data, h + 28) == block and try word(data, h + 20) >= step then
+            at := try word(data, h + 16)
+            symbol := try word(data, at + 4) / 256
+            try hosted.append(o, "the image block holds a relocation at offset ")
+            try hex(o, try word(data, at), 0)
+            try hosted.append(o, " against ")
+            if symbol == 0 then
+                try hosted.append(o, "no symbol")
+            else
+                try hosted.append(o, try symbol_name(data, d, try word(data, h + 24), symbol))
+            end if
+            try deny(o, ", and the boot ROM reads its words as the object gives them")
+        end if
+    end for
+    offset := try contents(data, d, block)
+    size := try word(data, try header(d, block) + 20)
+    fail mem.out_of_bounds when offset + size > u64(lenof data)
+    if size <> 20 then
+        try hosted.append(o, "the image block is ")
+        try hosted.decimal(o, u128(size))
+        try deny(o, " bytes, and an IMAGE_DEF block of one item is 20")
+    end if
+    bytes := data[usize(offset)..<usize(offset + size)]
+    if not firmware.rom_section(firmware.image_block, cpu, 0, bytes) then
+        try block_fault(o, bytes, rv)
+    end if
+end block_checked
+
+public image_block_fault: (object: []u8, cpu: usize, out: hosted.output) -> none ! syntax.no_room =
+    start := out.used[0]
+    block_checked(object, cpu, out) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        if reason == mem.out_of_bounds then
+            out.used[0] = start
+            try hosted.append(out, "the assembled object is not a well-formed ELF object")
+        end if
+        return
+    end
+end image_block_fault

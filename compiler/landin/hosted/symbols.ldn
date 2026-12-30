@@ -45,6 +45,17 @@ public name: (c: context, id: usize) -> (s: []u8 from c) =
     s = word(c, c.names.symbols[id - 1].rendered)
 end name
 
+--  Select ordinary Landin routines by resolved module and declaration.
+--  The byte writers also take chaining words by value.
+public clears_frame: (c: context, item: usize) -> (yes: bool) =
+    yes = false
+    r: lowering.item = c.t.items[item - 1]
+    return when r.declaration == 0 or r.c_abi <> 0
+    path: []u8 = word(c, c.names.symbols[item - 1].path)
+    name: []u8 = word(c, c.w.declarations[r.declaration - 1].name)
+    yes = modules.among(path, "core/sha2 core/sha3 core/blake3 core/hmac core/hkdf core/chacha core/gcm core/curve25519") or (modules.same(path, "core/bits") and modules.among(name, "write_u64 write_u32"))
+end clears_frame
+
 thumb_target: (c: context) -> (yes: bool) =
     yes = c.w.target.arm and c.w.target.bits == 32
 end thumb_target
@@ -122,7 +133,8 @@ source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! synt
             s.source = w.declarations[decl - 1].name
         end if
         main_name: bool = modules.same(word(c, s.source), "main")
-        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c) then
+        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c)
+          and w.declarations[decl - 1].exported <> 0 then
             s.forced = true
         end if
     elsif s.source == 0 then
@@ -202,6 +214,12 @@ render: (c: context, initial: symbol) -> (s: symbol) ! syntax.no_room =
 end render
 
 public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, names: namespace, o: output) -> (c: context from w, t, names, o) ! syntax.no_room | abi.invalid =
+    c = try allocate_with_entry(w, t, units, names, o, 0)
+end allocate
+
+--  Firmware can select a private routine as an external entry. Reserve
+--  its spelling before disambiguating homonyms in imported modules.
+public allocate_with_entry: (w: checking.table, t: lowering.table, units: []modules.unit, names: namespace, o: output, entry: usize) -> (c: context from w, t, names, o) ! syntax.no_room | abi.invalid =
     mut mode: usize = 0
     if w.target.arm and w.target.bits == 32 then
         mode = abi.aapcs
@@ -221,7 +239,11 @@ public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, n
     end while
     i = 0
     while i < t.used[0] do
-        s: symbol = try source_name(c, units, i)
+        mut s: symbol = try source_name(c, units, i)
+        if i + 1 == entry then
+            s.forced = true
+            s.visible = true
+        end if
         inc names.holders[s.source - 1]
         names.symbols[i] = s
         inc i
@@ -237,7 +259,7 @@ public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, n
         names.symbols[i] = try render(c, s)
         inc i
     end while
-end allocate
+end allocate_with_entry
 
 riscv_or_xtensa: (c: context) -> (yes: bool) =
     yes = c.w.target.riscv <> 0 or (c.w.target.bits == 32 and not c.w.target.arm)

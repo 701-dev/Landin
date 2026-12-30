@@ -1,0 +1,51 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/stack_reports as stacks
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+--  Erased tables append their ancestors' entries in first-visit order.
+--  Witness ids, unlike checker table numbers, follow IR discovery order.
+evidence: (c: hosted.context, items: []stacks.item, tables: []mut stacks.evidence, entries: []mut stacks.entry) -> (count: usize, past: usize) ! syntax.no_room =
+    count = 1
+    past = 1
+    for i in usize(1)..<c.w.count[checking.tables] + 1 do
+        mark := c.t.witnesses[i]
+        if mark.plain_id <> 0 then
+            inc count
+        end if
+        if mark.pair_id <> 0 then
+            inc count
+        end if
+    end for
+    fail syntax.no_room when count > lenof tables
+    mut parents: [256]usize = zeroed
+    for id in usize(1)..<count do
+        source := verifier.calls_witness(c.w, c.t, u128(id))
+        fail syntax.no_room when source == 0
+        row := c.w.evidence[source]
+        erased := c.t.witnesses[source].pair_id == id
+        mut total := row.entries
+        if erased then
+            n := lowering.ancestors(c.w, row.concept_id, parents[0..<256], 0) else (reason)
+                fail syntax.no_room
+            end
+            for j in usize(0)..<n do
+                parent := checking.find_table(c.w, parents[j], row.represented)
+                fail syntax.no_room when parent == 0
+                total = total + c.w.evidence[parent].entries
+            end for
+        end if
+        fail syntax.no_room when total > lenof entries - past
+        tables[id] = (family: row.concept_id, erased: erased, start: past, stop: past + total)
+        mut v: lowering.instruction = zeroed
+        v.payload = u128(id)
+        for j in usize(1)..<total + 1 do
+            v.extra = j
+            target := verifier.calls_entry(c.w, c.t, v, source)
+            entries[past] = (target: target, signature: dispatch(items[target].signature, erased))
+            inc past
+        end for
+    end for
+end evidence

@@ -27,17 +27,22 @@ comparison can stand on its own.
 
 ## Repeat from the repository root
 
-Use the pinned Linux x86-64 shell. The first translation needs only
-Python. A zero count runs the table controls without any fixture input.
+Use the pinned Linux x86-64 shell. Every stage comparison accepts
+`--native-only`. It compares the Linux x86-64 binary and the Linux
+arm64 binary under QEMU against Ada. The historical Python translator
+stops at the `listener` concept in `compiler/landin/modules/load.ldn`.
+Without the switch the driver still requires both translations.
+With it the driver skips translation, bytecode compilation and the
+mutation controls that run inside the translated readers. Earlier
+four-reader measurements below include the translations.
 
 ```sh
 out=$(mktemp -d)
-python3 -I -B compiler/trial/translate.py compiler/landin/compare x86_64 > "$out/source.py"
-printf '\000\000' | python3 -I -B "$out/source.py"
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py "$refine" "$out/ada/reference" "$out/pairs"
+python3 compiler/landin/compare.py --native-only "$refine" "$out/ada/reference" "$out/pairs"
 python3 compiler/trial/run.py "$out/stream" --refine "$refine"
 ```
 
@@ -51,11 +56,16 @@ arm64. The script sets these limits for the corpus runs. Compare stdout
 with the corresponding `.ada` file. The Ada program calls `Landin.Source.Sets`, `Landin.Source`
 and `Landin.Tokens.Lexer` directly, plus the syntax forest and dump for
 the tree inputs, the parser for imports and declarations, and lexical
-reporting, repair and text rendering for the wide frames. The four comparison
-runs translate the same Landin closure to Python for each architecture
-or compile it with the Ada-built compiler for Linux x86-64 and arm64.
-QEMU runs the arm64 binary. These checks are manual and separate from
-the shipping compiler build.
+reporting, repair and text rendering for the wide frames. These checks
+are manual and separate from the shipping compiler build.
+
+On a checkout that predates the listener, such as `35cfb1e98866`, the
+following Python-only check runs the table controls with no fixture input.
+
+```sh
+python3 -I -B compiler/trial/translate.py compiler/landin/compare x86_64 > "$out/source.py"
+printf '\000\000' | python3 -I -B "$out/source.py"
+```
 
 ## Source-only bootstrap at `e2a7e7090`
 

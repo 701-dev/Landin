@@ -1,0 +1,134 @@
+import compiler/landin/checking
+import compiler/landin/driver_inputs
+import compiler/landin/files
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/parser
+import compiler/landin/publication
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  The reference is a module of the chosen library. Parse it with the
+--  same configuration machinery without adding its declarations to the
+--  application's scopes. Its source snapshots remain protected at link.
+emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
+                nodes: []mut optimization.node, objective: usize, app: directive_context, d: device)
+               -> (status: i32) ! failure =
+    if d.named.id <> 0 then
+        status = try cortex_image(host, r, w, t, nodes, objective, app, app, d)
+        return
+    end if
+    mut path: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    dir: hosted.output = (bytes: path[0..<8192], used: used[0..<1])
+    try hosted.append(dir, r.library)
+    try hosted.append(dir, "/platform/cortex_m/reference")
+    root := path[0..<used[0]]
+    exists := files.ask(host.fs, files.directory, root)
+    if lenof r.library == 0 or not exists.flag then
+        for tree in w.store.trees[0..<lenof w.slots] do
+            for i in usize(1)..tree.nodes do
+                key := tree.start + i
+                continue when w.configuration[key - 1].inactive <> 0
+                n := checking.node(w, key)
+                if n.region_end <> 0 then
+                    try hosted.append(host.errors, "error[L0518]: this placement needs a device profile, and the program selects none")
+                    s: directive_site = (source: tree.source, id: i)
+                    try end_problem(app, s, true, "D543: import the device's description; with none, the library's platform/cortex_m/reference applies, and this library holds none: name one that does with --library=DIR")
+                end if
+            end for
+        end for
+        try hosted.append(host.errors, "error[L0518]: this firmware needs a device profile; name a library holding platform/cortex_m/reference with --library=DIR\n")
+        fail refused
+    end if
+    mut selected := r
+    roots: [1][]u8 = [r.library]
+    mut objects: [32]files.identity = zeroed
+    mut slots: [32]sources.record = zeroed
+    mut bytes: [262144]u8 = zeroed
+    mut lines: [16384]usize = zeroed
+    mut entries: [128]modules.entry = zeroed
+    mut paths: [1]usize = zeroed
+    mut faults: [1024]scanner.fault = zeroed
+    mut declarations: [4096]usize = zeroed
+    mut issues: [1024]parser.report = zeroed
+    mut scratch: [65536]u8 = zeroed
+    work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces],
+        faults: faults[0..<1024], layout: layout[0..<lenof layout], declarations: declarations[0..<4096],
+        issues: issues[0..<1024], path: scratch[0..<65536])
+    operands: [1][]u8 = [root]
+    fs := try driver_inputs.discover(host.fs, work, w.names, operands, roots, r.library, "", slots, bytes, lines, entries, paths, objects, host.errors)
+    for i in usize(0)..<lenof fs.slots do
+        original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
+        publication.protect(selected.protected, original.name, objects[i]) else begin fail syntax.no_room end
+    end for
+    mut trees: [32]syntax.tree = zeroed
+    mut items: [8192]syntax.node = zeroed
+    mut edges: [8192]usize = zeroed
+    mut active: [8192]modules.state = zeroed
+    mut units: [32]modules.unit = zeroed
+    mut owners: [32]modules.file = zeroed
+    mut reports: [1024]modules.issue = zeroed
+    mut progress: [1]modules.counts = zeroed
+    mut options: [128]modules.option_row = zeroed
+    store: syntax.forest = (trees: trees[0..<32], items: items[0..<8192], edges: edges[0..<8192])
+    g: modules.graph = (units: units[0..<32], files: owners[0..<32], nodes: active[0..<8192], reports: reports[0..<1024], used: progress[0..<1])
+    cfg: modules.request = (g: g, store: store, names: w.names, facts: w.target, bytes: bytes[0..<lenof bytes], overrides: [], options: options[0..<128])
+    try modules.load(fs, cfg, work)
+    try modules.configure(cfg)
+    mut reference: device = zeroed
+    _ = try validate_directives(host, selected, cfg, fs, reference)
+    try configuration_reports(host, cfg, fs)
+    fail refused when progress[0].errors <> 0
+    description: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
+    status = try cortex_image(host, selected, w, t, nodes, objective, app, description, reference)
+end emit_firmware
+
+region_index: (regions: []firmware.region, name: []u8) -> (index: usize) ! failure =
+    for i in usize(0)..<lenof regions do
+        if modules.same(name, regions[i].name) then
+            index = i
+            return
+        end if
+    end for
+    fail invalid
+end region_index
+
+cortex_profile: (c: directive_context, d: device, regions: []mut firmware.region, slots: []mut bool)
+                -> (p: firmware.profile from regions, slots) ! failure =
+    count := try dimension(c, d.vectors, 1)
+    fail invalid when count < 16 or count > lenof slots
+    for site in d.interrupts[0..<d.irqs] do
+        irq := try dimension(c, site, 2)
+        fail invalid when irq >= count - 16
+        slots[irq + 16] = true
+    end for
+    mut cpu := firmware.m0
+    cores: [6][]u8 = ["cortex-m0", "cortex-m0plus", "cortex-m3", "cortex-m4", "cortex-m7", "cortex-m33"]
+    core := try field_text(c, d.core, 1)
+    for i in usize(0)..<lenof cores do
+        if modules.same(core, cores[i]) then cpu = i end if
+    end for
+    mut boot := firmware.vector_table
+    kind := try field_text(c, d.boot, 1)
+    if modules.same(kind, "rp2040-boot2") then boot = firmware.boot2
+    elsif modules.same(kind, "rp2350-image-block") then boot = firmware.image_block end if
+    memory := regions[0..<d.count]
+    stack := try region_index(memory, try field_text(c, d.stack, 2))
+    reserved := u64(try dimension(c, d.stack, 3))
+    fail invalid when reserved > memory[stack].length
+    p = (cpu: cpu, reference: modules.same(try field_text(c, d.named, 1), "constrained-reference"),
+        boot: boot, stage: d.stage.id <> 0, vfp: d.float_unit.id <> 0, cache: d.cache.id <> 0,
+        interrupts: slots[0..<count], regions: memory,
+        vectors: try region_index(memory, try field_text(c, d.vector_region, 2)),
+        text: try region_index(memory, try field_text(c, d.text, 2)),
+        rodata: try region_index(memory, try field_text(c, d.rodata, 2)),
+        data: try region_index(memory, try field_text(c, d.data, 2)),
+        bss: try region_index(memory, try field_text(c, d.bss, 2)),
+        stack: stack, reserved: reserved, ram: false, esp_memory: false)
+end cortex_profile

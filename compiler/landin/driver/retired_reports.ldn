@@ -1,0 +1,62 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/resolution
+import compiler/landin/sources
+
+--  Decision groups follow the removed-member vocabulary, including
+--  the rows whose repairs need more than a name substitution.
+retired_decision: (row: usize) -> (number: usize) =
+    if row == 1 then number = 2128
+    elsif row <= 4 then number = 2008
+    elsif row <= 13 then number = 2028
+    elsif row <= 16 then number = 2029
+    elsif row <= 18 then number = 2030
+    elsif row <= 24 then number = 2031
+    elsif row <= 32 then number = 2032
+    elsif row <= 39 then number = 2033
+    elsif row <= 44 then number = 2034
+    elsif row <= 46 then number = 2050
+    elsif row <= 51 then number = 4280
+    else number = 5061 end if
+end retired_decision
+
+retired_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, base: []u8, row: usize) -> none ! failure =
+    word := snap.text[issue.first..<issue.limit]
+    try module_part(o, "module `", base, "` no longer has `")
+    try hosted.append(o, word)
+    try hosted.append(o, "`")
+    try module_label(o, snap, issue)
+    try hosted.append(o, "  = note: D")
+    try hosted.decimal(o, u128(retired_decision(row)))
+    try module_part(o, ": `", base, ".")
+    try hosted.append(o, word)
+    if row == 17 then
+        try hosted.append(o, "` was removed; `map.next_entry` no longer fails at the end of the walk; ask `map.at_end(value, position)` before taking the next entry, or walk the map with `for entry in value`\n")
+        return
+    elsif row == 45 or row == 46 then
+        try hosted.append(o, "` was removed; an `any io.world` converts to `any io.writer`; pass the world itself where a writer is wanted\n")
+        return
+    elsif row == 51 then
+        try hosted.append(o, "` was removed; name the set a value may hold, `problem: type = posix.errno | mem.not_found`, or make the routine generic over it, `(failure_type: type, problem: failure_type)`; an errno and a library failure are worded alike by `compiler.summary`\n")
+        return
+    elsif row >= 47 and row <= 50 then
+        try module_part(o, "` was removed; an atom's words are the summary of its doc comment, `compiler.summary(problem)`, text for any set of atoms, and `[]u8(compiler.summary(problem))` the bytes `", base, ".words` gave\n")
+        if issue.edits > 0 then try hosted.append(o, "  = help: write `[]u8(compiler.summary(...))`\n") end if
+        return
+    end if
+    (prefix, name) := resolution.successor(row)
+    if row == 24 then
+        try hosted.append(o, "` was removed; a node's leaves are `tree.leaves(tree.get(value, id))`\n")
+    else
+        try module_part(o, "` is `", prefix, ".")
+        try hosted.append(o, name)
+        try hosted.append(o, "`")
+        if row == 1 then try hosted.append(o, ", which takes the target first and the source second") end if
+        try hosted.append(o, "\n")
+    end if
+    if issue.edits > 0 then
+        try module_part(o, "  = help: write `", prefix, ".")
+        try hosted.append(o, name)
+        try hosted.append(o, "`\n")
+    end if
+end retired_report

@@ -1,0 +1,118 @@
+--  ELF32 little-endian records shared by the object and executable checks.
+--  Widen file offsets and target addresses before doing any arithmetic.
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/bits
+import core/mem
+import core/text
+
+refused: atom
+problem: type = mem.out_of_bounds | syntax.no_room | refused
+
+deny: (o: hosted.output, message: []u8) -> none ! syntax.no_room | refused =
+    try hosted.append(o, message)
+    fail refused
+end deny
+
+hex: (o: hosted.output, n: u64, width: usize) -> none ! syntax.no_room =
+    digits: []u8 = "0123456789abcdef"
+    mut buf: [16]u8 = zeroed
+    mut i: usize = 16
+    mut v := n
+    while i == 16 or i > 16 - width or v > 0 do
+        i -= 1
+        buf[i] = digits[usize(v % 16)]
+        v = v / 16
+    end while
+    try hosted.append(o, "0x")
+    try hosted.append(o, buf[i..<16])
+end hex
+
+half: (data: []u8, index: u64) -> (n: u64) ! mem.out_of_bounds =
+    fail mem.out_of_bounds when index > u64(lenof data)
+    mut at := usize(index)
+    n = u64(try bits.read_u16(data, at, bits.little))
+end half
+
+word: (data: []u8, index: u64) -> (n: u64) ! mem.out_of_bounds =
+    fail mem.out_of_bounds when index > u64(lenof data)
+    mut at := usize(index)
+    n = u64(try bits.read_u32(data, at, bits.little))
+end word
+
+string_at: (data: []u8, index: u64) -> (s: []u8 from data) ! mem.out_of_bounds =
+    fail mem.out_of_bounds when index > u64(lenof data)
+    mut last := usize(index)
+    while last < lenof data and data[last] <> 0 do
+        inc last
+    end while
+    s = data[usize(index)..<last]
+end string_at
+
+sections: type = struct
+    first: u64
+    step: u64
+    count: u64
+end sections
+
+directory: (data: []u8) -> (d: sections) ! mem.out_of_bounds =
+    d = (first: try word(data, 32), step: try half(data, 46), count: try half(data, 48))
+    fail mem.out_of_bounds when d.step < 40 or d.first + d.step * d.count > u64(lenof data)
+end directory
+
+header: (d: sections, id: u64) -> (at: u64) ! mem.out_of_bounds =
+    fail mem.out_of_bounds when id >= d.count
+    at = d.first + id * d.step
+end header
+
+contents: (data: []u8, d: sections, id: u64) -> (at: u64) ! mem.out_of_bounds =
+    at = try word(data, try header(d, id) + 16)
+end contents
+
+section_name: (data: []u8, d: sections, id: u64) -> (s: []u8 from data) ! mem.out_of_bounds =
+    names := try contents(data, d, try half(data, 50))
+    s = try string_at(data, names + try word(data, try header(d, id)))
+end section_name
+
+public no_foreign: usize = 0
+public constructors: usize = 1
+public thread_storage: usize = 2
+public dynamic_linkage: usize = 3
+
+public foreign_section: type = struct
+    kind: usize
+    name: []u8
+end foreign_section
+
+foreign_scan: (elf: []u8) -> (found: foreign_section from elf) ! mem.out_of_bounds =
+    found = (kind: no_foreign, name: "")
+    return when lenof elf < 52 or not text.equal_bytes(elf[0..<4], "\x7fELF")
+    d := try directory(elf)
+    for i in u64(1)..<d.count do
+        h := try header(d, i)
+        name := try section_name(elf, d, i)
+        kind := try word(elf, h + 4)
+        flags := try word(elf, h + 8)
+        --  Dynamic linkage is disallowed even without SHF_ALLOC.
+        if kind == 6 or kind == 11 or text.equal_bytes(name, ".interp") then
+            found = (kind: dynamic_linkage, name: name)
+        elsif (flags & 2) <> 0 and try word(elf, h + 20) > 0 then
+            if kind == 14 or kind == 16 or text.equal_bytes(name, ".ctors") or
+              (lenof name >= 7 and text.equal_bytes(name[0..<7], ".ctors.")) then
+                found = (kind: constructors, name: name)
+            elsif (flags & 0x400) <> 0 then
+                found = (kind: thread_storage, name: name)
+            end if
+        end if
+        return when found.kind <> no_foreign
+    end for
+end foreign_scan
+
+--  Malformed images have their own diagnostic at the contract check.
+public foreign_section_of: (elf: []u8) -> (found: foreign_section from elf) =
+    result := foreign_scan(elf) else begin
+        found = (kind: no_foreign, name: "")
+        return
+    end
+    found = result
+end foreign_section_of

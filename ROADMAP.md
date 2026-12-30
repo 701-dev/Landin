@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.365, R37.366, R37.367, R37.368, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -6495,7 +6495,7 @@ Ada remains in production.
 
 ### R37.362 — Assembly, linking and file publication
 
-Status: planned
+Status: complete
 Depends on: R37.361
 
 Run the assembly and link plans through the Landin adapters. Port
@@ -6508,9 +6508,17 @@ native Windows MinGW and Microsoft links and Darwin debug packaging.
 Compare diagnostics, file publication, prior outputs and cleanup on
 native hosts and with failures and cancellation at each output step.
 
+Done: The [link and publication comparisons](roadmap/inputs/backends.md#assembly-linking-and-publication)
+matched hosted and firmware products at all three optimization settings.
+Native Windows links matched with MinGW and Microsoft tools. Darwin
+debug bundles passed verification and rollback. Repeated includes now
+reuse the first scan, and cleanup covers a failed MinGW link's extra
+`.exe`. The shared plan reader works in both trial translations.
+Gate 52727436335 passed. Ada remains in production.
+
 ### R37.363 — Build reports and source maps
 
-Status: planned
+Status: complete
 Depends on: R37.362
 
 Port build, stage and stack reports, source digests and maps, including
@@ -6520,9 +6528,17 @@ Exit evidence: compare report contents, ordering, build identities
 and source coordinates with Ada across targets. Include partial and
 failed builds, input aliases and failed report publication.
 
+Done: The [report comparisons](roadmap/inputs/backends.md#build-reports-and-source-maps)
+matched Ada on build decisions, source coordinates, identities, stage
+timings, stack depths and firmware measurements. A short identity
+write leaves the original assembly length intact for retry. Boot
+measurements check each symbol field they read. Failed builds can
+publish stage reports while input aliases and failed installations
+preserve prior outputs. Gate 52727436335 passed. Ada remains in production.
+
 ### R37.364 — Independent compiler driver
 
-Status: planned
+Status: complete
 Depends on: R37.363
 
 Port the core driver and connect the separate Landin stages in their
@@ -6534,10 +6550,116 @@ Compare diagnostics, output streams, status, cancellation, child
 environments, file publication and cleanup under injected failures
 and on native hosts. Retain the paired inputs and products.
 
+Done: The [independent driver](roadmap/inputs/backends.md#independent-compiler-driver)
+matched 71 pairs on two Linux x86-64 hosts, including library imports,
+warnings, cancellation and reports from the IR. A failed map write
+preserves both cursors. Every `compare.py` mode accepts `--native-only`
+to run both compiled readers without translating the module listener.
+Both drivers passed the 20 selected fixtures after fixes to startup
+and register use. The full launcher passed
+all four groups with Ada and failed all four with Landin, which
+accepted 116 negative fixtures. Under [Q-1908](roadmap/questions/Q-1908.md),
+R37.365 through R37.368 must close every difference before R37.37.
+Gate 52727436335 passed. Ada remains in production.
+
+### R37.365 — Independent negative checks and diagnostics
+
+Status: complete
+Depends on: R37.364
+
+Match Ada's refusals, warnings, source labels, notes and repairs for
+both recorded and unrecorded negative fixtures. Start with the 116
+false acceptances in the [driver comparison](roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver).
+A refused compilation must leave prior products intact.
+
+Exit evidence: run the negative fixtures through
+`scripts/fixture-compiler.sh` against both drivers. Match every pinned
+status, code and recorded stream. Check the output directory after
+failed compilations, including the stack handler refusals. Retain the
+paired results.
+
+Done: Both drivers passed all 10,526 launcher checks on the
+[1,612 negative fixtures](roadmap/inputs/backends.md#comparing-all-negative-reports).
+The independent driver now refuses the 116 programs it accepted
+in error. Reports matched byte for byte, including 758 without
+recordings. All eight failed compilations preserved prior products.
+The comparison uses one checkout to avoid spurious library shadow
+warnings. Both private reader widths now refuse passing a byte-packed
+field inout and accept direct reads and writes. Gate 52756922237 passed.
+
+### R37.366 — Independent positive emission and recorded commands
+
+Status: complete
+Depends on: R37.365
+
+Close the positive emission differences and the remaining recorded
+positive and end-to-end command differences. Include target selection,
+static link checks, diagnostics and the products the commands publish.
+
+Exit evidence: run `scripts/fixture-compiler.sh` against both drivers.
+Pass positive emission and all recorded expectations, including the
+commands for other targets. Keep the negative checks passing and retain
+the paired streams, statuses and artifacts.
+
+Done: Each driver passed 12,426 checks on the same
+[1,973 fixtures](roadmap/inputs/backends.md#positive-emission-and-recorded-commands).
+The independent driver now emits all 296 native positives and matches
+65 positive and end-to-end recordings, including target selection,
+static link refusals and firmware publication. The `fmt` recording
+checks an option refusal. The driver now validates option values and
+command applicability. It cannot format source yet. All 1,612 negative
+reports still match. All assembly pairs agree on external symbols.
+Only `from-c` differs in assembly bytes. Cortex-M checks the full frame
+against the stack reservation, including multiple locals. Assembly
+for that target still requires a firmware entry. Both private readers
+now accept type-only modules and retain the whole discarded `try`
+expression in a temporary's span. Gate 52756922237 passed.
+
+### R37.367 — Independent runtime execution
+
+Status: complete
+Depends on: R37.366
+
+Close the runtime differences across every fixture profile. Trace
+checker traps, unsupported lowering, exhausted workspaces and wrong
+code to their producing stages. Use each fixture's roots, program
+arguments, input files and link settings.
+
+Exit evidence: run every applicable runtime fixture through
+`scripts/fixture-compiler.sh` against both drivers. Match the expected
+output, exit or trap in every profile and retain the paired results.
+Keep the preceding fixture comparisons passing.
+
+Done: Both drivers passed all [6,972 runtime executions](roadmap/inputs/backends.md#independent-runtime-execution)
+on Linux x86-64 and the preceding 1,973 fixture comparisons. The
+independent checker now distinguishes copied references from loans
+into a record, follows erased calls and checks discarded recoveries
+in context. It reports a missing conformance at the written parameter
+without trapping. Lowering follows qualified concept parents and
+preserves generic array elements after inlining. Larger workspaces
+hold the dense kernels and unoptimized benchmark assemblies. The x86
+emitter now handles the requested vector levels, fused arithmetic,
+panic dispatch and frame clearing. The ABI comparison remains separate.
+
+### R37.368 — Independent ABI execution and fixture parity
+
+Status: planned
+Depends on: R37.367
+
+Close the remaining ABI differences with the fixtures' C peers.
+Verify the whole independent comparison together before porting the
+remaining commands.
+
+Exit evidence: run `scripts/fixture-compiler.sh DRIVER --all` once
+with Ada and once with the independent Landin driver on the same host
+and fixture tree. Both must pass all four groups, including runtime
+and ABI execution, with no exclusions added to obtain parity. Retain
+both logs, the paired products and the compared revisions.
+
 ### R37.37 — Project, editor and split commands
 
 Status: planned
-Depends on: R37.364
+Depends on: R37.368
 
 Port the remaining commands including projects, formatting,
 documentation, the language server, bindings, DAP, site and SVD.

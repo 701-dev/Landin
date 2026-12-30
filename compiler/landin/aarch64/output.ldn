@@ -6,11 +6,21 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/trap_sites
+
+--  Keep the label number across scratch resets until the cold paths.
+trap_edge: type = struct
+    serial: usize
+    id: usize
+    reason: usize
+end trap_edge
 
 --  Operand spellings live until the current instruction is complete.
 --  Fresh labels are numbered across the whole unit.
 public context: type = struct
     d: debug.context
+    reports: trap_sites.table
+    edges: []mut trap_edge
     h: hosted.context
     plan: frames.context
     frame: frames.frame
@@ -162,9 +172,27 @@ fresh: (c: context) -> (s: []u8 from c) ! syntax.no_room =
     s = try step_name(c, c.serial[0])
 end fresh
 
---  In the reference reader every failed check has the same hard trap.
+--  Each reporting edge gets a distinct target, even for repeated checks.
 trap_label: (c: context, id: usize, reason: []u8) -> (s: []u8 from c) ! syntax.no_room =
-    s = try cat(c, try label(c, 1), "_trap")
+    if not c.reports.enabled then
+        s = try cat(c, try label(c, 1), "_trap")
+        return
+    end if
+    index: usize = c.state[10]
+    fail syntax.no_room when index == lenof c.edges
+    mut kind: usize = 0
+    if modules.same(reason, "overflow") then
+        kind = 1
+    elsif modules.same(reason, "conversion") then
+        kind = 2
+    elsif modules.same(reason, "unreachable") then
+        kind = 3
+    elsif modules.same(reason, "stack") then
+        kind = 4
+    end if
+    s = try fresh(c)
+    c.edges[index] = (serial: c.serial[0], id: id, reason: kind)
+    inc c.state[10]
 end trap_label
 
 trap: (c: context, id: usize, jump: []u8, reason: []u8) -> none ! syntax.no_room =

@@ -1,0 +1,248 @@
+import core/mem
+import compiler/landin/files
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+--  Use the parsed path segments, independent of whitespace or a
+--  selected-name list. The label still covers the full import.
+missing_root: (cfg: modules.request, fs: modules.host, issue: modules.issue,
+               errors: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    return when lenof fs.roots <> 0 or issue.source == 0
+    tree := cfg.store.trees[issue.source - 1]
+    for i in usize(1)..tree.imports do
+        id := try syntax.slot(cfg.store, tree, tree.nodes, i)
+        item := try syntax.element(cfg.store, tree, id)
+        continue when item.first <> issue.first
+        for j in usize(1)..item.slots do
+            part := try syntax.element(cfg.store, tree, try syntax.slot(cfg.store, tree, id, j))
+            break when part.kind <> syntax.k_import_segment
+            name := try scanning.spelling(cfg.names, part.name)
+            if j == 1 then
+                return when modules.library_root(name)
+                try hosted.append(errors, "module `")
+            else
+                try hosted.append(errors, "/")
+            end if
+            try hosted.append(errors, name)
+        end for
+        try hosted.append(errors, "` is not found: no import root was given\n")
+        snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[issue.source - 1].snapshot)
+        errors.used[0] = diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, "")
+        try hosted.append(errors, "  = note: [1420]: an import outside the library is found under the roots --root names; compile the module's directory with --root=DIR\n")
+        handled = true
+        return
+    end for
+end missing_root
+
+
+module_path: (o: hosted.output, root: []u8, logical: []u8) -> none ! failure =
+    try hosted.append(o, root)
+    if lenof root > 0 and root[lenof root - 1] <> 47 then try hosted.append(o, "/") end if
+    try hosted.append(o, logical)
+end module_path
+
+--  Completing a misspelt last segment needs the directory listing,
+--  not just the files already chosen by import discovery.
+suggest_directory: (host: context, cfg: modules.request, fs: modules.host, path: []u8) -> none ! failure =
+    start := files.split(path)
+    leaf := path[start..<lenof path]
+    return when lenof leaf < 2
+    mut bound := lenof leaf / 3
+    if bound == 0 then bound = 1 end if
+    mut listing: [65536]u8 = zeroed
+    mut work: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    mut rows: [3075]usize = zeroed
+    dir: hosted.output = (bytes: work[0..<lenof work], used: used[0..<1])
+    mut answer: usize = 0
+    mut tied := false
+    for root in fs.roots do
+        used[0] = 0
+        try module_path(dir, try scanning.spelling(cfg.names, root), path[0..<start])
+        size := used[0]
+        r := host.fs.request(files.list, work[0..<size], "", 0, listing)
+        continue when r.status <> files.ok
+        mut i: usize = 0
+        while i < r.size do
+            limit := i + mem.find(listing[i..<r.size], 0)
+            candidate := listing[i..<limit]
+            i = limit + 1
+            continue when lenof candidate < 2 or lenof candidate > lenof leaf + bound or lenof leaf > lenof candidate + bound
+            --  A directory spelling that cannot be an import
+            --  segment is not a competing correction.
+            mut valid := candidate[0] >= 97 and candidate[0] <= 122
+            for b in candidate do
+                if b <> 95 and (b < 97 or b > 122) and (b < 48 or b > 57) then valid = false end if
+            end for
+            continue when not valid
+            distance := scanning.alignment_distance(leaf, candidate, rows) else bound + 1
+            continue when distance == 0 or distance > bound or size + lenof candidate > lenof work
+            used[0] = size
+            try hosted.append(dir, candidate)
+            folder := files.ask(host.fs, files.directory, work[0..<used[0]])
+            continue when not folder.flag
+            name := try scanning.intern(cfg.names, candidate)
+            tied = distance == bound and answer <> 0 and (tied or answer <> name)
+            answer = name
+            bound = distance
+        end while
+    end for
+    if answer <> 0 and not tied then
+        try module_part(host.errors, "  = help (guess): did you mean `", try scanning.spelling(cfg.names, answer), "`?\n")
+    end if
+end suggest_directory
+
+import_report: (host: context, cfg: modules.request, fs: modules.host, issue: modules.issue,
+                snap: sources.snapshot, o: hosted.output) -> none ! failure =
+    if issue.code == 6 and try missing_root(cfg, fs, issue, o) then return end if
+    t := cfg.store.trees[issue.source - 1]
+    mut buf: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: buf[0..<8192], used: used[0..<1])
+    for i in usize(1)..t.imports do
+        id := try syntax.slot(cfg.store, t, t.nodes, i)
+        item := try syntax.element(cfg.store, t, id)
+        continue when item.first > issue.first or item.limit < issue.limit
+        mut alias: usize = 0
+        for j in usize(1)..item.slots do
+            part := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, id, j))
+            if part.kind == syntax.k_import_alias_name then alias = part.name end if
+            break when part.kind <> syntax.k_import_segment
+            alias = part.name
+            if j > 1 then try hosted.append(out, "/") end if
+            try hosted.append(out, try scanning.spelling(cfg.names, part.name))
+        end for
+        path := buf[0..<used[0]]
+        head := path[0..<mem.find(path, 47)]
+        if issue.code == 696 then
+            try moved_import(cfg, t, alias, path, issue, snap, o)
+        elsif issue.code == 15 then
+            try hosted.append(o, "module unavailable for target: ")
+            try hosted.append(o, path)
+            try module_label(o, snap, issue)
+            if modules.same(head, "hosted") then
+                try module_note(o, "D267: hosted modules require a hosted target")
+            else
+                try module_part(o, "  = note: D267: ", path, " requires ")
+                if lenof path >= 17 and modules.same(path[0..<17], "platform/cortex_m") then
+                    try hosted.append(o, "an M-profile target\n")
+                elsif lenof path >= 14 and modules.same(path[0..<14], "platform/riscv") then
+                    try hosted.append(o, "the rv32 target\n")
+                elsif lenof path >= 15 and modules.same(path[0..<15], "platform/xtensa") then
+                    try hosted.append(o, "the xtensa target\n")
+                else
+                    try hosted.append(o, "a hosted target\n")
+                end if
+            end if
+        elsif issue.code == 616 then
+            --  The import can select the directory of a later operand
+            --  or an alias of it. Use the spelling that the root chose.
+            mut folder := fs.main
+            mut source: usize = 1
+            for key in fs.roots do
+                used[0] = lenof path
+                try module_path(out, try scanning.spelling(cfg.names, key), path)
+                for e in fs.entries do
+                    continue when e.kind <> modules.directory or e.snapshot == 0
+                    continue when not modules.same(try scanning.spelling(cfg.names, e.path), buf[lenof path..<used[0]])
+                    folder = e.path
+                    if e.identity <> fs.main then source = e.snapshot end if
+                    break
+                end for
+                break when folder <> fs.main
+            end for
+            entry := try module_snapshot(cfg, fs, source)
+            dir := try scanning.spelling(cfg.names, folder)
+            try module_part(o, "`", path, "` is ")
+            try hosted.append(o, dir)
+            try module_part(o, ", which holds ", entry.name, ", a source this request named as the entry module")
+            try module_label(o, snap, issue)
+            try module_part(o, "  = note: D1055: named files are one module apart from their directory, and an import of it would compile them twice; name the directory ", dir, " as the entry, under --root, in place of its files\n")
+        elsif issue.code == 16 then
+            for key in fs.roots do
+                root := try scanning.spelling(cfg.names, key)
+                used[0] = lenof path
+                try module_path(out, root, path)
+                for e in fs.entries do
+                    continue when e.kind <> modules.directory
+                    continue when not modules.same(try scanning.spelling(cfg.names, e.path), buf[lenof path..<used[0]])
+                    try module_part(o, "`", path, "` is read from refine's library, ")
+                    try hosted.append(o, try scanning.spelling(cfg.names, fs.library))
+                    try hosted.append(o, ", and not from ")
+                    try module_path(o, root, path)
+                    try module_label(o, snap, issue)
+                    try module_part(o, "  = note: D275: core, hosted, platform, numeric and strings come from the library alone; to compile against ", root, "'s, name it with --library=")
+                    try hosted.append(o, root)
+                    try hosted.append(o, "\n")
+                    return
+                end for
+            end for
+        else
+            try hosted.append(o, "module not found: ")
+            try hosted.append(o, path)
+            try module_label(o, snap, issue)
+            try hosted.append(o, "  = note: [1420]: an import names a directory under a root, and roots are searched in the order given; no directory ")
+            if modules.library_root(head) and fs.library <> 0 then
+                try module_path(o, try scanning.spelling(cfg.names, fs.library), path)
+            else
+                for j in usize(0)..<lenof fs.roots do
+                    if j > 0 then try hosted.append(o, if j + 1 == lenof fs.roots then " and " else ", " end if) end if
+                    try module_path(o, try scanning.spelling(cfg.names, fs.roots[j]), path)
+                end for
+            end if
+            try hosted.append(o, " was found\n")
+            if not modules.library_root(head) then try suggest_directory(host, cfg, fs, path) end if
+        end if
+        return
+    end for
+    fail syntax.invalid_tree
+end import_report
+
+moved_import: (cfg: modules.request, t: syntax.tree, alias: usize, path: []u8,
+               issue: modules.issue, snap: sources.snapshot, o: hosted.output) -> none ! failure =
+    if modules.same(path, "core/failure") then
+        try module_message(o, snap, issue, "module `core/failure` was removed",
+            "D4280: `core/failure` was removed; an atom's words are the summary of its doc comment, `compiler.summary(problem)`, text for any set of atoms, the program's own and a library's alike, whose bytes `failure.words` gave as `[]u8(...)`; and where `failure.reason` stood, name the set a value may hold, or make the routine generic over it, as a fibre or thread group is")
+        for i in usize(1)..t.nodes do
+            node := try syntax.element(cfg.store, t, i)
+            continue when node.name <> alias or node.kind == syntax.k_import_segment or node.kind == syntax.k_import_alias_name
+            parent_id := try syntax.enclosing(cfg.store, t, i)
+            return when parent_id == 0
+            member := try syntax.element(cfg.store, t, parent_id)
+            return when member.kind <> syntax.k_member_selection or not modules.same(try scanning.spelling(cfg.names, member.name), "words")
+        end for
+        try hosted.append(o, "  = help: drop the import, writing `[]u8(compiler.summary(...))` for its words\n")
+        return
+    end if
+    tail := path[5..<lenof path]
+    leaf := tail[0..<mem.find(tail, 47)]
+    mut root: []u8 = "numeric/"
+    mut decision: []u8 = "D4340"
+    mut note: []u8 = "the numerical libraries are a subject of their own, `numeric`, available wherever `core` is"
+    if modules.among(leaf, "unicode encoding locale regex") then
+        root = "strings/"
+        decision = "D4800"
+        note = "Unicode, encodings, locales and patterns are a subject of their own, `strings`, available wherever `core` is"
+    elsif modules.same(leaf, "c") then
+        root = "platform/"
+        decision = "D4239"
+        note = "C's types are available where a C ABI is (D267)"
+    elsif modules.same(leaf, "heap") then
+        root = "hosted/"
+        decision = "D4239"
+        note = "the system's heap needs a hosted target (D267)"
+    end if
+    try module_part(o, "module `", path, "` moved to `")
+    try module_part(o, root, tail, "`")
+    try module_label(o, snap, issue)
+    try module_part(o, "  = note: ", decision, ": `core/")
+    try module_part(o, leaf, "` is `", root)
+    try module_part(o, leaf, "`; ", note)
+    try module_part(o, "\n  = help: write `", root, tail)
+    try hosted.append(o, "`\n")
+end moved_import

@@ -1,0 +1,58 @@
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+
+module_snapshot: (cfg: modules.request, fs: modules.host, source: usize)
+                 -> (snap: sources.snapshot from cfg, fs) ! failure =
+    snap = try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, cfg.g.files[source - 1].snapshot)
+end module_snapshot
+
+module_prefix: (o: hosted.output, code: usize) -> none ! failure =
+    try hosted.append(o, if code == 16 then "warning[L" else "error[L" end if)
+    if code < 1000 then try hosted.append(o, "0") end if
+    if code < 100 then try hosted.append(o, "0") end if
+    if code < 10 then try hosted.append(o, "0") end if
+    try hosted.decimal(o, u128(code))
+    try hosted.append(o, "]: ")
+end module_prefix
+
+module_label: (o: hosted.output, snap: sources.snapshot, issue: modules.issue) -> none ! failure =
+    try hosted.append(o, "\n")
+    o.used[0] = diagnostics.finish(o.bytes, diagnostics.label(o.bytes, o.used[0], snap, issue.first, issue.limit, ""))
+end module_label
+
+module_related: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, message: []u8) -> none =
+    o.used[0] = diagnostics.finish(o.bytes, diagnostics.label(o.bytes, o.used[0], snap, issue.start, issue.stop, message))
+end module_related
+
+module_part: (o: hosted.output, before: []u8, word: []u8, after: []u8) -> none ! failure =
+    try hosted.append(o, before)
+    try hosted.append(o, word)
+    try hosted.append(o, after)
+end module_part
+
+module_note: (o: hosted.output, note: []u8) -> none ! failure =
+    try module_part(o, "  = note: ", note, "\n")
+end module_note
+
+module_message: (o: hosted.output, snap: sources.snapshot, issue: modules.issue, message: []u8, note: []u8) -> none ! failure =
+    try hosted.append(o, message)
+    try module_label(o, snap, issue)
+    try module_note(o, note)
+end module_message
+
+--  A declaration can be reported at its name or over its entire
+--  extent. Prefer the whole node when a child shares its first byte.
+module_site: (store: syntax.forest, t: syntax.tree, issue: modules.issue) -> (id: usize) =
+    id = 0
+    for i in usize(1)..t.nodes do
+        item := store.items[t.start + i - 1]
+        continue when item.kind == syntax.k_program
+        if (item.first == issue.first and item.limit == issue.limit)
+          or (item.anchor == issue.first and item.after == issue.limit) then
+            id = i
+        end if
+    end for
+end module_site

@@ -1,0 +1,178 @@
+--  The hosted ABI uses the same compact location and fallback as RV64.
+--  Each compilation owns one string table. The first five slots hold
+--  the suffixes for the kinds that actually reach a reporting edge.
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+public span: type = struct
+    first: usize
+    last: usize
+end span
+
+public table: type = struct
+    enabled: bool
+    handler: usize
+    codes: []usize
+    bases: []usize
+    units: []modules.unit
+    strings: []mut span
+    bytes: hosted.output
+    count: []mut usize
+end table
+
+public disabled: () -> (r: table) =
+    r = (enabled: false, handler: 0, codes: [], bases: [], units: [], strings: [], bytes: (bytes: [], used: []), count: [])
+end disabled
+
+kinds: [5][]u8 = ["out_of_range", "overflow", "bad_conversion", "unreachable", "stack_exhausted"]
+
+--  The driver has checked the handler's domain. Its first argument
+--  uses ordinary program-wide atom ranks, independent of union order.
+public prepare_handler: (h: hosted.context, handler: usize, codes: []mut usize, bases: []mut usize) -> none ! syntax.no_room =
+    shape := h.t.slots[h.t.items[handler - 1].slot_base].shape
+    for i in usize(1)..5 do
+        decl := checking.atom_at(h.w, shape, i)
+        name := hosted.word(h, h.w.declarations[decl - 1].name)
+        for k in usize(0)..<lenof kinds do
+            if modules.same(name, kinds[k]) then
+                codes[k] = h.names.holders[decl - 1]
+            end if
+        end for
+    end for
+    --  Match the panic map, including the end-of-file group.
+    mut base: usize = 1
+    for i in usize(0)..<lenof h.w.slots do
+        source := h.w.slots[i]
+        length := source.text_end - source.text_at
+        fail syntax.no_room when length >= (0xffffffff - base) / 5
+        bases[i] = base
+        base += 5 * (length + 1)
+    end for
+end prepare_handler
+
+call_handler: (h: hosted.context, r: table, o: hosted.output, source: usize, first: usize, reason: usize) -> none ! syntax.no_room =
+    mut site: usize = 0
+    if source <> 0 then site = r.bases[source - 1] + 5 * first + reason end if
+    try hosted.append(o, "\tmovl $")
+    try hosted.decimal(o, u128(r.codes[reason]))
+    try hosted.append(o, ", %edi\n\tmovl $")
+    try hosted.decimal(o, u128(site))
+    try hosted.append(o, ", %esi\n\tcall ")
+    try hosted.append(o, hosted.name(h, r.handler))
+    try hosted.append(o, "\n\tud2\n")
+end call_handler
+
+stored: (r: table, i: usize) -> (s: []u8 from r) =
+    at: span = r.strings[i]
+    s = r.bytes.bytes[at.first..<at.last]
+end stored
+
+intern: (r: table, text: []u8) -> (id: usize) ! syntax.no_room =
+    id = 5
+    while id < r.count[0] do
+        return when modules.same(stored(r, id), text)
+        inc id
+    end while
+    fail syntax.no_room when id >= lenof r.strings
+    r.strings[id].first = r.bytes.used[0]
+    try hosted.append(r.bytes, text)
+    r.strings[id].last = r.bytes.used[0]
+    inc r.count[0]
+end intern
+
+--  The source id indexes the module graph. Keep the module path and
+--  the basename only, independent of the directory used for the build.
+file_name: (d: debug.context, r: table, source: usize) -> none ! syntax.no_room =
+    path: []u8 = debug.path(d, source)
+    mut first: usize = lenof path
+    while first > 0 and path[first - 1] <> 47 do
+        dec first
+    end while
+    unit: usize = d.h.w.owners[source - 1].owner
+    o: hosted.output = d.h.names.scratch
+    if r.units[unit - 1].logical <> 0 then
+        try hosted.append(o, hosted.word(d.h, r.units[unit - 1].logical))
+        try hosted.append(o, "/")
+    end if
+    stop: usize = lenof path
+    try hosted.append(o, path[first..<stop])
+end file_name
+
+--  The return address names the record, six bytes on x86 and eight
+--  on Arm. A zero column selects the complete line in the table.
+public call: (d: debug.context, r: table, o: hosted.output, source: usize, first: usize,
+              reason: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when not r.enabled or reason >= 5
+    if r.handler <> 0 then
+        try call_handler(d.h, r, o, source, first, reason)
+        return
+    end if
+    half: []u8 = if d.h.arm then "\n\t.4byte " else "\n\t.2byte " end if
+    b: hosted.output = d.h.names.scratch
+    start: usize = b.used[0]
+    mut end_name: usize = start
+    mut row: usize = 0
+    mut col: usize = 0
+    if source <> 0 then
+        try file_name(d, r, source)
+        end_name = b.used[0]
+        row = debug.line(d, source, first)
+        col = debug.column(d, source, first)
+        try hosted.append(b, ":")
+        try hosted.decimal(b, u128(row))
+        try hosted.append(b, ":")
+        try hosted.decimal(b, u128(col))
+    end if
+    suffix: usize = b.used[0]
+    if source <> 0 then
+        try hosted.append(b, ": ")
+    end if
+    try hosted.append(b, "trap: ")
+    try hosted.append(b, kinds[reason])
+    last: usize = b.used[0]
+    try hosted.append(b, "\n")
+    try hosted.append(o, if d.h.arm then "\t// " else "\t# " end if)
+    mut i: usize = start
+    while i < last do
+        ch: u8 = b.bytes[i]
+        if ch < 32 or ch > 126 or ch == 59 then
+            try hosted.append(o, "?")
+        else
+            try hosted.append(o, b.bytes[i..<i + 1])
+        end if
+        inc i
+    end while
+    try hosted.append(o, if d.h.arm then "\n\tbl " else "\n\tcall " end if)
+    try hosted.append(o, hosted.word(d.h, d.h.prefix))
+    try hosted.append(o, "landin_trap_report\n\t.4byte ")
+    mut file: usize = 8192
+    if row > 0 and row < 1048576 and col > 0 and col < 4096 and end_name > start and end_name - start <= 72 then
+        file = try intern(r, b.bytes[start..<end_name])
+    end if
+    if file < 8192 then
+        if r.strings[reason].last == 0 then
+            r.strings[reason].first = r.bytes.used[0]
+            try hosted.append(r.bytes, b.bytes[suffix..<last + 1])
+            r.strings[reason].last = r.bytes.used[0]
+        end if
+        try hosted.decimal(o, u128(row))
+        try hosted.append(o, "*4096+")
+        try hosted.decimal(o, u128(col))
+        try hosted.append(o, half)
+        try hosted.decimal(o, u128(file))
+        try hosted.append(o, "+")
+        try hosted.decimal(o, u128(reason))
+        try hosted.append(o, "*8192\n")
+    else
+        held: usize = try intern(r, b.bytes[start..<last + 1])
+        try hosted.decimal(o, u128(held % 1048576))
+        try hosted.append(o, "*4096")
+        try hosted.append(o, half)
+        try hosted.decimal(o, u128(held / 1048576))
+        try hosted.append(o, "\n")
+    end if
+    b.used[0] = start
+end call

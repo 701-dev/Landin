@@ -63,11 +63,31 @@ qualified: (w: walk, t: syntax.tree, id: usize, inside: usize, prefix: usize) ->
     lexical: usize = visible(w.data, w.used[0], t.source, inside, base.name)
     if lexical <> 0 then
         decl: declaration = w.data.declarations[lexical - 1]
-        return when w.data.scopes[decl.inside - 1].kind <> module_scope
+        if w.data.scopes[decl.inside - 1].kind <> module_scope then
+            --  A lexical binder wins even if the hidden module
+            --  declares the requested member. A scalar has no fields.
+            return when decl.source <> t.source
+            local := try syntax.element(w.store, t, decl.node)
+            return when local.kind <> syntax.k_parameter and local.kind <> syntax.k_named_return and local.kind <> syntax.k_binding
+            if base.kind == syntax.k_type_reference then
+                try modules.report(w.g, 201, t.source, item, t.source, local)
+                handled = true
+            elsif base.kind == syntax.k_name_reference then
+                type_id := try child(w, t, decl.node, 1)
+                return when type_id == 0
+                kind := try syntax.element(w.store, t, type_id)
+                return when kind.name == 0 or not scalar(spelled(w, kind.name))
+                return when kind.kind <> syntax.k_type_name and kind.kind <> syntax.k_type_reference
+                return when w.data.nodes[t.start + type_id - 1].bound <> 0
+                try modules.report(w.g, 301, t.source, base, t.source, local)
+                handled = true
+            end if
+            return
+        end if
     end if
     handled = true
     if here(w.data, b.target + 1, item.name) == 0 and not refused_option(w, b.target, item.name) then
-        if try other_arm(w, b.target, item.name) then
+        if try other_arm(w.store, w.g, b.target, item.name) then
             try problem(w, t, item, 201, 0)
             return
         end if
@@ -159,19 +179,19 @@ end bind_file
 
 --  A public member hidden by configuration is unavailable on this
 --  target. Do not propose spelling changes to it.
-other_arm: (w: walk, target: usize, name: usize) -> (found: bool) ! syntax.invalid_tree =
+public other_arm: (store: syntax.forest, g: modules.graph, target: usize, name: usize) -> (found: bool) ! syntax.invalid_tree =
     found = false
     mut source: usize = 1
-    while source <= w.g.used[0].files do
-        if owner_of(w, source) == target then
-            t: syntax.tree = try syntax.tree_of(w.store, w.g.used[0].files, source)
+    while source <= g.used[0].files do
+        if g.files[source - 1].owner == target then
+            t: syntax.tree = try syntax.tree_of(store, g.used[0].files, source)
             mut i: usize = 0
             while i < t.nodes do
-                arm: syntax.node = w.store.items[t.start + i]
+                arm: syntax.node = store.items[t.start + i]
                 if arm.kind == syntax.k_fixed_arm then
                     mut j: usize = 2
                     while j <= arm.slots do
-                        decl: syntax.node = try syntax.element(w.store, t, try child(w, t, i + 1, j))
+                        decl: syntax.node = try syntax.element(store, t, try syntax.slot(store, t, i + 1, j))
                         found = decl.name == name and decl.exported <> 0
                         return when found
                         inc j

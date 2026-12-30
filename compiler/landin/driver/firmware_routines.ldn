@@ -1,0 +1,111 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/cortex
+import compiler/landin/frames
+import compiler/landin/debug
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/thumb
+import compiler/landin/optimization
+import compiler/landin/placement
+import compiler/landin/syntax
+import core/text/scanning
+
+cortex_move: (c: cortex.context, id: usize, parts: []mut abi.target_part) -> (p: cortex.transfer) ! syntax.no_room | invalid =
+    move := cortex.transport(c, id, parts, u64(cortex.maximum)) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail invalid
+    end
+    p = move
+end cortex_move
+
+--  The largest outgoing argument and staging area also covers the
+--  temporary stack space used for stores.
+outgoing_area: (c: cortex.context, parts: []mut abi.target_part) -> (area: usize) ! failure =
+    area = 0
+    for id in usize(1)..c.plan.r.values do
+        op := c.plan.t.values[c.plan.r.value_base + id - 1].op
+        if op == lowering.call or op == 67 then
+            transfer := try cortex_move(c, id, parts)
+            needed := usize(transfer.bank.stack_bytes) + transfer.staging
+            if needed > area then area = needed end if
+        elsif area < 16 and (op == 19 or op == 21) then
+            depth := cortex.store_depth(c, id)
+            if depth > area then area = depth end if
+        end if
+    end for
+end outgoing_area
+
+cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
+                  sections: []firmware.item, reachable: []mut usize, nodes: []mut optimization.node, objective: usize,
+                  ordered: bool, errors: hosted.output) -> none ! failure =
+    w := h.w
+    t := h.t
+    mut serial: [3]usize = zeroed
+    mut spans: [16384]optimization.interval = zeroed
+    mut mentions: [131072]optimization.mention = zeroed
+    mut loops: [32768]placement.loop_entry = zeroed
+    mut slots: [16384]placement.slot_use = zeroed
+    mut values: [73728]placement.value_use = zeroed
+    mut sequence: [73728]usize = zeroed
+    mut calls: [73729]usize = zeroed
+    mut cells: [16384]frames.location = zeroed
+    mut defs: [73728]frames.location = zeroed
+    mut spills: [73728]frames.spill_extent = zeroed
+    mut saves: [24]usize = zeroed
+    mut starts: [16384]usize = zeroed
+    mut fields: [131072]usize = zeroed
+    frame_work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
+    mut state: [32]cortex.register_state = zeroed
+    mut locals: [16384]cortex.place = zeroed
+    mut results: [73728]cortex.place = zeroed
+    mut masks: [73729]u64 = zeroed
+    mut parts: [260]abi.target_part = zeroed
+    prepared := cortex.prepares(t)
+    for i in usize(1)..t.used[0] do
+        r := t.items[i - 1]
+        continue when reachable[i - 1] == 0 or r.blocks == 0 or r.datum <> 0
+        fail syntax.no_room when r.values > lenof values or r.slots > lenof slots or r.blocks > lenof loops
+        live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
+        s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
+        info: placement.usage = try placement.measure(w, t, r, s, objective == 2, false, true, false)
+        plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: frame_work, reference: objective == 0)
+        mut machine: usize = 0
+        if r.declaration <> 0 then
+            machine = w.store.items[checking.declared(w, r.declaration) - 1].machine
+        end if
+        c: cortex.context = (plan: plan, s: s, info: info, speed: objective == 2, thumb2: w.target.thumb2, ordered_memory: ordered, vfp: w.target.vfp, prepared: prepared, machine: machine, slots: locals[0..<r.slots], values: results[0..<r.values], regs: state[0..<32], writes: masks[0..<r.values + 1])
+        entry: cortex.transfer = try cortex_move(c, 0, parts)
+        fits := cortex.addressable(c, parts) else begin fail invalid end
+        fail invalid when not fits
+        if not try cortex.firmware_fits(c, entry.staging, usize(f.p.reserved)) then
+            mut name := hosted.name(h, i)
+            if r.declaration <> 0 then name = try scanning.spelling(w.names, w.declarations[r.declaration - 1].name) end if
+            try oversized_frame(errors, name, usize(f.p.reserved))
+            fail refused
+        end if
+        area := try outgoing_area(c, parts)
+        --  A stage is a naked routine in a boot-owned section. Its
+        --  alignment and literal pool belong inside the measured span.
+        stage := r.declaration <> 0 and w.store.items[checking.declared(w, r.declaration) - 1].boot <> 0
+        if stage then
+            try firmware.stage_start(f)
+        else
+            try firmware.item_section(f, sections[i - 1], sections)
+        end if
+        _ = try thumb.routine_in(h, d, c, i, serial, parts, entry.staging, area, true)
+        if stage then try firmware.stage_end(f) end if
+    end for
+    if serial[2] <> 0 then try thumb.stacks(h, debug.enabled(d)) end if
+    try thumb.helpers(h, serial[1], debug.enabled(d))
+    for i in usize(1)..t.used[0] do
+        continue when t.items[i - 1].datum == 0
+        datum := hosted.describe(h, i) else begin fail invalid end
+        mut section := sections[i - 1]
+        section.kind = datum.kind
+        try firmware.item_section(f, section, sections)
+        try hosted.emit_object(h, datum, true)
+    end for
+    hosted.emit_evidence(h, reachable, true) else begin fail invalid end
+end cortex_routines

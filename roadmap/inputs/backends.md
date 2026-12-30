@@ -22,6 +22,12 @@ emits startup code and linker scripts for Cortex-M, RV32 and
 builds freestanding, WASI and browser modules.
 The production optimizer and emitters remain in Ada.
 
+Use [the compiled readers](frontend.md#repeat-from-the-repository-root)
+with `--native-only` for every `compare.py` mode, including `--debug-only`.
+The historical four-reader runs below also checked two Python translations
+and their mutation controls. The current module listener requires the
+compiled readers.
+
 ## Comparison boundaries
 
 At `769d4a92bb78`, counting lines including comments in tracked Ada
@@ -60,12 +66,12 @@ In the pinned Linux x86-64 shell, run from the repository root.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --liveness-only "$refine" "$out/ada/reference" "$out/live"
-python3 compiler/landin/malformed.py "$out/live/x86_64.py" "$out/ada/reference"
-python3 compiler/landin/compare.py --lowering-only "$refine" "$out/ada/reference" "$out/ir"
+python3 compiler/landin/compare.py --native-only --liveness-only "$refine" "$out/ada/reference" "$out/live"
+python3 compiler/landin/compare.py --native-only --lowering-only "$refine" "$out/ada/reference" "$out/ir"
 ```
 
 Tags 65,518 and 65,517 select Linux x86-64 and RV32 target facts.
@@ -146,7 +152,7 @@ the complete compiler must run the passes.
 Using the shell and builds from [Slot intervals](#slot-intervals), run
 
 ```sh
-python3 compiler/landin/compare.py --layout-only "$refine" "$out/ada/reference" "$out/layout"
+python3 compiler/landin/compare.py --native-only --layout-only "$refine" "$out/ada/reference" "$out/layout"
 ```
 
 The [reader](../../compiler/landin/compare/optimization.ldn) takes tags
@@ -227,7 +233,7 @@ python3 -I -B "$out/before-layout.py" compiler/landin/compare x86_64 > "$out/old
 Use the [same builds](#slot-intervals) to run the first pass by itself.
 
 ```sh
-python3 compiler/landin/compare.py --transport-only "$refine" "$out/ada/reference" "$out/transport"
+python3 compiler/landin/compare.py --native-only --transport-only "$refine" "$out/ada/reference" "$out/transport"
 ```
 
 The [reader](../../compiler/landin/compare/optimization.ldn) takes tags
@@ -282,7 +288,7 @@ Build `refine` and the Ada reference as in [Slot intervals](#slot-intervals).
 Then run
 
 ```sh
-python3 compiler/landin/compare.py --specialization-only "$refine" "$out/ada/reference" "$out/special"
+python3 compiler/landin/compare.py --native-only --specialization-only "$refine" "$out/ada/reference" "$out/special"
 ```
 
 The driver reserves 64 MiB of stack for the specialization reader.
@@ -357,7 +363,7 @@ The SHA-256 over Ada responses in request order was
 Build `refine` and the Ada reference as in [Slot intervals](#slot-intervals), then run
 
 ```sh
-python3 compiler/landin/compare.py --inlining-only "$refine" "$out/ada/reference" "$out/inline"
+python3 compiler/landin/compare.py --native-only --inlining-only "$refine" "$out/ada/reference" "$out/inline"
 ```
 
 The [comparison](../../compiler/landin/inlining_cases.py) starts each
@@ -489,7 +495,7 @@ Run the [slot comparison](../../compiler/landin/slot_cases.py) with
 the reference built above and a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --slots-only "$refine" "$out/ada/reference" "$out/slots"
+python3 compiler/landin/compare.py --native-only --slots-only "$refine" "$out/ada/reference" "$out/slots"
 ```
 
 [The reader](../../compiler/landin/compare/homes.ldn) starts from verified
@@ -565,7 +571,7 @@ Run the [comparison](../../compiler/landin/bit_cases.py) with the
 [builds above](#slot-intervals) and a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --bits-only "$refine" "$out/ada/reference" "$out/bits"
+python3 compiler/landin/compare.py --native-only --bits-only "$refine" "$out/ada/reference" "$out/bits"
 ```
 
 [The reader](../../compiler/landin/compare/bits.ldn) and the
@@ -632,7 +638,7 @@ Run the [local comparison](../../compiler/landin/local_cases.py) with
 the [builds above](#slot-intervals) and a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --local-only "$refine" "$out/ada/reference" "$out/local"
+python3 compiler/landin/compare.py --native-only --local-only "$refine" "$out/ada/reference" "$out/local"
 ```
 
 [The reader](../../compiler/landin/compare/local.ldn) uses tags 65456
@@ -687,7 +693,7 @@ Use the [slot comparison builds](#slot-intervals) and a fresh output
 directory.
 
 ```sh
-python3 compiler/landin/compare.py --proof-only "$refine" "$out/ada/reference" "$out/proofs"
+python3 compiler/landin/compare.py --native-only --proof-only "$refine" "$out/ada/reference" "$out/proofs"
 ```
 
 [The simplifier](../../compiler/landin/optimization/simplification.ldn)
@@ -747,7 +753,7 @@ Use the [slot comparison builds](#slot-intervals) and a fresh output
 directory.
 
 ```sh
-python3 compiler/landin/compare.py --motion-only "$refine" "$out/ada/reference" "$out/motion"
+python3 compiler/landin/compare.py --native-only --motion-only "$refine" "$out/ada/reference" "$out/motion"
 ```
 
 [The comparison](../../compiler/landin/motion_cases.py) uses tags
@@ -800,7 +806,7 @@ Build both readers as in [Slot intervals](#slot-intervals) and choose a
 fresh directory for the results.
 
 ```sh
-python3 compiler/landin/compare.py --vectors-only "$refine" "$out/ada/reference" "$out/vectors"
+python3 compiler/landin/compare.py --native-only --vectors-only "$refine" "$out/ada/reference" "$out/vectors"
 ```
 
 [The comparison](../../compiler/landin/vector_cases.py) takes snapshots
@@ -861,7 +867,7 @@ wrong length. The SHA-256 over the Ada responses in request order was
 Build the readers as in [Slot intervals](#slot-intervals), then run
 
 ```sh
-python3 compiler/landin/compare.py --aggregates-only "$refine" "$out/ada/reference" "$out/aggregates"
+python3 compiler/landin/compare.py --native-only --aggregates-only "$refine" "$out/ada/reference" "$out/aggregates"
 ```
 
 [These probes](../../compiler/landin/aggregate_cases.py) compare the
@@ -911,7 +917,7 @@ also writes a small example whose branch costs one operation more than
 the optimizer will speculate. To see the decision, run
 
 ```sh
-python3 compiler/landin/compare.py --pipeline-only "$refine" "$out/ada/reference" "$out/pipeline"
+python3 compiler/landin/compare.py --native-only --pipeline-only "$refine" "$out/ada/reference" "$out/pipeline"
 python3 compiler/landin/pipeline.py --notes --profile speed --bits 64 \
     "$out/pipeline/x86_64" "$out/pipeline/arm-cost.ldn" > "$out/ir"
 ```
@@ -1014,10 +1020,11 @@ Run from the root in the pinned Linux x86-64 environment.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --abi-only "$refine" "$out/ada/reference" "$out/abi"
+python3 compiler/landin/compare.py --native-only --abi-only "$refine" "$out/ada/reference" "$out/abi"
 ```
 
 The [comparison](../../compiler/landin/abi_cases.py) runs each source
@@ -1092,10 +1099,11 @@ Run from the root in the pinned Linux x86-64 environment.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --placement-only "$refine" "$out/ada/reference" "$out/placement"
+python3 compiler/landin/compare.py --native-only --placement-only "$refine" "$out/ada/reference" "$out/placement"
 ```
 
 The [comparison](../../compiler/landin/placement_cases.py) uses tags
@@ -1173,10 +1181,11 @@ Use a fresh output directory.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --allocation-only "$refine" "$out/ada/reference" "$out/plans"
+python3 compiler/landin/compare.py --native-only --allocation-only "$refine" "$out/ada/reference" "$out/plans"
 ```
 
 To inspect a single source file, pass the compiled reader to
@@ -1329,10 +1338,11 @@ pinned Linux shell.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --static-only "$refine" "$out/ada/reference" "$out/images"
+python3 compiler/landin/compare.py --native-only --static-only "$refine" "$out/ada/reference" "$out/images"
 ```
 
 Tags 64867 through 64861 select Linux, FreeBSD and Windows on x86-64,
@@ -1392,11 +1402,11 @@ readers within the comparison's time limit.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
 refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --routines-only "$refine" "$out/ada/reference" "$out/routines"
+python3 compiler/landin/compare.py --native-only --routines-only "$refine" "$out/ada/reference" "$out/routines"
 ```
 
 Tags 64853 through 64839 select Linux, FreeBSD and Windows in that
@@ -1541,7 +1551,7 @@ Use the [routine comparison](#hosted-x86-64-routine-emission) build
 commands above, then run these commands in the same shell.
 
 ```sh
-python3 compiler/landin/compare.py --emission-only "$refine" "$out/ada/reference" "$out/emission"
+python3 compiler/landin/compare.py --native-only --emission-only "$refine" "$out/ada/reference" "$out/emission"
 python3 compiler/landin/emission_baseline.py "$out/ada/reference" "$out/emission"
 ```
 
@@ -1656,7 +1666,7 @@ out=$(mktemp -d)
 LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
 refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 LANDIN_BUILD_MODE=release REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --abi-only "$refine" "$out/ada/reference" "$out/abi"
+python3 compiler/landin/compare.py --native-only --abi-only "$refine" "$out/ada/reference" "$out/abi"
 ```
 
 The [comparison](../../compiler/landin/target_abi_cases.py) uses
@@ -1729,7 +1739,7 @@ Run the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
 above, then run this from the same shell.
 
 ```sh
-LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --riscv-only \
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --native-only --riscv-only \
     "$refine" "$out/ada/reference" "$out/native"
 ```
 
@@ -1839,7 +1849,7 @@ Use the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
 and give the comparison a new output directory.
 
 ```sh
-LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --rv64-only \
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --native-only --rv64-only \
     "$refine" "$out/ada/reference" "$out/rv64"
 ```
 
@@ -1923,7 +1933,7 @@ Run the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
 above, then run this from the same shell.
 
 ```sh
-LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --cortex-only \
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --native-only --cortex-only \
     "$refine" "$out/ada/reference" "$out/cortex"
 ```
 
@@ -2506,3 +2516,511 @@ close, two failed closes and refusals on every channel operation.
 Resource tests check the units and field order with fixed samples
 and compare monotonicity on live counters. Assembly, linking and
 publication through this runner remain separate work.
+
+## Assembly, linking and publication
+
+The [link stage](../../compiler/landin/linking/build.ldn) takes a
+checked plan, absolute input and search paths, and the caller's
+protected snapshots. Firmware also needs its profile and derived
+script. The [publication group](../../compiler/landin/publication/group.ldn)
+keeps the previous files until every new output has passed validation
+and installation. The native adapters share the Ada compiler's C
+primitives. These comparisons test the bindings and the decisions
+above those primitives. Ada still runs the production driver.
+
+From the pinned Linux x86-64 environment, use a fresh output directory
+on a filesystem that permits execution.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/toolchain_cases.py "$refine" "$out/plans"
+python3 compiler/landin/link_cases.py "$refine" "$out/links"
+```
+
+The [comparison](../../compiler/landin/link_cases.py) runs the Landin
+code at `none`, `size` and `speed`. Ada supplies assembly and the
+reference plans. Static and libc links produced identical images
+and returned 42 on Linux x86-64 and under QEMU on arm64 and RV64.
+MinGW and MSVC-target Clang cross links matched on Windows x86-64
+and arm64. A separate debug build matched the Ada driver's executable
+and PDB. A failed MinGW link can leave a partial image with an extra
+`.exe`. The stage moves it under the reservation before cleanup.
+
+Cortex-M0, STM32H753, RV32IMAC, ESP32 and ESP32-S3 matched the Ada
+driver on the object, linker script, map and ELF bytes. Both ESP
+images also matched after readback. The [object and image checks](../../compiler/landin/linked_firmware_cases.py)
+exercise the five contract fixtures, foreign sections, boot stage
+checksum, image block and malformed inputs.
+
+The [response reader](../../compiler/landin/responses/expand.ldn)
+keeps the identities of the files it reads. The cases include nesting,
+hard-link cycles, quotes, literal arguments and expansion limits.
+Five simulated assembler failures compare the locations and messages
+with the Ada driver. A numbered line that has no unique block leaves
+the tool's output intact. The input checks cover nested assembly,
+script and library aliases, driver lookup and 8,200 references to
+one include. The scanner remembers the path and kind before reading
+it again and the identity before following further references.
+
+The planner accepts a narrower input domain than Ada's argument
+builders. The driver requests static linking only on Linux and passes
+an object only for Darwin debug packaging. It supplies nonempty
+directory and library names. The comparison checks that the Landin
+stage refuses static requests for Windows and firmware, object input
+on Linux and empty list entries before starting a tool. These cases
+test the stage boundary and make no claim of equal argument vectors
+outside it.
+
+For a group of four files the [Ada transaction](../../compiler/landin/publication_reference.adb)
+and Landin both ran a successful publication and 32 interruptions.
+Each output saw a refusal and a termination signal at preparation,
+validation, capture and installation. The comparison checks the old
+bytes, modes and file identities, and looks for surviving staging
+directories. Four failures while discarding prior files left the
+complete new set installed with the affected prior copy available
+for recovery. Other cases include missing tool products, cancellation
+during assembly and linking, and a concurrent edit to the destination.
+
+### Native link comparisons
+
+The [native runner](../../compiler/landin/link_native.py) packages
+assembly and the two sets of arguments for another host.
+
+```sh
+python3 compiler/landin/link_native.py --prepare windows "$refine" \
+    "$out/plans/reference/toolchain_reference" "$out/plans/x86_64" "$out/windows"
+python3 compiler/landin/link_native.py --prepare darwin "$refine" \
+    "$out/plans/reference/toolchain_reference" "$out/plans/x86_64" "$out/darwin"
+"$refine" compile --target=darwin-arm64 --root=. --library=. --link=libc \
+    --emit=asm compiler/landin/link_probe -o "$out/darwin/link.s"
+cp compiler/ada/src/platform/landin_{file_identity,format_replace,executable,publication,tool_process,channel,resource_usage}.c \
+    compiler/ada/src/platform/*.h compiler/landin/link_probe/inject.c "$out/darwin/"
+```
+
+On Windows x86-64 run `python link_native.py` in the copied Windows
+directory. Supply the two Clang paths with `--mingw` and `--microsoft`.
+Python launches both plans there. Each pair produced identical PE
+files and returned 42 with llvm-mingw and with Microsoft's `link.exe`
+and Windows SDK. This checks native links, without porting the POSIX
+host adapters to Windows.
+
+On an arm64 Mac run these commands in the copied Darwin directory.
+
+```sh
+/usr/bin/clang -O2 -Dlandin_publication_step=real_landin_publication_step \
+    -Dlandin_publication_open=real_landin_publication_open -c landin_*.c
+/usr/bin/clang link.s inject.c landin_*.o -o probe
+python3 link_native.py --faults
+```
+
+The Landin adapter ran Apple Clang and `dsymutil`. The object bytes,
+disassembly, DWARF information and line tables matched the Ada plan.
+Each executable returned 42 and its UUID matched its verified bundle.
+The raw executable records the object's timestamp and path, including
+the private stage name, so its digest differs. Twelve interruptions
+during capture and installation restored the prior executable,
+object and dSYM tree.
+
+## Build reports and source maps
+
+The [native observer](../../compiler/landin/report_probe/main.ldn)
+takes the verified unit from the Landin comparison reader. It reads
+the optimizer's decisions in discovery order. The
+[build report](../../compiler/landin/build_reports/evidence.ldn)
+groups copies by caller and keeps each caller's decisions in order.
+The [source rows](../../compiler/landin/build_reports/origins.ldn)
+name generic instances by their templates and explain each dispatch
+that still reads an evidence table, at the original call's line and
+column even after inlining.
+
+Run the comparisons from the pinned Linux x86-64 environment with
+the cross tools available. Use a fresh directory on a filesystem that
+permits execution.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/report_cases.py --refine "$refine" "$out/reports"
+python3 compiler/landin/stage_reports_cases.py --refine "$refine"
+python3 compiler/landin/stack_reports_cases.py --refine "$refine"
+python3 compiler/landin/firmware_measure_cases.py --refine "$refine" "$out/firmware"
+python3 compiler/landin/report_publication_cases.py --refine "$refine"
+```
+
+The [build comparison](../../compiler/landin/report_cases.py) keeps
+the input, both outputs and the pipeline trace for each paired build.
+Ada supplies the machine counts, nominal placements and emitted bytes
+before the identity record. Landin derives the source digests, item
+names and spans, specialization and copy rows, remaining evidence
+calls and map. The two outputs matched byte for byte in 29 builds.
+Seven use the same target-independent return of a constant with
+different machine facts. The others exercise generic calls, erased
+dispatch and callers in two files on Linux x86-64.
+
+Another 16 [map comparisons](../../compiler/landin/build_reports/map.ldn)
+cover all 14 targets, caller-only and debug selection, CRLF and
+non-UTF-8 path bytes. A build ID binds the file rows to the original
+emission. The assembly digest covers the published bytes, including
+the native comment and any Mach-O, Windows or firmware identity
+section. WebAssembly keeps the ID in the sidecar alone. The observer
+also retries a short native write with the same digest cache.
+
+The [stage comparison](../../compiler/landin/stage_reports_cases.py)
+supplies events, counts and a deterministic meter. Nine reports matched
+the Ada driver, including an early target refusal, a missing input,
+a parse failure and a resolution failure. The
+[stack comparison](../../compiler/landin/stack_reports_cases.py)
+supplies call and address facts from each program and frame and stack
+figures from the backend. It compares the graph's depths, openings
+and paths on 14 targets and the panic handler's fit on prepared and
+ordinary stacks. Both comparisons run the Landin code at all three
+optimization settings.
+
+The [firmware comparison](../../compiler/landin/firmware_measure_cases.py)
+matches limits and linked measurements on 13 profiles in both boot
+and RAM layouts. It runs the reader on x86-64 and under QEMU on arm64.
+The reader accounts for load extents, boot records and archive members
+and reports the first fault in a damaged image or map. A partial
+section directory can still contain every field needed to measure
+the boot stage. Measurement checks each field it reads independently
+of the linker's stricter contract check.
+
+The [publication comparison](../../compiler/landin/report_publication_cases.py)
+uses disposable Linux files. It compares the status and the files
+replaced or preserved in 21 cases and injects 25 failures, from
+preparing a stage to removing the saved files. A failed compilation
+can still publish its stage report. A failure installing that report
+rolls back the other artifacts. The comparison also moves a source
+after reading it to check that its identity still protects it.
+Ada continues to drive production builds.
+
+## Independent compiler driver
+
+The [native entry](../../compiler/landin/native_driver/main.ldn)
+passes arguments, stream buffers, a filesystem, a process runner, a
+publication adapter and a meter to the [driver](../../compiler/landin/driver/arguments.ldn).
+The Ada compiler builds the executable. Once started, it reads Landin
+source and runs the Landin stages directly. Only the platform primitives
+used by the host probes need a C archive. The test runner builds that
+archive in the output directory.
+
+Run this comparison from the root of a fresh, disposable checkout
+in the development shell on Linux x86-64. The output directory must
+be new. Some negative fixtures ask for assembly without an output
+path. If the driver accepts one by mistake, it can leave `a.s` and
+`a.s.sources.json` in the harness working directory, `compiler/ada/`.
+
+```sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/driver_cases.py --refine "$refine" "$out/pairs"
+```
+
+The [runner](../../compiler/landin/driver_cases.py) also accepts
+`--build-only` or `--driver PATH` to reuse an executable. Each case
+keeps the expanded test inputs, original command arguments, both
+streams, exit status, reports and products. The two invocations use
+the same absolute working directory in turn so the debug information
+can match byte for byte. The runner retains the original timing files
+and replaces only processor time and peak memory in the comparison.
+It checks that private run directories and publication stages disappear.
+
+The 71 pairs matched on two Linux x86-64 hosts, one with the release
+Ada compiler and one with the debug compiler. Cases include a root
+and an imported module, a configuration override, response files,
+syntax and name errors, partial stage reports, static startup, program
+output, a trap, a C peer and dry runs. A substitute linker reads a
+marker from the environment, writes a partial image and either exits
+with status 17 or signals the driver. Both drivers preserved the prior
+image. Other cases alias a source or response file, collide two output
+paths or name a missing parent directory.
+
+The [stack projection](../../compiler/landin/stack_projection/render.ldn)
+walks the emitted program's IR. It uses the actual frame sizes and
+deepest outgoing arguments. The pairs include indirect calls, recursion,
+erased dispatch and a stack switch. Linux x86-64 and Arm64 assembly
+and reports are compared with optimization off, for size and for speed.
+The Arm64 comparisons check emitted bytes on x86-64. The
+[source map writer](../../compiler/landin/build_reports/map.ldn) now
+advances both output cursors only when the identity write succeeds.
+
+The trial handles one source file or entry module per invocation.
+Its workspace holds up to 257 source records, 4 MiB of source bytes,
+262,144 syntax nodes, 2,048 IR items, 32,768 slots and 131,072 IR
+instructions. The scanner reuses its 262,144 token slots between
+files. The largest indexed frontend tables live outside the private
+512 MiB stack. Other fixed limits can be reached first. A `syntax.no_room` failure alone does not say
+which table or internal check stopped the build.
+
+Four cases check a small program importing `core/text`, `core/io`,
+`core/math` or `hosted/blocking`. Eleven run single files from the
+runtime fixtures with just the library root. Matching the result
+includes matching a failure when the file needs another import root,
+link input or program argument. Additional pairs pass actual arguments
+to the binary trees and hosted system programs. The Linux entry must
+read the initial process stack before any frame is pushed. Other pairs
+check L0326 before a trap with and without forced colour, and
+the refusal of `check --emit=asm`. A fallthrough recovery of a call
+whose value is needed must supply a value. A static link follows the
+methods a reachable routine projects from its evidence table, leaving
+an unused method's C import out of the link requirements.
+
+### Shared fixtures with the independent driver
+
+To run the [fixture launcher](../../scripts/fixture-compiler.sh) on
+the same host, install the trial under a temporary prefix. This also
+exercises library discovery relative to the executable. Run each
+command separately so a failure in one comparison leaves the other
+result available.
+
+```sh
+mkdir -p "$out/prefix/bin" "$out/prefix/lib"
+ln -s "$PWD" "$out/prefix/lib/landin"
+cp "$out/pairs/independent" "$out/prefix/bin/refine"
+./scripts/fixture-compiler.sh "$refine" --all
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" --all
+```
+
+The launcher uses fixture metadata, including extra source roots,
+program arguments and C peers. Its `--all` scope is FILTERED to shared
+fixtures on the native host. The internal compiler suites are separate.
+
+The Linux x86-64 runs used the debug Ada compiler at `98b131cfda2e`
+and the separate Landin driver at `a1190e633bd1`. The shared fixtures,
+harness and Ada sources were unchanged. The Ada run passed all four
+groups with 37,617 checks. The Landin run failed all four with 32,953
+checks. A compiler failure can prevent later checks from running.
+
+| Launcher group | Ada | Landin |
+| --- | ---: | ---: |
+| Positive emission | 296 of 296 passed | 288 of 296 passed |
+| Recorded expectations | 0 fixtures differed | 778 fixtures differed |
+| Runtime and ABI execution | 1,616 of 1,616 runtime and 57 of 57 ABI passed | 1,268 of 1,616 runtime and 43 of 57 ABI passed |
+| Other native negative fixtures | 0 of 758 differed | 158 of 758 differed |
+
+The recorded differences include 724 negative, 14 positive and 40
+end-to-end fixtures. Across both negative groups 116 fixtures returned
+zero where rejection was required, including
+`variant-match-array-binding-not-enabled` and `stack-handler-opens-its-graph`.
+The pinned diagnostic codes differed for 406 negative fixtures. These
+counts overlap. Some recorded commands also request unsupported targets.
+
+The first Landin run at `8327b79ce` passed 287 positive, 895 runtime and
+34 ABI fixtures. Remaining failures include unsupported lowering in
+`declaration-text-operands`, a checker trap in `codec-cross` and workspace
+or internal limit failures. The full comparison does not establish a
+replacement for the Ada compiler.
+
+### Comparing all negative reports
+
+With the Landin driver at `c85fd4e46`, the negative comparison on
+Linux x86-64 covered 854 recorded and 758 unrecorded fixtures. Each
+driver passed 10,526 checks in the FILTERED launcher run. The two
+drivers produced the same status, ordered codes and combined output
+bytes on all 1,612 inputs. This includes the 116 programs previously
+accepted in error. All eight compilation refusals preserved prior
+products, including `stack-handler-exceeds-margin` and
+`stack-handler-opens-its-graph`. The 71 driver pairs also matched.
+
+For the negative comparison alone, use the same prefix and select
+every recorded negative and every other negative for Linux x86-64.
+Use the same checkout for the harness and the library symlink.
+Pointing the symlink at a second checkout can add L0016 even when
+the files have identical contents. The commands below use Bash.
+Give each comparison a fresh output directory.
+
+```sh
+mapfile -t selection < <(PYTHONPATH=compiler/tests python3 -c '
+import fixture_meta
+for m in fixture_meta.discover(["negative"]):
+    if m.get("expect") or m.applies_to("linux-x86-64"):
+        print("--fixture=" + m.label)')
+./scripts/fixture-compiler.sh "$refine" "${selection[@]}"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "${selection[@]}"
+python3 compiler/landin/driver_cases.py --refine "$refine" \
+    --driver "$out/prefix/bin/refine" --negative-products "$out/products"
+python3 compiler/landin/driver_cases.py --refine "$refine" \
+    --driver "$out/prefix/bin/refine" --negative-streams "$out/reports"
+```
+
+The report comparison installs each executable at the same path in
+turn. It saves the arguments, status and combined output for each
+fixture. It compares the reports using the harness's rule for line
+numbers outside the fixture. The product check runs each rejected
+compile twice per driver with an explicit destination. An empty
+directory must stay empty. In the second run the prior output and
+source map must keep their bytes and file identities.
+
+### Positive emission and recorded commands
+
+The Linux x86-64 comparison at `be9e222f0` selects 296 native positive
+emissions, 14 recorded positive commands, 51 recorded end-to-end commands
+and the 1,612 negatives above. Each driver passed all 12,426 checks
+in the FILTERED launcher run. This includes recordings for other targets.
+At `792ad39bda35` the independent driver failed five emissions and
+disagreed with two positive and 35 end-to-end recordings.
+
+The launcher requires fresh assembly and the fixture's ordered diagnostic
+codes for a native positive. The separate product comparison saves both
+drivers' arguments, status, streams and output trees. It also assembles
+each native output with `cc`, compares the names and kinds of the external
+symbols with `nm` and checks each caller map's file table and digests.
+It counts identical assembly files separately. The recorded commands
+test both refusals and successful plans, including which paths a link
+would write or remove. None of the 65 commands left a product behind.
+
+At `f927d975c` the independent driver matched one recording,
+`end-to-end/link-library-directory-option-elsewhere`, by skipping
+`--check` and rejecting `-L` whenever the command was `fmt`. The
+revised parser checks values before command applicability. Thus
+`fmt -L` needs a value, while `fmt -L dir` rejects the option before
+looking up the directory. This recording tests option handling only.
+The independent driver cannot format source. Three separate cases
+verify that plain `fmt`, `fmt --check` and `fmt --stdout` refuse valid
+requests without changing the source. They do not count as pairs.
+The `--identify` recording checks the fixed bootstrap identity. Its
+target list includes backends the independent driver cannot emit for.
+
+Run these commands after preparing the temporary prefix above. The
+library and fixtures must belong to the same checkout.
+
+```sh
+mapfile -t selection < <(PYTHONPATH=compiler/tests python3 -c '
+import fixture_meta
+for m in fixture_meta.discover(["positive", "end-to-end", "negative"]):
+    if m.get("expect") or m.applies_to("linux-x86-64"):
+        print("--fixture=" + m.label)')
+./scripts/fixture-compiler.sh "$refine" "${selection[@]}"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "${selection[@]}"
+python3 compiler/landin/driver_cases.py --refine "$refine" \
+    --driver "$out/prefix/bin/refine" --positive-products "$out/positive"
+```
+
+All pairs agreed on status, streams, published paths and external symbols.
+Of the 296 assemblies, 295 matched byte for byte. `positive/from-c`
+uses different atom numbers, routine order and instruction sequences.
+For example, the independent compiler's `source_operand` prefers an
+immediate. In `host_alloc` it loads 16 again where Ada copies it from
+`%rdi`. In `narrowing` the independent compiler emits a register copy
+and a division separately. Ada's `Fused_Form` folds the copy into
+`vdivsd` by reading the dividend directly from `%xmm0` instead of
+copying it to `%xmm8` first.
+The caller map lists the same files and source digests. Its assembly
+digest and build identity reflect the respective assembly bytes.
+As a separate check, linking each assembly with `cc -nostdlib -static
+-Wl,--gc-sections -Wl,-e,_landin_start` discarded unused examples,
+including one that requests Raylib. Both programs printed the usage
+message and exited 2 with no arguments, then echoed one and two
+arguments with exit 0. This exercises the entry point only.
+
+The independent Cortex-M driver also linked the serial example using
+the Arm toolchain. The micro:bit in QEMU printed `sum of squares: 385`.
+Six links with the generated layouts succeeded again with those layouts
+supplied as developer scripts. Eight deliberately failed links preserved
+the prior assembly, object, script, map and executable. A separate pair
+checks L0507 with two 2,304-byte locals in a 4 KiB stack reservation.
+The entry tests compare assembly for a private entry and L0502 source
+labels for missing and mistyped entries. Assembly without an explicit
+entry and Cortex-M stack reports remain outside this coverage.
+
+The [lowering comparison](#slot-intervals) now includes seven more
+single-source positives. Both compiled readers matched Ada on 326
+groups at both widths, with 618 units and 34 refusals. The reader
+used to exit 2 after checking a module containing only type declarations.
+A unit with no instructions now verifies again with zero capacity.
+Only a nonempty unit can test a buffer one instruction short.
+
+### Independent runtime execution
+
+The [fixture launcher](../../scripts/fixture-compiler.sh) ran all 1,616
+applicable runtime fixtures on Linux x86-64 with each driver. Each
+passed 6,972 executions. The 1,404 standard fixtures use `none-off`,
+`size-off`, `size-auto` and `speed-auto`. The 212 specialization
+fixtures also use `none-all` and `speed-all`. In addition to the default
+x86-64-v3 runs, 17 fixtures repeat at v1 and four of those at v2.
+The harness checks the requested CPU level, diagnostics, output and
+exit status or trap. It supplies the fixture's import roots, link
+inputs, program arguments and files. For example, `c-library-directories`
+needs the archives the harness builds before invoking the compiler.
+
+Use the temporary [installation above](#shared-fixtures-with-the-independent-driver)
+and the release build of the Ada driver. The measured Landin compiler
+was built from `21f73830e`. The Ada sources, harness, libraries and
+fixtures were unchanged from `9fc6174ee2db`. These runs are FILTERED
+to exact selectors. The ABI group in the earlier comparison is separate.
+
+```sh
+mapfile -t selection < <(PYTHONPATH=compiler/tests python3 -c '
+import fixture_meta
+for m in fixture_meta.discover(["runtime"]):
+    if m.applies_to("linux-x86-64"):
+        print("--fixture=" + m.label)')
+./scripts/fixture-compiler.sh "$refine" "${selection[@]}"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "${selection[@]}"
+```
+
+Including the preceding 1,973 selectors, each driver passed 45,292
+checks. The runtime fixtures accounted for 32,866 of them.
+The independent runs split the runtime list across 24 isolated
+checkouts and the earlier list across eight. Each fixture ran in one
+checkout with all its profiles. Start the launcher with the normal
+signal dispositions. A shell that ignores SIGINT for background jobs
+can pass that disposition to the child in `posix-kill-child`, which
+then returns 6 with either driver.
+
+Several failures appeared only in particular profiles. Inlined array
+slots could lose the element type of their generic instance. The
+verifier, frame layout and measurement passes now use that instance
+to recover the element and stride. The x86 emitter preserves both
+multiplicands of a fused operation, respects the requested level for
+vector instructions, dispatches traps to the selected handler and
+clears the frames and outgoing arguments required by D7297.
+
+A workspace refusal could also come from the last step of emission.
+With optimization off, `measure-library-text` and `measure-library-linalg`
+produced over 9.4 and 8.5 million bytes of assembly respectively. Both
+exceeded the old 8 MiB buffer. The independent driver now reserves
+16 MiB for assembly. Its syntax, flow and instruction tables also have
+larger fixed bounds. These capacities describe the trial compiler.
+Larger programs can still exhaust its workspace.
+
+### Selected fixtures with the independent driver
+
+On the 20 selected fixtures both drivers passed all 346 checks. The
+selection includes the eleven runtime inputs above, now with metadata.
+The speed profile of `dense-lapack-symmetric-drivers-f64` exposed a
+forwarded memory operand whose address needed the old value of the
+destination register. An integer product now reads that operand before
+writing the result. The size profiles also exercise AVX scalar moves
+between two registers, which need a third operand to keep the upper lanes.
+
+To reproduce the selection, pass these arguments in place of `--all`
+to each invocation.
+
+```sh
+set -- --fixture=negative/r491-match-extra-paren \
+    --fixture=negative/r491-public-import \
+    --fixture=positive/r491-loop-assignment \
+    --fixture=runtime/constant-return-exits-with-its-code \
+    --fixture=runtime/add-exits-with-its-sum \
+    --fixture=abi/link-symbol-exports \
+    --fixture=runtime/core-text-search-everyday \
+    --fixture=runtime/benchmark-game-binary-trees \
+    --fixture=runtime/fractional-conversions \
+    --fixture=runtime/complex-signs \
+    --fixture=runtime/filter-fractional-q15 \
+    --fixture=runtime/dense-lapack-symmetric-drivers-f64 \
+    --fixture=runtime/encoding-utf-3 \
+    --fixture=runtime/hosted-system-alone \
+    --fixture=runtime/cstring-first-nul-validation \
+    --fixture=runtime/any-aggregate-storage \
+    --fixture=runtime/checked-negation-traps \
+    --fixture=runtime/bitwise-identities \
+    --fixture=runtime/hosted-assembly-reaches-no-evidence-entry \
+    --fixture=negative/one-line-handler-without-value
+./scripts/fixture-compiler.sh "$refine" "$@"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "$@"
+```

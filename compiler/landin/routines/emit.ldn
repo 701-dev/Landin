@@ -4,6 +4,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/trap_sites
 import compiler/landin/x86
 
 function_address: (c: context, id: usize, target: usize) -> none ! syntax.no_room =
@@ -70,7 +71,7 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     elsif op == 78 or op == 79 then
         try leave(c, id, shared)
     elsif op == 80 then
-        try ins(c, "ud2")
+        try panic_value(c, id, 3)
     elsif op == 7 or op == 8 then
         try slice_address(c, id, v)
     elsif op == 5 or op == 6 or (op >= 14 and op <= 29) then
@@ -80,28 +81,35 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     end if
 end instruction
 
+public value_capacity: usize = 196608
+
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
 public emit: (d: debug.context, plan: frames.context, frame: frames.frame, allocation: x86.context, item: usize, level: usize, prepares_stack: bool, depth: []mut usize, pooled: []mut bool) -> none ! syntax.no_room =
+    try emit_reporting(d, plan, frame, allocation, item, level, prepares_stack, depth, pooled, trap_sites.disabled())
+end emit
+
+public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.frame, allocation: x86.context, item: usize, level: usize, prepares_stack: bool, depth: []mut usize, pooled: []mut bool, reports: trap_sites.table) -> none ! syntax.no_room =
     h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
     --  The first four cells count position, traps on this instruction,
-    --  shared return use and trap text. Then come a forwarded operand
+    --  shared return use and queued traps. Then come a forwarded operand
     --  and its length, the branch, status and choice fusions, address
     --  text length and the comparison that can use the current carry.
     mut state: [11]usize = zeroed
     mut text: [131072]u8 = zeroed
-    mut uses: [73728]usize = zeroed
-    mut reached: [73728]usize = zeroed
+    mut uses: [value_capacity]usize = zeroed
+    mut reached: [value_capacity]usize = zeroed
     mut memory: [131072]u8 = zeroed
     addresses: hosted.output = (bytes: memory[0..<131072], used: state[9..<10])
-    mut refs: [16384]usize = zeroed
+    mut refs: [32768]usize = zeroed
     forward: hosted.output = (bytes: text[0..<131072], used: state[5..<6])
-    mut bytes: [1048576]u8 = zeroed
-    traps: hosted.output = (bytes: bytes[0..<1048576], used: state[3..<4])
-    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, traps: traps, forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<11])
+    --  At most four distinct edge reasons per value.
+    mut traps: [4 * value_capacity]u32 = zeroed
+    fail syntax.no_room when plan.r.values > lenof uses or plan.r.slots > lenof refs
+    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, reports: reports, traps: traps[0..<lenof traps], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<11])
     h.names.scratch.used[0] = 0
     first: usize = h.o.used[0]
     if plan.reference and not debug.enabled(d) then
@@ -123,6 +131,11 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
     end if
     try raw(c, try cat(c, name, ":"))
     try debug.start(d, item)
+    if hosted.naked(h, item) then
+        try debug.naked_body(d, item)
+        if not h.coff and not h.mach then try binary(c, ".size", name, try cat(c, ".-", name)) end if
+        return
+    end if
     if h.coff then
         try unary(c, ".seh_proc", name)
     end if
@@ -144,13 +157,43 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
         try ins(c, ".seh_setframe %rbp, 0")
         try ins(c, ".seh_endprologue")
     end if
+    hooks := hosted.startup(h, item)
+    if hooks.level_check <> 0 and hooks.main_item == item then
+        try ins(c, "pushq %rdi")
+        try ins(c, "pushq %rsi")
+        try ins(c, "pushq %rdx")
+        try ins(c, "subq $8, %rsp")
+        try unary(c, "call", hosted.name(h, hooks.level_check))
+        try ins(c, "addq $8, %rsp")
+        try ins(c, "popq %rdx")
+        try ins(c, "popq %rsi")
+        try ins(c, "popq %rdi")
+    end if
+    if hooks.initializer <> 0 and hooks.main_item == item then
+        try unary(c, "call", hosted.name(h, hooks.initializer))
+    end if
     if not plan.reference then
         count_uses(c)
     end if
-    if c.checks and (frame.size > 64 or calls_out(c)) then
+    if c.checks and item == reports.handler then
+        --  The checked margin pays for this handler and its callees.
+        --  A stack switch restores the resumed context's own limit.
+        try binary(c, "movq", "$0", try limit_cell(c))
+    elsif c.checks and (frame.size > 64 or calls_out(c)) then
         try check_limit(c, frame.size)
     end if
     try reserve_area(c, frame.size, "frame", false)
+    if item == reports.handler then
+        --  Claim the process-wide latch before entering the body.
+        --  A second panic, even on another thread, stops immediately.
+        claimed := try cat(c, try label(c, 1), "_panic_first")
+        try ins(c, "movl $1, %eax")
+        try binary(c, "xchgl", "%eax", try cat(c, hosted.word(h, h.prefix), "landin_panic_active(%rip)"))
+        try ins(c, "testl %eax, %eax")
+        try unary(c, "jz", claimed)
+        try ins(c, "ud2")
+        try raw(c, try cat(c, claimed, ":"))
+    end if
     try windows(c, false)
     try preserve(c, false)
     if plan.r.c_abi <> 0 then
@@ -202,9 +245,6 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
             try instruction(c, id, exits > 1)
             try place_row(c, row, code, id)
             try debug.mark(d, h.o, "after", item, id)
-            if state[1] <> 0 then
-                try debug.mark(d, traps, "trapped", item, id)
-            end if
             inc j
         end while
     end while
@@ -213,13 +253,16 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
         try raw(c, try cat(c, try label(c, 1), "_epilogue:"))
         try epilogue(c, state[3] <> 0)
     end if
-    count: usize = state[3]
-    try hosted.append(h.o, bytes[0..<count])
+    try emit_traps(c)
     if state[2] <> 0 then
         try raw(c, try cat(c, try label(c, 1), "_stack_limit:"))
         try debug.row(d, h.o, item, 0)
         try ins(c, "movq %rbp, %rsp")
-        try ins(c, "ud2")
+        if reports.enabled then
+            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4)
+        else
+            try ins(c, "ud2")
+        end if
     end if
     if h.coff and plan.r.c_abi <> 0 and plan.r.diverges == 0 then
         depth[0] = depth[0] + 176
@@ -234,4 +277,4 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
     if not plan.reference and not debug.enabled(d) then
         try combine(c, first)
     end if
-end emit
+end emit_reporting

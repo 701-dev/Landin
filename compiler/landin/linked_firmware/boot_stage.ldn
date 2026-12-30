@@ -1,0 +1,110 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/bits
+import core/mem
+import core/text
+
+--  In addition to references out of the stage, reject relocations
+--  from any allocated section into the copy entered only by the ROM.
+symbol_name: (data: []u8, d: sections, table: u64, symbol: u64)
+            -> (name: []u8 from data) ! mem.out_of_bounds =
+    at := try contents(data, d, table) + symbol * 16
+    strings := try contents(data, d, try word(data, try header(d, table) + 24))
+    index := try word(data, at)
+    if index == 0 and (try half(data, at + 12) & 15) == 3 then
+        name = try section_name(data, d, try half(data, at + 14))
+    else
+        name = try string_at(data, strings + index)
+    end if
+end symbol_name
+
+relocations: (data: []u8, d: sections, stage: u64, o: hosted.output) -> none ! problem =
+    for i in u64(1)..<d.count do
+        h := try header(d, i)
+        kind := try word(data, h + 4)
+        target := try word(data, h + 28)
+        table := try word(data, h + 24)
+        if (kind == 9 or kind == 4) and target < d.count and
+          (target == stage or (try word(data, try header(d, target) + 8) & 2) <> 0) then
+            mut step: u64 = 8
+            if kind == 4 then
+                step = 12
+            end if
+            count := try word(data, h + 20) / step
+            start := try word(data, h + 16)
+            for j in u64(0)..<count do
+                at := start + j * step
+                info := try word(data, at + 4)
+                fail mem.out_of_bounds when info > 0x7fffffff
+                symbol := info / 256
+                if target == stage then
+                    try hosted.append(o, "the second stage holds a relocation at offset ")
+                    try hex(o, try word(data, at), 0)
+                    try hosted.append(o, " against ")
+                    if symbol == 0 then
+                        try hosted.append(o, "no symbol")
+                    else
+                        try hosted.append(o, try symbol_name(data, d, table, symbol))
+                    end if
+                    try deny(o, ", and the boot ROM runs it from a copy at an address it is not linked at: write it with no symbol outside itself")
+                elsif symbol <> 0 and try half(data, try contents(data, d, table) + symbol * 16 + 14) == stage then
+                    try hosted.append(o, "a relocation in ")
+                    try hosted.append(o, try section_name(data, d, target))
+                    try hosted.append(o, " at offset ")
+                    try hex(o, try word(data, at), 0)
+                    try hosted.append(o, " refers to the second stage through ")
+                    try hosted.append(o, try symbol_name(data, d, table, symbol))
+                    try deny(o, ", which only the boot ROM enters, from a copy at another address: refer to it nowhere")
+                end if
+            end for
+        end if
+    end for
+end relocations
+
+seal_checked: (data: []mut u8, o: hosted.output) -> none ! problem =
+    if lenof data < 52 or not text.equal_bytes(data[0..<6], "\x7fELF\x01\x01") or
+      try half(data, 16) <> 1 or try half(data, 18) <> 40 then
+        try deny(o, "the assembled object is not a 32-bit little-endian Arm relocatable object")
+    end if
+    d := try directory(data)
+    mut stage: u64 = 0
+    for i in u64(1)..<d.count do
+        if text.equal_bytes(try section_name(data, d, i), ".boot2") then
+            stage = i
+        end if
+    end for
+    if stage == 0 or try word(data, try header(d, stage) + 4) == 8 then
+        try deny(o, "the assembled object holds no .boot2 section of the second stage's bytes")
+    end if
+    size := try word(data, try header(d, stage) + 20)
+    offset := try contents(data, d, stage)
+    fail mem.out_of_bounds when size > 0x7fffffff or offset > 0x7fffffff
+    if size <> 256 then
+        mut payload: u64 = 0
+        if size > 4 then
+            payload = size - 4
+        end if
+        try hosted.append(o, "the second stage and its literals are ")
+        try hosted.decimal(o, u128(payload))
+        try deny(o, " bytes, and its slot holds 252 before the checksum: make the stage shorter")
+    end if
+    try relocations(data, d, stage, o)
+    fail mem.out_of_bounds when offset + 256 > u64(lenof data)
+    mut at := usize(offset + 252)
+    crc := firmware.stage_checksum(data[usize(offset)..<at])
+    bits.write_u32(data, at, u32(crc), bits.little) else begin fail mem.out_of_bounds end
+end seal_checked
+
+--  Append a diagnostic on refusal and leave the object unchanged.
+public seal: (object: []mut u8, out: hosted.output) -> none ! syntax.no_room =
+    start := out.used[0]
+    seal_checked(object, out) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        if reason == mem.out_of_bounds then
+            out.used[0] = start
+            try hosted.append(out, "the assembled object is not a well-formed ELF object")
+        end if
+        return
+    end
+end seal

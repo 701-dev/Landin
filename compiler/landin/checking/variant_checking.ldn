@@ -44,6 +44,28 @@ public variant_field: (w: table, case_key: usize, name: usize) -> (position: usi
     end while
 end variant_field
 
+--  Payload labels belong to one case, even in a generic declaration
+--  for which no concrete layout has been requested.
+check_payload_names: (w: table) -> none ! syntax.no_room =
+    for d in usize(0)..<lenof w.declarations do
+        continue when w.declarations[d].sort <> 5
+        key := declared(w, d + 1)
+        for i in usize(2)..w.store.items[key - 1].slots do
+            field := child(w, key, i)
+            earlier := variant_field(w, key, w.store.items[field - 1].name)
+            if earlier < i then
+                --  A symbolic layout check can already have named
+                --  this duplicate before a concrete instance exists.
+                mut known: bool = false
+                for issue in w.issues[0..<w.count[0]] do
+                    if issue.code == 309 and issue.source == w.rows[field].source and issue.first == w.store.items[field - 1].anchor then known = true end if
+                end for
+                if not known then try report(w, 309, field, child(w, key, earlier), true, true) end if
+            end if
+        end for
+    end for
+end check_payload_names
+
 variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     if w.store.items[key - 1].kind == syntax.k_zeroed_literal then
@@ -66,6 +88,7 @@ variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_ro
         fill = child(w, child(w, key, last), 1)
         dec last
     end if
+    mut invalid: bool = false
     mut i: usize = 2
     while i <= last do
         label: usize = child(w, key, i)
@@ -73,20 +96,33 @@ variant_value: (w: table, key: usize, part: usize) -> (id: usize) ! syntax.no_ro
         fail unsupported when w.store.items[label - 1].fill <> 0
         name: usize = w.store.items[label - 1].name
         pos: usize = variant_field(w, case_key, name)
-        fail unsupported when pos == 0
+        if pos == 0 then
+            try report(w, 308, label, case_key, true, false)
+            invalid = true
+            inc i
+            continue
+        end if
         mut j: usize = 2
         while j < i do
-            fail unsupported when w.store.items[child(w, key, j) - 1].name == name
+            if w.store.items[child(w, key, j) - 1].name == name then
+                try report(w, 309, label, child(w, key, j), true, true)
+                invalid = true
+                break
+            end if
             inc j
         end while
         payload: usize = child(w, case_key, pos)
         resolved: usize = try expression(w, child(w, label, 1), field_type(w, shape, payload), label)
-        return when resolved == 0
+        invalid = invalid or resolved == 0
         inc i
     end while
+    return when invalid
     count: usize = w.store.items[case_key - 1].slots
     if fill == 0 then
-        fail unsupported when last - 1 <> count
+        if last - 1 <> count then
+            try report(w, if last == 1 then 334 else 310 end if, key, case_key, false, false)
+            return
+        end if
     else
         mut expected: usize = 0
         mut first: usize = 0
@@ -195,7 +231,7 @@ check_variant_pattern: (w: table, key: usize, id: usize, parent: usize, position
         which: usize = variant_case(w, id, label)
         n: usize = w.store.items[key - 1].slots
         if which == 0 or (n > 2 and n - 2 <> w.store.items[variant_case_node(w, id, which) - 1].slots) then
-            try report(w, 333, label, key, false, false)
+            try report_values(w, 333, label, key, false, false, 6, u64(w.rows[id].destination))
             return
         end if
         head = try push_fact(w, tests, which, key, id, label)
@@ -249,8 +285,8 @@ end variant_overlap
 
 --  Partition the compatible rows on their first remaining test. A row
 --  with no remaining tests covers every value in this partition.
-variant_covered: (w: table, rows: usize, outer: usize, chosen: usize) -> (yes: bool) ! syntax.no_room =
-    yes = false
+missing_variant: (w: table, rows: usize, outer: usize, chosen: usize, path: usize) -> (missing: usize) ! syntax.no_room =
+    missing = path
     mut split: usize = 0
     mut i: usize = rows
     while i > 1 do
@@ -274,7 +310,7 @@ variant_covered: (w: table, rows: usize, outer: usize, chosen: usize) -> (yes: b
             end while
             if compatible then
                 if pending == 0 then
-                    yes = true
+                    missing = 0
                     return
                 end if
                 split = pending
@@ -288,13 +324,13 @@ variant_covered: (w: table, rows: usize, outer: usize, chosen: usize) -> (yes: b
     mut which: usize = 1
     while which <= w.rows[test.source].members do
         next: usize = try push_fact(w, chosen, which, test.place, test.source, test.site)
-        covered: bool = try variant_covered(w, rows, outer, next)
+        missing = try missing_variant(w, rows, outer, next, variant_case_node(w, test.source, which))
         w.facts[0] = cursor
-        return when not covered
+        return when missing <> 0
         inc which
     end while
-    yes = true
-end variant_covered
+    missing = 0
+end missing_variant
 
 variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! syntax.no_room | unsupported =
     fail unsupported when w.store.items[subject - 1].kind <> syntax.k_member_selection
@@ -326,7 +362,7 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! synt
                 if binds then
                     case_key: usize = variant_case_node(w, part, which)
                     if last - 2 <> w.store.items[case_key - 1].slots then
-                        try report(w, 333, label, subject, false, false)
+                        try report_values(w, 333, label, subject, false, false, 5, u64(arm))
                     else
                         mut pattern: row = w.rows[arm]
                         pattern.pattern_subject = subject
@@ -336,15 +372,21 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! synt
                 end if
                 mut prior: usize = matrix
                 mut first: usize = 0
+                mut nested: usize = 0
                 while prior > 1 do
                     earlier: fact = w.facts[prior]
                     if earlier.tag == which and variant_overlap(w, tests, earlier.place) then
                         first = earlier.site
+                        if tests > 1 then
+                            nested = w.facts[tests].site
+                        elsif earlier.place > 1 then
+                            nested = w.facts[earlier.place].site
+                        end if
                     end if
                     prior = earlier.next
                 end while
                 if first <> 0 then
-                    try report(w, 311, label, first, false, false)
+                    try report_values(w, 311, label, first, false, false, u64(part), u64(nested))
                 end if
                 matrix = try push_fact(w, matrix, which, tests, arm, label)
             end if
@@ -363,8 +405,11 @@ variant_arms: (w: table, key: usize, subject: usize, part: usize) -> none ! synt
     else
         mut which: usize = 1
         while which <= w.rows[part].members do
-            if not try variant_covered(w, matrix, which, 0) then
-                try report(w, 312, subject, 0, false, false)
+            outer := variant_case_node(w, part, which)
+            mut missing := try missing_variant(w, matrix, which, 0, outer)
+            if missing <> 0 then
+                if missing == outer then missing = 0 end if
+                try report_values(w, 312, subject, 0, false, false, u64(outer), u64(missing))
             end if
             inc which
         end while

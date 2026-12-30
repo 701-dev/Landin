@@ -3,6 +3,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/trap_sites
 
 --  Reserve the whole generated routine prefix, including names used only
 --  by the entry stub. Both the call and the definition use this search.
@@ -55,7 +56,7 @@ end_stub: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
     end if
 end end_stub
 
-stack_stub: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
+stack_stub: (h: hosted.context, symbols_on: bool, reports: trap_sites.table) -> none ! syntax.no_room =
     o: hosted.output = h.o
     local_prefix: []u8 = hosted.word(h, h.prefix)
     swap: []u8 = try runtime_name(h, "stack_switch")
@@ -149,7 +150,12 @@ stack_stub: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
     end if
     try hosted.append(o, "\tnop\n")
     try hosted.append(o, local_prefix)
-    try hosted.append(o, "landin_stack_entered:\n\tmovq %r13, %rdi\n\tcall *%r12\n\tud2\n")
+    try hosted.append(o, "landin_stack_entered:\n\tmovq %r13, %rdi\n\tcall *%r12\n")
+    if reports.enabled then
+        try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3)
+    else
+        try hosted.append(o, "\tud2\n")
+    end if
     if cfi then
         try hosted.append(o, "\t.cfi_endproc\n")
     end if
@@ -181,6 +187,10 @@ sign_mask: (h: hosted.context, name: []u8, lane: []u8, count: usize) -> none ! s
 end sign_mask
 
 public support: (h: hosted.context, symbols_on: bool, objective: usize, pooled: []bool) -> (stack: bool) ! syntax.no_room =
+    stack = try support_reporting(h, symbols_on, objective, pooled, trap_sites.disabled())
+end support
+
+public support_reporting: (h: hosted.context, symbols_on: bool, objective: usize, pooled: []bool, reports: trap_sites.table) -> (stack: bool) ! syntax.no_room =
     stack = false
     mut decode32: bool = false
     mut decode64: bool = false
@@ -215,7 +225,7 @@ public support: (h: hosted.context, symbols_on: bool, objective: usize, pooled: 
         try decode_stub(h, symbols_on, false)
     end if
     if stack then
-        try stack_stub(h, symbols_on)
+        try stack_stub(h, symbols_on, reports)
     end if
     if objective <> 0 then
         try emit_pool(h, pooled)
@@ -226,7 +236,17 @@ public support: (h: hosted.context, symbols_on: bool, objective: usize, pooled: 
     if single then
         try sign_mask(h, "landin_vector_sign_f32", "\t.long 0x80000000\n", 8)
     end if
-end support
+    if reports.handler <> 0 then
+        if h.coff then
+            try hosted.append(h.o, "\t.section .bss$landin_panic,\"bw\"\n")
+        else
+            try hosted.append(h.o, "\t.section .bss.landin_panic,\"aw\",@nobits\n")
+        end if
+        try hosted.append(h.o, "\t.balign 4\n")
+        try hosted.append(h.o, hosted.word(h, h.prefix))
+        try hosted.append(h.o, "landin_panic_active:\n\t.zero 4\n")
+    end if
+end support_reporting
 
 public trailer: (h: hosted.context, stack: bool) -> none ! syntax.no_room =
     if not h.coff then

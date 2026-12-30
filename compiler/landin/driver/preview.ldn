@@ -1,0 +1,139 @@
+import compiler/landin/driver_outputs
+import compiler/landin/files
+import compiler/landin/debug
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import core/mem
+
+action: (o: hosted.output, verb: []u8, path: []u8) -> none ! syntax.no_room =
+    return when lenof path == 0
+    try hosted.append(o, verb)
+    try debug.quoted(o, path)
+    try hosted.append(o, "\n")
+end action
+
+preview: (host: context, r: request, request_plan: toolchain.request, companion: []u8)
+         -> none ! failure =
+    mut plan := request_plan
+    o := host.output
+    mut path: [8192]u8 = zeroed
+    mut counts: [2]usize = zeroed
+    name: hosted.output = (bytes: path[0..<8192], used: counts[0..<1])
+    link := modules.same(r.mode, "exe")
+    generated := link and lenof plan.assembly == 0
+    if generated then
+        try hosted.append(name, plan.output)
+        try hosted.append(name, ".s")
+        plan.assembly = path[0..<counts[0]]
+        try action(o, "write ", plan.assembly)
+    end if
+    try action(o, "write ", plan.output)
+    firmware := link and toolchain.firmware(plan)
+    if firmware then
+        mut buffer: [8192]u8 = zeroed
+        mut length: [1]usize = zeroed
+        file: hosted.output = (bytes: buffer[0..<8192], used: length[0..<1])
+        suffixes: [3][]u8 = [".o", ".ld", ".map"]
+        for suffix in suffixes do
+            length[0] = 0
+            try hosted.append(file, plan.output)
+            try hosted.append(file, suffix)
+            try action(o, "write ", buffer[0..<length[0]])
+        end for
+    end if
+    try action(o, "write ", companion)
+    try action(o, "write ", r.build)
+    try action(o, "write ", r.stage)
+    try action(o, "write ", r.stack)
+    return when not link
+    mut bytes: [65536]u8 = zeroed
+    mut resolved: [8192]u8 = zeroed
+    v: toolchain.vector = (bytes: bytes[0..<lenof bytes], used: counts[1..<2])
+    try toolchain.candidates(v, plan)
+    mut at: usize = 0
+    mut chosen := bytes[0..<mem.find(bytes[0..<counts[1]], 0)]
+    while at < counts[1] do
+        stop := at + mem.find(bytes[at..<counts[1]], 0)
+        candidate := bytes[at..<stop]
+        reply := host.tools.resolve(candidate, resolved)
+        if reply.status == processes.ok then
+            chosen = candidate
+            break
+        end if
+        at = stop + 1
+    end while
+    first := counts[1]
+    if firmware then
+        try toolchain.assemble(v, plan)
+        try show_command(o, chosen, bytes[first..<counts[1]])
+        counts[1] = first
+    end if
+    try toolchain.link_arguments(v, plan)
+    try show_command(o, chosen, bytes[first..<counts[1]])
+    if generated and not firmware and lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
+end preview
+
+show_command: (o: hosted.output, chosen: []u8, bytes: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "run [")
+    try debug.quoted(o, chosen)
+    mut at: usize = 0
+    while at < lenof bytes do
+        stop := at + mem.find(bytes[at..<lenof bytes], 0)
+        try hosted.append(o, ",")
+        try debug.quoted(o, bytes[at..<stop])
+        at = stop + 1
+    end while
+    try hosted.append(o, "]\n")
+end show_command
+
+assembly_operand: (host: context, r: request) -> (status: i32) ! failure =
+    mut plan := r.plan
+    if not modules.same(r.mode, "exe") then
+        try usage(host.errors, "an assembly operand is linked, which --emit=exe asks for; Landin source is what is checked or emitted", "")
+    elsif lenof r.roots <> 0 or lenof r.operands <> 1 then
+        try usage(host.errors, "an assembly operand is linked alone, without --root or another operand", "")
+    elsif toolchain.firmware(plan) then
+        try usage(host.errors, "an assembly operand can be linked only for a hosted target; a firmware image is laid out by its description, so either compile the source with --root and --firmware-entry, or assemble the --keep-asm output and link it yourself with the toolchain and the OUT.ld refine writes beside a firmware image", "")
+    end if
+    description: []u8 = if lenof r.build > 0 then "--build-report"
+        elsif lenof r.stage > 0 then "--stage-report"
+        elsif lenof r.stack > 0 then "--stack-report"
+        elsif r.panic then "--panic-map"
+        elsif lenof r.firmware_entry > 0 then "--firmware-entry"
+        elsif lenof r.settings > 0 then "--option"
+        else "" end if
+    if lenof description > 0 then
+        try usage(host.errors, description, " describes compiling Landin source, and an assembly operand is linked as it is written")
+    end if
+    plan.assembly = r.source
+    sources: [1][]u8 = [r.source]
+    if files.overlaps_any(host.fs, plan.output, sources) then
+        try hosted.append(host.errors, "error[L0002]: artifact collides with source: ")
+        try usage_tail(host.errors, plan.output, "; choose another output path and retry")
+    end if
+    found := files.ask(host.fs, files.exists, r.source)
+    if not found.flag then
+        try hosted.append(host.errors, "error[L0003]: source not found: ")
+        try hosted.append(host.errors, r.source)
+        try hosted.append(host.errors, "\n")
+        fail refused
+    end if
+    mut inputs: link_storage = zeroed
+    try command_paths(host.fs, inputs, plan.directories)
+    plan.directories = (bytes: inputs.bytes[0..<inputs.used[0]], items: inputs.directories[0..<inputs.paths])
+    if r.dry then
+        try preview(host, r, plan, "")
+        status = 0
+    else
+        --  The tool runs in the pinned output staging directory.
+        mut path: [16384]u8 = zeroed
+        mut used: [1]usize = zeroed
+        absolute: hosted.output = (bytes: path[0..<lenof path], used: used[0..<1])
+        try absolute_path(host.fs, absolute, r.source)
+        plan.assembly = path[0..<used[0]]
+        status = try driver_outputs.link_operand(host.fs, host.tools, host.adapter, plan, r.protected, host.errors)
+    end if
+end assembly_operand

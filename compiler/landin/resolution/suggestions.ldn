@@ -21,7 +21,7 @@ suggestion_fits: (kind: usize, sort: usize) -> (yes: bool) =
     end if
 end suggestion_fits
 
-ranks_first: (w: walk, a: respelling, b: respelling) -> (yes: bool) =
+ranks_first: (names: scanning.table, a: respelling, b: respelling) -> (yes: bool) =
     if a.distance <> b.distance then
         yes = a.distance < b.distance
     elsif a.depth <> b.depth then
@@ -29,7 +29,7 @@ ranks_first: (w: walk, a: respelling, b: respelling) -> (yes: bool) =
     elsif a.head <> b.head then
         yes = a.head < b.head
     else
-        yes = modules.before(spelled(w, a.name), spelled(w, b.name))
+        yes = modules.before(scanning.spelling(names, a.name) else [], scanning.spelling(names, b.name) else [])
     end if
 end ranks_first
 
@@ -43,8 +43,8 @@ end suggestion_distance
 
 --  Visit innermost first, so an interned spelling already kept cannot
 --  improve its depth. Only the first three places can reach a diagnostic.
-rank_name: (w: walk, written: []u8, name: usize, depth: usize, kept: []mut respelling, rows: []mut usize) -> none ! syntax.no_room =
-    candidate: []u8 = spelled(w, name)
+rank_name: (names: scanning.table, written: []u8, name: usize, depth: usize, kept: []mut respelling, rows: []mut usize) -> none ! syntax.no_room =
+    candidate: []u8 = scanning.spelling(names, name) else []
     mut bound: usize = lenof written / 3
     if bound == 0 then
         bound = 1
@@ -67,7 +67,7 @@ rank_name: (w: walk, written: []u8, name: usize, depth: usize, kept: []mut respe
     mut pos: usize = 0
     while pos < lenof kept and kept[pos].name <> 0 do
         return when kept[pos].name == name
-        if ranks_first(w, fresh, kept[pos]) then
+        if ranks_first(names, fresh, kept[pos]) then
             break
         end if
         inc pos
@@ -155,7 +155,7 @@ suggest: (w: walk, t: syntax.tree, item: syntax.node, inside: usize, target: usi
                 if b.source == t.source and b.member <> 0 then
                     selected: declaration = w.data.declarations[b.member - 1]
                     if suggestion_fits(item.kind, selected.sort) then
-                        try rank_name(w, written, selected.name, depth, kept, rows)
+                        try rank_name(w.names, written, selected.name, depth, kept, rows)
                     end if
                 end if
                 inc i
@@ -165,7 +165,7 @@ suggest: (w: walk, t: syntax.tree, item: syntax.node, inside: usize, target: usi
         while id <> 0 do
             decl: declaration = w.data.declarations[id - 1]
             if (target <> 0 and decl.exported <> 0) or (target == 0 and suggestion_fits(item.kind, decl.sort)) then
-                try rank_name(w, written, decl.name, depth, kept, rows)
+                try rank_name(w.names, written, decl.name, depth, kept, rows)
             end if
             id = decl.previous
         end while
@@ -181,3 +181,27 @@ suggest: (w: walk, t: syntax.tree, item: syntax.node, inside: usize, target: usi
         inc index
     end while
 end suggest
+
+--  Checking owns unknown type names. Apply the same distance and
+--  tie rules to visible type declarations in the source module.
+public near_types: (names: scanning.table, declarations: []declaration, owners: []modules.file,
+                    source: usize, scope: usize, written: []u8, into: []mut usize) -> (count: usize) ! syntax.no_room | scanning.full =
+    count = 0
+    return when lenof written < 2
+    mut kept: [3]respelling = zeroed
+    mut rows: [3075]usize = zeroed
+    for d in declarations do
+        continue when owners[d.source - 1].owner <> owners[source - 1].owner
+        continue when d.sort <> 2 and (d.sort <> 6 or scope == 0 or d.inside <> scope)
+        try rank_name(names, written, d.name, 0, kept, rows)
+    end for
+    builtins: [18][]u8 = ["i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "usize", "isize", "bool", "f32", "f64", "utf8", "utf16", "cstring"]
+    for builtin in builtins do
+        try rank_name(names, written, try scanning.intern(names, builtin), 1, kept, rows)
+    end for
+    for candidate in kept do
+        return when candidate.name == 0 or count == lenof into or candidate.distance <> kept[0].distance
+        into[count] = candidate.name
+        inc count
+    end for
+end near_types

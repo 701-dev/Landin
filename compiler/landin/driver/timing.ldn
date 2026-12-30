@@ -1,0 +1,175 @@
+import compiler/landin/build_reports
+import compiler/landin/lowering
+import compiler/landin/driver_outputs
+import compiler/landin/checking
+import compiler/landin/report_publication
+import compiler/landin/publication
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/sources
+import compiler/landin/stage_reports
+import compiler/landin/syntax
+import core/text
+import core/text/scanning
+
+--  A loader observer translates source events into clock samples. The
+--  loader has no dependency on either the clock or the report format.
+timing: type = struct
+    meter: any processes.meter
+    data: []mut stage_reports.observer
+end timing
+
+sample: (self: timing, id: usize, event: modules.event) -> none ! syntax.no_room =
+    return when not self.data[0].enabled
+    if event == modules.scan then
+        stage_reports.parsing_batch(self.data[0], self.meter, false) else (problem) _ = problem fail syntax.no_room end
+    end if
+    mut step: stage_reports.source_step = stage_reports.parsing
+    if event == modules.scan then step = stage_reports.scan_started
+    elsif event == modules.finished then step = stage_reports.done end if
+    stage_reports.watch_source(self.data[0], self.meter, id, step) else (problem) _ = problem fail syntax.no_room end
+    if event == modules.finished then
+        stage_reports.parsing_batch(self.data[0], self.meter, true) else (problem) _ = problem fail syntax.no_room end
+    end if
+end sample
+
+timing is modules.listener (sample: sample)
+
+next_stage: (r: request, stage: []u8) -> none ! failure =
+    try stage_reports.ended(r.watch.data[0], r.watch.meter, stage)
+    try stage_reports.began(r.watch.data[0], r.watch.meter)
+end next_stage
+
+step: (r: request, name: []u8) -> none ! failure =
+    try stage_reports.emission_began(r.watch.data[0], r.watch.meter, name)
+end step
+
+timings: (r: request, w: checking.table, units: []modules.unit, items: usize,
+          o: hosted.output) -> none ! failure =
+    return when lenof r.stage == 0
+    blank: sources.snapshot = (id: 0, name: "", text: "", starts: [])
+    empty: stage_reports.source = (snapshot: blank, logical: "", nodes: 0)
+    mut rows: [257]stage_reports.source = [257 of empty]
+    for i in usize(0)..<lenof w.slots do
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, i + 1)
+        key := units[w.owners[i].owner - 1].logical
+        logical := scanning.spelling(w.names, key) else ""
+        rows[i] = (snapshot: snap, logical: logical, nodes: w.store.trees[i].nodes)
+    end for
+    mut b := text.over(o.bytes)
+    try stage_reports.render(b, r.watch.data[0], rows[0..<lenof w.slots], lenof w.declarations, items)
+    o.used[0] = text.length(b)
+end timings
+
+check_report: (host: context, r: request, w: checking.table, units: []modules.unit, t: lowering.table)
+              -> (status: i32) ! failure =
+    status = 0
+    return when lenof r.stage == 0 and lenof r.build == 0
+    names: [6][]u8 = ["", "", "", r.build, r.stage, ""]
+    if not try driver_outputs.check_paths(host.fs, r.protected, names, host.errors) then
+        status = 2
+        return
+    end if
+    mut bytes: [262144]u8 = zeroed
+    mut used: [2]usize = zeroed
+    clock: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    try timings(r, w, units, t.used[0], clock)
+    mut build: [1048576]u8 = zeroed
+    if lenof r.build > 0 then
+        mut logical: [257][]u8 = [257 of ""]
+        mut cache: [257]build_reports.digest = zeroed
+        for i in usize(0)..<lenof w.slots do
+            logical[i] = scanning.spelling(w.names, units[w.owners[i].owner - 1].logical) else ""
+        end for
+        f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
+            logical: logical[0..<lenof w.slots], cache: cache[0..<lenof w.slots])
+        options := choices(r, w)
+        e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: options.objective,
+            mode: options.mode, instances: [], copies: [], routines: [], layouts: [], offsets: [])
+        out: hosted.output = (bytes: build[0..<lenof build], used: used[1..<2])
+        mut work: [16896]usize = zeroed
+        try build_reports.json(out, r.plan, f, w, t, e, "", work)
+    end if
+    status = try reports_only(host, r, build[0..<used[1]], bytes[0..<used[0]], false)
+end check_report
+
+--  Failed frontend stages still yield a timing document, never a build.
+failed_stage: (host: context, r: request, cfg: modules.request, fs: modules.host,
+               declarations: usize) -> none ! failure =
+    return when lenof r.stage == 0 or r.dry
+    blank: sources.snapshot = (id: 0, name: "", text: "", starts: [])
+    empty: stage_reports.source = (snapshot: blank, logical: "", nodes: 0)
+    mut rows: [257]stage_reports.source = [257 of empty]
+    count := cfg.g.used[0].files
+    for i in usize(0)..<count do
+        file := cfg.g.files[i]
+        snap := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, file.snapshot)
+        key := cfg.g.units[file.owner - 1].logical
+        logical := scanning.spelling(cfg.names, key) else ""
+        rows[i] = (snapshot: snap, logical: logical, nodes: cfg.store.trees[i].nodes)
+    end for
+    mut bytes: [262144]u8 = zeroed
+    mut b := text.over(bytes)
+    try stage_reports.render(b, r.watch.data[0], rows[0..<count], declarations, 0)
+    _ = try reports_only(host, r, "", text.used(b), true)
+end failed_stage
+
+reports_only: (host: context, r: request, build: []u8, stage_bytes: []u8, failed: bool)
+              -> (status: i32) ! failure =
+    status = 0
+    mut entries: [4]publication.entry = zeroed
+    mut timing: [1]publication.entry = zeroed
+    mut why: [8192]u8 = zeroed
+    mut cleanup: [8192]u8 = zeroed
+    mut reason: [8192]u8 = zeroed
+    mut retained: [8192]u8 = zeroed
+    mut artifacts: publication.group = (entries: entries[0..<4], count: 0, committed: false,
+        state: 0, why: why[0..<8192], size: 0, cleanup: cleanup[0..<8192], retained: 0)
+    mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false,
+        state: 0, why: reason[0..<8192], size: 0, cleanup: retained[0..<8192], retained: 0)
+    mut policy: report_publication.policy = zeroed
+    policy.failed = failed
+    absent: report_publication.document = (path: "", bytes: "")
+    docs: report_publication.reports = (source_map: absent, stack: absent, build: (path: r.build, bytes: build),
+        stage: (path: r.stage, bytes: stage_bytes))
+    report_publication.publish(host.fs, host.adapter, artifacts, stage, r.protected, [], docs, policy) else (problem)
+        try hosted.append(host.errors, "error[L0005]: cannot publish reports")
+        if artifacts.size > 0 then try hosted.append(host.errors, why[0..<artifacts.size]) end if
+        if stage.size > 0 then try hosted.append(host.errors, reason[0..<stage.size]) end if
+        try hosted.append(host.errors, "\n")
+        status = if problem == report_publication.conflict then 2 else 1 end if
+    end
+end reports_only
+
+final_step: type = struct
+    channel: any processes.channel
+    r: request
+    w: checking.table
+    units: []modules.unit
+    items: usize
+    out: hosted.output
+end final_step
+
+writing: (self: final_step) -> none ! syntax.no_room =
+    step(self.r, "writing and toolchain") else begin fail syntax.no_room end
+end writing
+
+complete: (self: final_step) -> (bytes: []u8 from self) ! syntax.no_room =
+    next_stage(self.r, "emission") else begin fail syntax.no_room end
+    timings(self.r, self.w, self.units, self.items, self.out) else begin fail syntax.no_room end
+    bytes = self.out.bytes[0..<self.out.used[0]]
+end complete
+
+flush: (self: final_step, errors: hosted.output) -> none =
+    return when errors.used[0] == 0
+    --  Publication has finished using the protected paths. The
+    --  dispatch cleanup colours only diagnostics still buffered then.
+    color_report(errors, self.r.protected.bytes, self.r.color)
+    n := errors.used[0]
+    return when errors.bytes[n - 1] <> 10
+    self.channel.log(errors.bytes[0..<n - 1]) else begin return end
+    errors.used[0] = 0
+end flush
+
+final_step is driver_outputs.observer (flush: flush, writing: writing, complete: complete)

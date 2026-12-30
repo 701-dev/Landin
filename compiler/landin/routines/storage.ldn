@@ -19,7 +19,8 @@ child: (c: context, p: part, field: usize, which: usize) -> (q: part) ! syntax.n
     if which <> 0 then
         q.offset = p.offset + usize(try optimization.variant_payload_field_offset(w, p.shape, which, field))
         key: usize = checking.variant_case_node(w, p.shape, which)
-        q.shape = w.rows[checking.child(w, key, field)].identity
+        payload: usize = checking.variant_payload(w, p.shape, which)
+        q.shape = checking.field_type(w, payload, checking.child(w, key, field))
     elsif r.kind == checking.fixed_array then
         q.offset = p.offset + usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
         q.shape = r.element
@@ -48,18 +49,23 @@ end path
 
 measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     mut n: usize = 8
+    shape: usize = lowering.instruction_shape(c.h.w, c.h.t, c.plan.r, v)
     if v.op == 32 then
-        p: part = try path(c, v.shape, v.path)
+        p: part = try path(c, shape, v.path)
         n = p.offset
-    elsif v.shape <> 0 then
-        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+    elsif shape <> 0 then
+        size: optimization.byte_extent = try optimization.extent(c.h.w, shape)
         n = usize(size.size)
         if v.op == 31 then
             n = size.alignment
         end if
     end if
-    try binary(c, "movabsq", try imm(c, n), "%rax")
-    try save(c, id, acc(width(c, id)))
+    if not c.plan.reference and gp(c, id) and width(c, id) == 8 then
+        try binary(c, "movabsq", try imm(c, n), try val(c, id))
+    else
+        try binary(c, "movabsq", try imm(c, n), "%rax")
+        try save(c, id, acc(width(c, id)))
+    end if
 end measure
 
 address: type = struct
@@ -78,7 +84,7 @@ resolve: (c: context, mode: usize, root: usize, base: usize, tail: usize) -> (p:
         p.shape = c.h.t.items[root - 1].shape
     else
         s: lowering.slot = slot(c, root)
-        p.shape = s.shape
+        p.shape = frames.slot_shape(c.plan, s)
     end if
     if base <> 0 then
         if mode == 0 and p.shape == 0 then
@@ -422,7 +428,8 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
 end storage
 
 slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    element: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+    shape: usize = lowering.instruction_shape(c.h.w, c.h.t, c.plan.r, v)
+    element: optimization.byte_extent = try optimization.extent(c.h.w, shape)
     if v.op == 8 then
         try binary(c, "movq", try imm(c, element.alignment), try val(c, id))
         return

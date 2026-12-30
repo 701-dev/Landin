@@ -442,7 +442,11 @@ the release compiler, built by
 `LANDIN_BUILD_MODE=release ./scripts/dev-build.sh --compiler-only`, and
 in refine's own instructions, which `perf stat -e instructions:u` counts
 around `refine compile` and which repeat to a tenth of a percent on a
-loaded host where processor time does not; a timing is a quiet host's.
+loaded host where processor time does not. Without hardware counters,
+screen generated programs with `scripts/measure.py count` under QEMU as
+described above. That count measures the program, not the compiler.
+For compiler timings alternate the two release builds on one dedicated
+machine. Even two machines of the same type can clock differently.
 The debug compiler is the one the test lanes and the build-modes
 comparison pay for. Its instruction count is eight to ten times the
 release compiler's, and it verifies the IR after every pass where the
@@ -452,6 +456,89 @@ compilers before and after, as `docs/process.md` shows under "Proving a
 change emits the same bytes". The stage report says which stage, and
 inside emission which step, to profile first; `compiler/ada/README.md`'s
 profiling recipe takes it to the routine.
+
+### On-demand timing with measurebox
+
+An item may rent one Hetzner CCX33 without asking. The project shares
+one server at a time. Use the configured rental host, with
+`PASEO_AGENT_ID` set. From the checkout, give the command to run after
+`--`. For example, to compare a commit with itself before measuring a
+change, choose a fresh log directory and run:
+
+```sh
+python3 scripts/run_logged.py --detach --light --require-scope --limit 8400 \
+  --output "$HOME/timing-control" -- python3 scripts/measurebox.py run control \
+  --base HEAD --candidate HEAD -- python3 scripts/library_costs.py run \
+  --refine '{refine}' --core 3 --part data --only cmp-hash-word --only sort-u64 \
+  --output '{out}/library'
+python3 scripts/run_logged.py --wait "$HOME/timing-control"
+```
+
+Use committed revisions. The driver installs Nix with the project cache and
+sends each commit and its tree without parent history. It checks out the
+original revisions on the server, builds both release compilers and
+runs three base/candidate pairs on CPU 3. Each command runs in its own
+revision's tree. It receives the compiler path for `{refine}` and a fresh
+directory for `{out}`. The driver log gives the path to the fetched
+results directory. Look there for `base.commit`, `candidate.commit` and
+the CPU report. Each run has its own directory, from `0-base` to
+`5-candidate`, with `load`, `seconds` and `stdout`. Compare the difference with the
+spread across runs. Keep the driver log for setup errors and stderr.
+
+Report `hours` from the rental host's `deleted` row in
+`~/.local/state/landin/measurebox/rentals.jsonl`. When the primary finds
+the server already gone, it records the time it confirmed the absence
+and marks the duration with `"upper_bound": true`. If the backup deleted
+the server, use its `deleted` row for the same `lease` on the backup host
+instead. Otherwise report the upper bound as such.
+
+For interactive tuning use `python3 scripts/measurebox.py hold ITEM`,
+then `ssh ITEM` and `drop ITEM` with the same script. A hold prepares Nix
+and leaves the machine ready for your files. `list` shows project servers
+and SSH keys. Both `run` and `hold` default to two hours from provider
+creation, setup included. Set `--hours` up to 3.75 at creation. There is
+no renewal. By default an existing CCX33 or unavailable capacity stops
+the request. Add `--wait SECONDS` to retry before creation and allow for
+that wait in the wrapper limit. A fixed server name prevents two
+simultaneous requests from both succeeding. Retire older rental scripts
+that use other names before enabling this tool.
+
+#### Operating the reapers
+
+Each host needs its own protected `~/.config/landin/hetzner-cloud.env`
+with `HCLOUD_TOKEN=...` for the same project. Only the local API client
+reads it. On **both the rental host and the backup host**, install an
+executable `~/.config/landin/measurebox-notify`
+that forwards one alarm on stdin to the manager and exits zero on
+delivery. Failed alarms stay under `~/.local/state/landin/measurebox/`.
+A refused request, such as a mistyped item or an inactive timer, prints
+the reason to the caller. Reaper and cleanup failures raise alarms.
+Schedule these commands from a stable checkout with Python 3.12 or later:
+
+- On the rental host, run `python3 scripts/measurebox.py reap --timer`
+  at boot and every five minutes with the user timer
+  `measurebox-reap.timer` and linger enabled. The driver cleans up on exit
+  and SIGTERM. The timer deletes a run when its driver scope is
+  inactive. During hold setup it checks the driver's lock and deletes
+  the server if the driver dies. Once setup succeeds it deletes the hold
+  when its agent is archived. When Paseo is unreachable the time
+  limit still applies. Rentals require an active timer and a successful
+  scheduled pass within 15 minutes. A plain `reap` cannot refresh it.
+- On an independent host, run `python3 scripts/measurebox.py reap --backup`
+  on the same schedule. It uses only provider time of creation and the
+  labelled duration, plus five minutes. The primary caps expiry at 3 h
+  45 min and the backup at 3 h 50 min, leaving time for retries before
+  four hours. Provider outages can delay deletion. Check alarms and
+  verify disappearance with `list`.
+- Run `python3 scripts/measurebox.py reap --daily` daily on the primary
+  to report unmanaged resources. Only keys and servers with the tool's
+  ownership and rental labels qualify for deletion.
+
+Before relying on the timers, check a second request is refused during
+the control run. Kill a driver and verify the primary removes its rental.
+With a short hold, stop the primary timer, check new requests fail and
+verify the backup deletes by time. Restart the timer and check `list`
+for leftover servers and keys.
 
 ## The library
 

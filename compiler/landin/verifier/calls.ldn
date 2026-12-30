@@ -55,7 +55,7 @@ calls_ancestors: (w: checking.table, concept_id: usize, seen: []mut usize, start
         if w.store.items[part - 1].kind == syntax.k_type_formal then
             part = checking.child(w, part, 1)
         end if
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+        if checking.parent_reference(w, part) then
             parent: usize = w.meanings[part - 1].bound
             if parent <> 0 then
                 mut j: usize = 0
@@ -223,17 +223,17 @@ calls_address: (w: checking.table, t: lowering.table, r: lowering.item, arg: low
     if arg.op == 5 or arg.op == 6 then
         place = storage_place(w, t, r, arg.mode, arg.root, arg.base, arg.path)
         if arg.op == 5 and arg.count == 1 then
-            place = storage_element(w, place)
+            place = storage_element(w, t, place)
         end if
     elsif arg.op == lowering.load and arg.payload <> 0 and arg.payload <= u128(r.slots) then
         cell: lowering.slot = t.slots[r.slot_base + usize(arg.payload) - 1]
         if cell.address <> 0 then
-            place = storage_typed(w, cell.shape)
+            place = storage_root(w, t, r, 2, usize(arg.payload))
         end if
     end if
 end calls_address
 
-calls_storage: (w: checking.table, actual: storage_shape, expected: storage_shape) -> (ok: bool) =
+calls_storage: (w: checking.table, t: lowering.table, actual: storage_shape, expected: storage_shape) -> (ok: bool) =
     ok = false
     return when expected.kind == 0 or actual.kind <> expected.kind
     if expected.kind == checking.fixed_array then
@@ -244,7 +244,7 @@ calls_storage: (w: checking.table, actual: storage_shape, expected: storage_shap
             b: checking.row = w.rows[expected.descriptor]
             return when a.kind <> b.kind or a.bits <> b.bits
         end if
-        ok = storage_copy_agrees(w, actual, expected)
+        ok = storage_copy_agrees(w, t, actual, expected)
     elsif expected.kind == checking.nominal then
         --  Result lists can be represented by either their syntax node
         --  or a constructed record descriptor over that same list.
@@ -256,7 +256,7 @@ calls_storage: (w: checking.table, actual: storage_shape, expected: storage_shap
             ok = a <> 0 and a == b
         end if
     elsif expected.kind == checking.variant_kind then
-        ok = storage_copy_agrees(w, actual, expected)
+        ok = storage_copy_agrees(w, t, actual, expected)
     else
         ok = true
     end if
@@ -288,7 +288,7 @@ calls_argument: (w: checking.table, t: lowering.table, r: lowering.item, arg: lo
     end if
     return when arg.op <> 5 and arg.op <> lowering.load and (not address or arg.op <> 6)
     actual: storage_shape = calls_address(w, t, r, arg)
-    ok = calls_storage(w, actual, storage_typed(w, shape))
+    ok = calls_storage(w, t, actual, storage_typed(w, shape))
 end calls_argument
 
 calls_tail: (t: lowering.table, r: lowering.item, v: lowering.instruction, first: usize) -> (ok: bool) =
@@ -325,9 +325,9 @@ calls_bundle: (w: checking.table, t: lowering.table, actual: storage_shape, resu
     mut i: usize = 1
     while i <= total do
         field: usize = checking.child(w, results, i)
-        held: storage_shape = storage_child(w, actual, i, 0)
+        held: storage_shape = storage_child(w, t, actual, i, 0)
         expected: storage_shape = storage_typed(w, calls_parameter(w, t, job, sig, field))
-        return when not calls_storage(w, held, expected)
+        return when not calls_storage(w, t, held, expected)
         inc i
     end while
     ok = true
@@ -392,7 +392,7 @@ calls_wide: (w: checking.table, t: lowering.table, r: lowering.item, callee: low
     return when dest.op <> 5 or dest.kind <> 16 or dest.count <> 0
     place: storage_shape = storage_place(w, t, r, dest.mode, dest.root, dest.base, dest.path)
     return when place.descriptor <> callee.shape or place.kind <> checking.fixed_array or place.length <> u64(words)
-    limb: storage_shape = storage_element(w, place)
+    limb: storage_shape = storage_element(w, t, place)
     return when limb.kind <> 9
     mut i: usize = 1
     while i < count do
@@ -543,7 +543,7 @@ calls_indirect: (w: checking.table, t: lowering.table, r: lowering.item, v: lowe
             place = storage_payload(w, place, fn.payload, fn.extra)
         end if
         if fn.op == 20 then
-            place = storage_path(w, t, storage_element(w, place), fn.below)
+            place = storage_path(w, t, storage_element(w, t, place), fn.below)
         end if
         return when not images_types_match(w, sig, place.descriptor, images_type_depth)
     elsif fn.op == 16 then
@@ -633,6 +633,9 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
                 place: storage_shape = calls_address(w, t, r, input)
                 return when not calls_pair(w, place.descriptor, concept_id)
             end if
+        elsif input.op == 62 then
+            --  Iterable steps address their selected table directly.
+            return when input.payload <> v.payload
         else
             return when input.op <> lowering.load or input.payload == 0 or input.payload > u128(r.slots)
             return when not evidence_home(t, r, usize(input.payload))
@@ -647,7 +650,11 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
         return when input.kind <> 16
         source: usize = calls_witness(w, t, v.payload)
         return when not calls_parent(w, t, v, source)
-        if input.op == 18 then
+        if input.op == 62 then
+            --  Forwarding the pair's second field can expose the
+            --  erased table address itself. Its identity must agree.
+            ok = input.payload == v.payload
+        elsif input.op == 18 then
             --  In-place parameters keep the pair behind an address.
             --  storage_root checks that the mode agrees with the slot.
             return when input.mode == 0 or input.base <> 2 or input.path <> 0

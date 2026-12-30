@@ -1,0 +1,43 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import core/mem
+
+--  A later colour choice applies even to an earlier usage error. Stop at
+--  the literal boundary so a program's own arguments cannot affect refine.
+forced_color: (args: [][]u8) -> (yes: bool) =
+    yes = false
+    for i in usize(0)..<lenof args do
+        word := args[i]
+        return when modules.same(word, "--")
+        if modules.same(word, "--color") and i + 1 < lenof args then
+            yes = modules.same(args[i + 1], "always")
+        elsif lenof word >= 8 and modules.same(word[0..<8], "--color=") then
+            yes = modules.same(word, "--color=always")
+        end if
+    end for
+end forced_color
+
+--  Reuse the protected path buffer after dispatch. Keep the original
+--  diagnostics intact if the coloured copy would not fit.
+color_report: (errors: hosted.output, scratch: []mut u8, enabled: bool) -> none =
+    return when not enabled
+    report := errors.bytes[0..<errors.used[0]]
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: scratch, used: used[0..<1])
+    mut at: usize = 0
+    while at < lenof report do
+        mut stop := at + mem.find(report[at..<lenof report], 10)
+        if stop < lenof report then inc stop end if
+        if stop - at >= 6 and modules.same(report[at..<at + 6], "error[") then
+            (hosted.append(out, "\x1b[31merror\x1b[0m") else begin return end)
+            at = at + 5
+        elsif stop - at >= 8 and modules.same(report[at..<at + 8], "warning[") then
+            (hosted.append(out, "\x1b[33mwarning\x1b[0m") else begin return end)
+            at = at + 7
+        end if
+        hosted.append(out, report[at..<stop]) else begin return end
+        at = stop
+    end while
+    mem.copy(errors.bytes, scratch[0..<used[0]]) else begin return end
+    errors.used[0] = used[0]
+end color_report

@@ -1,0 +1,358 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text/scanning
+
+assembly_name: (w: checking.table, key: usize) -> (name: []u8 from w) =
+    name = scanning.spelling(w.names, w.store.items[key - 1].name) else []
+end assembly_name
+
+assembly_scalar: (kind: usize) -> (name: []u8) =
+    names: [15][]u8 = ["u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "usize", "isize", "f32", "f64", "bool"]
+    name = "?"
+    if kind >= 6 and kind <= 20 then name = names[kind - 6] end if
+end assembly_scalar
+
+assembly_target: (w: checking.table, errors: hosted.output) -> none ! failure =
+    if w.target.bits == 32 then
+        try hosted.append(errors, if w.target.arm then "cortex-m0" elsif w.target.riscv <> 0 then "rv32" else "xtensa" end if)
+    else
+        try hosted.append(errors, try scanning.spelling(w.names, w.target.system))
+        try hosted.append(errors, if w.target.arm then "-arm64" elsif w.target.riscv <> 0 then "-rv64" else "-x86-64" end if)
+    end if
+end assembly_target
+
+assembly_comment: (facts: modules.target, reason: usize, errors: hosted.output) -> none ! failure =
+    cortex := facts.arm and facts.bits == 32
+    if reason == checking.asm_semicolon or reason == checking.asm_percent then
+        try hosted.append(errors, if reason == checking.asm_percent then "`%%`" else "`;`" end if)
+        try hosted.append(errors, " separates statements, and assembly text holds one instruction a line")
+    else
+        try hosted.append(errors, if reason == checking.asm_star then "`/*`" elsif reason == checking.asm_slash then "`//`" else "`#`" end if)
+        try hosted.append(errors, " begins no comment in ")
+        if facts.arm then
+            try hosted.append(errors, if cortex then "Cortex-M" else "arm64" end if)
+        elsif facts.riscv <> 0 then
+            try hosted.append(errors, if facts.bits == 32 then "RV32" else "RV64" end if)
+        else
+            try hosted.append(errors, if facts.bits == 32 then "Xtensa" else "x86-64" end if)
+        end if
+        try hosted.append(errors, " assembly text")
+    end if
+    try hosted.append(errors, ": a comment is `")
+    try hosted.append(errors, if cortex then "@" elsif facts.arm then "//" else "#" end if)
+    try hosted.append(errors, "` to the end of the line")
+end assembly_comment
+
+--  The offset is in the decoded block, including newlines and comments.
+--  Reuse its decoder so an escape or raw-string margin cannot move a word.
+assembly_word: (w: checking.table, call: usize, reason: usize, first: usize,
+                data: []mut u8) -> (word: []u8 from data) ! failure =
+    count := checking.asm_decode(w, checking.child(w, call, 2), data)
+    fail syntax.no_room when count > lenof data or first >= count
+    mnemonic := reason == checking.asm_naked_instruction or reason == checking.asm_float_instruction or reason == checking.asm_thumb2
+    mut limit := first
+    while limit < count do
+        c := data[limit]
+        if mnemonic then
+            if c == 32 or c == 9 or c == 10 or c == 64 then break end if
+        elsif not checking.asm_word(c) then
+            break
+        end if
+        if c >= 65 and c <= 90 then data[limit] = c + 32 end if
+        inc limit
+    end while
+    word = data[first..<limit]
+end assembly_word
+
+assembly_capacity: (w: checking.table, call: usize, bank: []u8, left: usize, errors: hosted.output) -> none ! failure =
+    mut asked: usize = 0
+    mut i: usize = 3
+    while i <= w.store.items[call - 1].slots do
+        operand := checking.child(w, call, i)
+        if modules.same(assembly_name(w, checking.child(w, operand, 2)), bank) then inc asked end if
+        inc i
+    end while
+    try hosted.append(errors, "this block asks `")
+    try hosted.append(errors, bank)
+    try hosted.append(errors, "` for ")
+    try hosted.decimal(errors, u128(asked))
+    try hosted.append(errors, " registers, and ")
+    try assembly_target(w, errors)
+    try hosted.append(errors, " has ")
+    try hosted.decimal(errors, u128(left))
+    try hosted.append(errors, " left for it")
+end assembly_capacity
+
+assembly_shape: (kind: usize) -> (text: []u8) =
+    text = "something unknown"
+    if kind == 20 then text = "bool"
+    elsif kind == checking.pointer then text = "a pointer"
+    elsif kind == checking.slice then text = "a slice"
+    elsif kind == checking.atoms then text = "an atom"
+    elsif kind == checking.nominal then text = "a struct"
+    elsif kind == checking.fixed_array then text = "an array"
+    elsif kind == checking.callable then text = "a function"
+    elsif kind == checking.erased_type then text = "a value of a concept"
+    end if
+end assembly_shape
+
+assembly_message: (w: checking.table, reason: usize, detail: usize, call: usize,
+                   name: []u8, word: []u8, bank: []u8, errors: hosted.output) -> none ! failure =
+    if reason == 0 then
+        try hosted.append(errors, "only assembler.block takes assembly operands")
+    elsif reason == checking.asm_no_registers then
+        try hosted.append(errors, "assembler.block needs a target with registers")
+    elsif reason == checking.asm_recovery then
+        try hosted.append(errors, "assembler.block cannot declare checked failure")
+    elsif reason == checking.asm_arguments then
+        try hosted.append(errors, "assembly needs fixed text, then only named operands")
+    elsif reason == checking.asm_literal then
+        try hosted.append(errors, "assembly text must be a literal")
+    elsif reason == checking.asm_ascii then
+        try hosted.append(errors, "assembly text requires ASCII instructions and LF lines")
+    elsif reason == checking.asm_length then
+        try hosted.append(errors, "one assembly block exceeds ")
+        try hosted.decimal(errors, u128(detail))
+        try hosted.append(errors, " bytes")
+    elsif reason == checking.asm_empty then
+        try hosted.append(errors, "assembly block must contain instructions")
+    elsif reason == checking.asm_directive then
+        try hosted.append(errors, "assembly text holds no directive")
+    elsif reason >= checking.asm_slash and reason <= checking.asm_percent then
+        try assembly_comment(w.target, reason, errors)
+    elsif reason == checking.asm_digits then
+        try hosted.append(errors, "a number in assembly text is the assembler's and takes no digit separator: write `")
+        for i in usize(0)..<lenof word do
+            if word[i] <> 95 then try hosted.append(errors, word[i..<i + 1]) end if
+        end for
+        try hosted.append(errors, "` for `")
+        try hosted.append(errors, word)
+        try hosted.append(errors, "`")
+    elsif reason == checking.asm_label then
+        try hosted.append(errors, "ordinary assembly is straight-line and defines no label; a naked routine's body may")
+    elsif reason == checking.asm_naked_label then
+        try hosted.append(errors, "a naked label requires an ASCII identifier")
+    elsif reason == checking.asm_symbol then
+        try hosted.append(errors, "ordinary assembly is straight-line and defines no symbol; a naked routine's body may")
+    elsif reason == checking.asm_transfer then
+        try hosted.append(errors, "ordinary assembly is straight-line and transfers no control")
+    elsif reason == checking.asm_naked_instruction or reason == checking.asm_thumb2 or reason == checking.asm_float_instruction then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, word)
+        if reason == checking.asm_naked_instruction then
+            try hosted.append(errors, "` is a naked routine's instruction: an ordinary block is straight-line and leaves the stack to the routine")
+        elsif reason == checking.asm_float_instruction then
+            try hosted.append(errors, "` is not an instruction of the armv6-m level; a float unit's instructions need a description with `compiler.float_unit` and the level armv7e-m")
+        else
+            try hosted.append(errors, "` is not an instruction of the armv6-m level; a Thumb-2 instruction needs the level armv7-m or above")
+        end if
+    elsif reason == checking.asm_mask then
+        try hosted.append(errors, "Cortex-M CPS requires i or an enabled f mask")
+    elsif reason == checking.asm_barrier then
+        try hosted.append(errors, "Cortex-M0 barriers require the sy domain")
+    elsif reason == checking.asm_system_register then
+        try hosted.append(errors, "unsupported Cortex-M system register")
+    elsif reason == checking.asm_cortex_reserved then
+        try hosted.append(errors, "assembly cannot alter frame, stack or reserved registers outside a naked body")
+    elsif reason == checking.asm_naked_operands then
+        try hosted.append(errors, "a naked body's assembly takes no operands")
+    elsif reason == checking.asm_duplicate_name then
+        try hosted.append(errors, "this block already has an operand called `")
+        try hosted.append(errors, name)
+        try hosted.append(errors, "`")
+    elsif reason == checking.asm_discard then
+        try hosted.append(errors, "a discarded output names the register it overwrites")
+    elsif reason == checking.asm_unknown_register or reason == checking.asm_reserved_register or reason == checking.asm_duplicate_register then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, name)
+        if reason == checking.asm_unknown_register then
+            try hosted.append(errors, "` is not a register of ")
+            try assembly_target(w, errors)
+        elsif reason == checking.asm_reserved_register then
+            try hosted.append(errors, "` is a register no operand may name")
+        else
+            try hosted.append(errors, "` is already this block's register for another operand")
+        end if
+    elsif reason == checking.asm_formal then
+        try hosted.append(errors, "an assembly operand's type is written, not a type formal")
+    elsif reason == checking.asm_non_scalar or reason == checking.asm_distinct then
+        try hosted.append(errors, "an assembly operand is an integer scalar, not ")
+        try hosted.append(errors, if reason == checking.asm_distinct then "a distinct type" else assembly_shape(detail) end if)
+    elsif reason == checking.asm_bank then
+        real := detail == 18 or detail == 19
+        try hosted.append(errors, "`")
+        try hosted.append(errors, name)
+        try hosted.append(errors, if modules.among(name, "float general") then "` chooses " else "` is " end if)
+        try hosted.append(errors, if real then "an integer" else "a float" end if)
+        try hosted.append(errors, " register, and `")
+        try hosted.append(errors, assembly_scalar(detail))
+        try hosted.append(errors, if real then "` is a float" else "` is an integer" end if)
+    elsif reason == checking.asm_width then
+        try hosted.append(errors, "`")
+        try hosted.append(errors, assembly_scalar(detail))
+        try hosted.append(errors, "` is wider than one ")
+        try assembly_target(w, errors)
+        try hosted.append(errors, " register")
+    elsif reason == checking.asm_braces then
+        try hosted.append(errors, "a brace in assembly text opens `{name}` or is doubled")
+    elsif reason == checking.asm_unknown_slot then
+        try hosted.append(errors, "the text names `{")
+        try hosted.append(errors, word)
+        try hosted.append(errors, "}` and no operand is called that")
+    elsif reason == checking.asm_reserved_word or reason == checking.asm_preserved_word then
+        try hosted.append(errors, "the text names `")
+        try hosted.append(errors, word)
+        if reason == checking.asm_reserved_word then
+            try hosted.append(errors, "`, a register no ordinary block may name, to read or to write")
+        else
+            try hosted.append(errors, "`, a register the routine preserves, and no operand declares it")
+        end if
+    elsif reason == checking.asm_unused_slot then
+        try hosted.append(errors, "the compiler chooses this operand's register and the text never names it")
+    else
+        try assembly_capacity(w, call, bank, detail, errors)
+    end if
+end assembly_message
+
+assembly_note: (facts: modules.target, reason: usize, detail: usize, name: []u8, word: []u8,
+                bank: []u8, errors: hosted.output) -> none ! failure =
+    if reason == 0 then
+        try hosted.append(errors, "[1630]: an operand places a value in a register, which only an assembly block has")
+    elsif reason == checking.asm_naked_operands then
+        try hosted.append(errors, "[1570]: the programmer owns every register of a naked body")
+    elsif reason == checking.asm_duplicate_name then
+        try hosted.append(errors, "[1630]: an operand's name is its template slot and its result field")
+    elsif reason == checking.asm_discard then
+        try hosted.append(errors, "[1630]: `out _ at register` declares one register; `")
+        try hosted.append(errors, name)
+        try hosted.append(errors, "` chooses one")
+    elsif reason == checking.asm_unknown_register then
+        try hosted.append(errors, "[1990]: a register is the target's full-width name, or `general`")
+    elsif reason == checking.asm_reserved_register and facts.riscv <> 0 and modules.among(name, "x0 zero") then
+        try hosted.append(errors, "[1990]: x0 reads as zero and discards writes, so an operand there would lose its value; the text names `zero` itself")
+    elsif reason == checking.asm_reserved_register or reason == checking.asm_reserved_word then
+        try hosted.append(errors, "[1990]: the stack, frame and link registers and the platform's reserved ones are never named")
+    elsif reason == checking.asm_duplicate_register then
+        try hosted.append(errors, "[1630]: each operand has a register of its own; `inout` passes one value in and out")
+    elsif reason == checking.asm_formal then
+        try hosted.append(errors, "[1990]: the register an operand needs is known where the block is written")
+    elsif reason == checking.asm_non_scalar and detail == checking.pointer then
+        try hosted.append(errors, "[1630]/D440: pass `usize(p)`, and give the routine around the block a `ptr mut` or `[]mut` parameter: that parameter is the permission its callers are checked against")
+    elsif reason == checking.asm_non_scalar or reason == checking.asm_distinct then
+        try hosted.append(errors, "[1630]: convert explicitly where the value crosses: `usize(p)`, `ptr(u)`, `x <> 0`")
+    elsif reason == checking.asm_bank then
+        try hosted.append(errors, "[1990]: a float operand is at a float register or `float`, an integer one at an integer register or `general`")
+    elsif reason == checking.asm_width then
+        try hosted.append(errors, "[1630]: an operand is one register")
+    elsif reason == checking.asm_braces then
+        try hosted.append(errors, "[1630]: `{name}` names an operand; `{{` and `}}` are literal braces")
+    elsif reason == checking.asm_unknown_slot then
+        try hosted.append(errors, "[1630]: `{name}` is replaced by the register of the operand of that name")
+    elsif reason == checking.asm_preserved_word then
+        try hosted.append(errors, "[1630]: declare it with `out _ at ")
+        try hosted.append(errors, checking.asm_saved_name(facts, word))
+        try hosted.append(errors, "` so the routine saves it")
+    elsif reason == checking.asm_unused_slot then
+        try hosted.append(errors, "[1630]: write `{")
+        try hosted.append(errors, name)
+        try hosted.append(errors, "}` where the chosen register belongs")
+    elsif reason == checking.asm_general_limit or reason == checking.asm_float_limit then
+        try hosted.append(errors, "[1990]: `")
+        try hosted.append(errors, bank)
+        try hosted.append(errors, "` chooses from the registers the block does not otherwise name")
+    else
+        try hosted.append(errors, "[1630]: opaque assembly is a compiler memory boundary, not a hardware barrier")
+    end if
+end assembly_note
+
+--  Generic bodies share syntax. The selected call and its actuals
+--  identify the instance whose operand was checked.
+assembly_instance: (w: checking.table, job: usize, errors: hosted.output) -> none ! failure =
+    return when job == 0
+    task := w.work[job]
+    mut i: usize = 1
+    while i <= w.count[checking.calls] and w.selections[i].target <> job do inc i end while
+    return when i > w.count[checking.calls]
+    site := w.selections[i].site
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[site].source)
+    place := try sources.position(snap, w.store.items[site - 1].first)
+    try hosted.append(errors, "  = note: in the instance `")
+    try hosted.append(errors, assembly_name(w, task.routine))
+    try hosted.append(errors, "(")
+    for j in usize(0)..<task.arity do
+        cell := w.cells[task.actuals + j]
+        if j <> 0 then try hosted.append(errors, ", ") end if
+        try hosted.append(errors, assembly_name(w, cell.formal))
+        try hosted.append(errors, ": ")
+        if w.store.items[cell.formal - 1].kind == syntax.k_fixed_formal then
+            try hosted.decimal(errors, u128(cell.amount))
+        else
+            kind := w.rows[cell.id].kind
+            if kind >= 6 and kind <= 20 then
+                try hosted.append(errors, assembly_scalar(kind))
+            else
+                try hosted.append(errors, assembly_shape(kind))
+            end if
+        end if
+    end for
+    try hosted.append(errors, ")` the call at ")
+    errors.used[0] = diagnostics.finish(errors.bytes, diagnostics.escaped(errors.bytes, errors.used[0], snap.name))
+    try hosted.append(errors, ":")
+    try hosted.decimal(errors, u128(place.line))
+    try hosted.append(errors, ":")
+    try hosted.decimal(errors, u128(place.column))
+    try hosted.append(errors, " made\n")
+end assembly_instance
+
+assembly_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    issue := w.issues[index]
+    context := w.contexts[index]
+    handled = issue.code == 330 or (issue.code == 304 and context.actual == u64(checking.asm_no_float))
+    return when not handled
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+    if issue.code == 304 then
+        try hosted.append(errors, "error[L0304]: a float assembly operand needs a float register, and ")
+        if w.target.arm then
+            try hosted.append(errors, "the constrained reference profile has none\n")
+        else
+            try assembly_target(w, errors)
+            try hosted.append(errors, " has none at any level\n")
+        end if
+        errors.used[0] = diagnostics.finish(errors.bytes,
+            diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
+        try hosted.append(errors, "  = note: the tour describes it at [1630]\n  = note: this is a recorded source-form boundary\n")
+        if not w.target.arm then
+            try hosted.append(errors, "  = note: instead, compute the float in Landin, whose arithmetic this target does in software, and keep the block for targets with a float register under `fixed if`\n")
+        end if
+        try assembly_instance(w, context.job, errors)
+        return
+    end if
+    reason := usize(context.actual)
+    detail := usize(context.expected)
+    call := context.secondary
+    name := assembly_name(w, context.primary)
+    bank: []u8 = if reason == checking.asm_float_limit then "float" else "general" end if
+    mut data: [32768]u8 = zeroed
+    mut word: []u8 = ""
+    if reason == checking.asm_digits or reason == checking.asm_unknown_slot or reason == checking.asm_reserved_word
+        or reason == checking.asm_preserved_word or reason == checking.asm_naked_instruction
+        or reason == checking.asm_float_instruction or reason == checking.asm_thumb2 then
+        word = try assembly_word(w, call, reason, detail, data)
+    end if
+    try hosted.append(errors, "error[L0330]: ")
+    try assembly_message(w, reason, detail, call, name, word, bank, errors)
+    try hosted.append(errors, "\n")
+    errors.used[0] = diagnostics.finish(errors.bytes,
+        diagnostics.label(errors.bytes, errors.used[0], snap, issue.first, issue.limit, ""))
+    label: []u8 = if reason == 0 then "this call" else "this assembly block" end if
+    errors.used[0] = diagnostics.finish(errors.bytes,
+        diagnostics.label(errors.bytes, errors.used[0], snap, issue.start, issue.stop, label))
+    try hosted.append(errors, "  = note: ")
+    try assembly_note(w.target, reason, detail, name, word, bank, errors)
+    try hosted.append(errors, "\n")
+    try assembly_instance(w, context.job, errors)
+end assembly_report
