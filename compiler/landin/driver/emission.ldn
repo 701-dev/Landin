@@ -48,13 +48,13 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     c.o.used[0] = 0
     try static_imports(c, r, host.errors)
     mut stack: bool = false
-    mut homes: [16384]frames.location = zeroed
+    mut homes: [24576]frames.location = zeroed
     mut layouts: [2048]frames.frame = zeroed
-    mut trapped: [73728]bool = zeroed
-    mut pooled: [73728]bool = zeroed
+    mut trapped: [98304]bool = zeroed
+    mut pooled: [98304]bool = zeroed
     mut d: debug.context = debug.disabled(c)
     if symbols_on then
-        d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<2048], gaps: [], trapped: trapped[0..<73728], scopes: scopes, stack: false)
+        d = (h: c, homes: homes[0..<lenof homes], layouts: layouts[0..<2048], gaps: [], trapped: trapped[0..<lenof trapped], scopes: scopes, stack: false)
     end if
     if c.arm then
         levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
@@ -84,7 +84,7 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     limit: usize = if lenof r.build == 0 then 0 else lenof rows end if
     try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded, reports)
     if not c.arm then
-        stack = try routines.support_reporting(c, symbols_on, objective, pooled[0..<73728], reports)
+        stack = try routines.support_reporting(c, symbols_on, objective, pooled[0..<lenof pooled], reports)
     end if
     thread := hosted.append_data(c, work[0..<2048]) else (reason)
         fail syntax.no_room when reason == syntax.no_room
