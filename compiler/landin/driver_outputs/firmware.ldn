@@ -1,0 +1,41 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/linked_firmware
+import compiler/landin/linking
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/toolchain
+
+--  Linking keeps the first broken clause in the publication reason.
+firmware_failure: (errors: hosted.output, plan: toolchain.request, w: linking.work, board: linking.board)
+                  -> (handled: bool) ! syntax.no_room =
+    handled = false
+    return when not toolchain.firmware(plan) or w.outputs.size == 0
+    why := w.outputs.why[0..<w.outputs.size]
+    if modules.same(w.diag.phase, "boot object") then
+        stage := board.profile.boot == firmware.boot2
+        try hosted.append(errors, if stage then "error[L0538]: " else "error[L0555]: " end if)
+        try hosted.append(errors, why)
+        try hosted.append(errors, if stage then " (D588)\n" else " (D638)\n" end if)
+    elsif modules.same(w.diag.phase, "firmware image") then
+        kind := w.diag.foreign
+        if kind <> linked_firmware.no_foreign then
+            try hosted.append(errors, "error[L0587]: ")
+            try hosted.append(errors, why)
+            try hosted.append(errors, "\n  = note: ")
+            try hosted.append(errors, linked_firmware.foreign_note(kind))
+            try hosted.append(errors, "\n")
+        else
+            try hosted.append(errors, "error[L0519]: ")
+            try escaped(errors, plan.script)
+            try hosted.append(errors, " breaks the firmware linker script contract, ")
+            try hosted.append(errors, why)
+            try hosted.append(errors, " (D546); the derived script beside it, ")
+            try escaped(errors, plan.output)
+            try hosted.append(errors, ".ld, keeps every clause\n")
+        end if
+    else
+        return
+    end if
+    handled = true
+end firmware_failure

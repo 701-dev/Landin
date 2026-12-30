@@ -18,7 +18,7 @@ end datum
 
 --  Scalar values use the same static folder as descriptor leaves.
 --  References are definition numbers until their final rendering.
-describe: (c: context, id: usize) -> (p: datum) ! syntax.no_room | invalid =
+public describe: (c: context, id: usize) -> (p: datum) ! syntax.no_room | invalid =
     w: checking.table = c.w
     r: lowering.item = c.t.items[id - 1]
     p = zeroed
@@ -139,14 +139,19 @@ body_image: (c: context, p: datum) -> none ! syntax.no_room =
 end body_image
 
 object: (c: context, p: datum) -> none ! syntax.no_room =
+    try emit_object(c, p, false)
+end object
+
+--  Firmware can select a named region or section before the definition.
+public emit_object: (c: context, p: datum, placed: bool) -> none ! syntax.no_room =
     r: lowering.item = c.t.items[p.id - 1]
     o: output = c.o
     label: []u8 = name(c, p.id)
     reserve: bool = p.kind >= reserved
     byte_aligned: bool = c.arm or riscv_or_xtensa(c)
-    if byte_aligned and reserve and not thumb_target(c) then
+    if not placed and byte_aligned and reserve and not thumb_target(c) then
         try section(c, written_data, p.id, false)
-    else
+    elsif not placed then
         try section(c, p.kind, p.id, false)
     end if
     if c.names.symbols[p.id - 1].visible then
@@ -158,7 +163,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
         return
     end if
     if byte_aligned then
-        if reserve and thumb_target(c) then
+        if not placed and reserve and thumb_target(c) then
             try section(c, p.kind, p.id, false)
         end if
         if reserve and not thumb_target(c) then
@@ -196,7 +201,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
     if reserve and byte_aligned and not thumb_target(c) then
         try directive(o, ".popsection")
     end if
-end object
+end emit_object
 
 public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.no_room | invalid =
     rank_atoms(c)

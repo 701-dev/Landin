@@ -31,6 +31,19 @@ preview: (host: context, r: request, request_plan: toolchain.request, companion:
         try action(o, "write ", plan.assembly)
     end if
     try action(o, "write ", plan.output)
+    firmware := link and toolchain.firmware(plan)
+    if firmware then
+        mut buffer: [8192]u8 = zeroed
+        mut length: [1]usize = zeroed
+        file: hosted.output = (bytes: buffer[0..<8192], used: length[0..<1])
+        suffixes: [3][]u8 = [".o", ".ld", ".map"]
+        for suffix in suffixes do
+            length[0] = 0
+            try hosted.append(file, plan.output)
+            try hosted.append(file, suffix)
+            try action(o, "write ", buffer[0..<length[0]])
+        end for
+    end if
     try action(o, "write ", companion)
     try action(o, "write ", r.build)
     try action(o, "write ", r.stage)
@@ -52,19 +65,29 @@ preview: (host: context, r: request, request_plan: toolchain.request, companion:
         end if
         at = stop + 1
     end while
+    first := counts[1]
+    if firmware then
+        try toolchain.assemble(v, plan)
+        try show_command(o, chosen, bytes[first..<counts[1]])
+        counts[1] = first
+    end if
+    try toolchain.link_arguments(v, plan)
+    try show_command(o, chosen, bytes[first..<counts[1]])
+    if generated and not firmware and lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
+end preview
+
+show_command: (o: hosted.output, chosen: []u8, bytes: []u8) -> none ! syntax.no_room =
     try hosted.append(o, "run [")
     try debug.quoted(o, chosen)
-    at = counts[1]
-    try toolchain.link_arguments(v, plan)
-    while at < counts[1] do
-        stop := at + mem.find(bytes[at..<counts[1]], 0)
+    mut at: usize = 0
+    while at < lenof bytes do
+        stop := at + mem.find(bytes[at..<lenof bytes], 0)
         try hosted.append(o, ",")
         try debug.quoted(o, bytes[at..<stop])
         at = stop + 1
     end while
     try hosted.append(o, "]\n")
-    if generated and lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
-end preview
+end show_command
 
 assembly_operand: (host: context, r: request) -> (status: i32) ! failure =
     mut plan := r.plan

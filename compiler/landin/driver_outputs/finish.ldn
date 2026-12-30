@@ -37,7 +37,7 @@ link_work: (inout buf: link_buffers, inputs: publication.inputs, linked: []mut p
             why: why, size: 0, cleanup: cleanup, retained: 0),
         scanned: (names: buf.keys[0..<4096], seen: buf.seen[0..<4096], assembly: buf.kinds[0..<4096], count: 0, total: 0),
         data: buf.content[0..<lenof buf.content], diag: (output: buf.transcript[0..<lenof buf.transcript], child: zeroed,
-            blocks: [], messages: why[0..<0], reports: [], count: 0, missing: 0, phase: ""))
+            blocks: [], messages: why[0..<0], reports: [], count: 0, missing: 0, foreign: 0, phase: ""))
 end link_work
 
 --  A hand-written assembly input belongs to the caller. Only the image
@@ -50,7 +50,7 @@ public link_operand: (fs: any files.filesystem, tools: any processes.runner, h: 
     mut cleanup: [16384]u8 = zeroed
     mut w := link_work(buffers, inputs, linked, why, cleanup)
     status = 0
-    build_image(fs, tools, h, w, plan) else (e)
+    build_image(fs, tools, h, w, plan, empty_board(why[0..<0])) else (e)
         _ = e
         status = 1
         if not w.outputs.committed then try failure(errors, plan, w, w.outputs) end if
@@ -63,7 +63,7 @@ end link_operand
 emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
        inout w: linking.work, inout g: publication.group, request: toolchain.request,
        source: []u8, assembly: []u8, docs: report_publication.reports, link: bool,
-       held: []mut i32, conflict: []mut bool)
+       held: []mut i32, conflict: []mut bool, board: linking.board)
       -> none ! linking.failure =
     try publication.prepare(h, fs, g, w.protected, source, 0, "")
     reports: [3]report_publication.document = [docs.source_map, docs.build, docs.stack]
@@ -86,16 +86,16 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
     end if
     mut plan := request
     plan.assembly = publication.stage(g, 0)
-    --  Only a source map refers to the assembly after the link.
-    first: usize = if lenof docs.source_map.path > 0 then 0 else 1 end if
+    --  Keep firmware assembly and any assembly named by a source map.
+    first: usize = if toolchain.firmware(plan) or lenof docs.source_map.path > 0 then 0 else 1 end if
     paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
     together: companions = (host: h, fs: fs, image: w.outputs.entries,
         extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
-    try build_image(fs, tools, any(addr together), w, plan)
+    try build_image(fs, tools, any(addr together), w, plan, board)
 end emit
 
 build_image: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-              inout w: linking.work, request: toolchain.request) -> none ! linking.failure =
+              inout w: linking.work, request: toolchain.request, board: linking.board) -> none ! linking.failure =
     mut plan := request
     mut cwd: [8192]u8 = zeroed
     if plan.debug and modules.among(plan.target, "windows-arm64 windows-x86-64") then
@@ -103,11 +103,6 @@ build_image: (fs: any files.filesystem, tools: any processes.runner, h: any publ
         fail publication.refused when directory.status <> files.ok
         plan.directory = cwd[0..<directory.size]
     end if
-    board: linking.board = (derived: "", device: "", used: [], binary: cwd[0..<0],
-        profile: (cpu: 0, reference: false, boot: 0, stage: false, vfp: false, cache: false,
-            interrupts: [], regions: [], vectors: 0, text: 0, rodata: 0, data: 0, bss: 0,
-            stack: 0, reserved: 0, ram: false, esp_memory: false),
-        rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
     try linking.build(fs, tools, h, w, plan, board)
 end build_image
 
@@ -120,9 +115,25 @@ publish_stage: (fs: any files.filesystem, h: any publication.adapter,
     try publication.commit(h, fs, stage, protected)
 end publish_stage
 
+empty_board: (empty: []mut u8) -> (board: linking.board from empty) =
+    board = (derived: "", device: "", used: [], binary: empty,
+        profile: (cpu: 0, reference: false, boot: 0, stage: false, vfp: false, cache: false,
+            interrupts: [], regions: [], vectors: 0, text: 0, rodata: 0, data: 0, bss: 0,
+            stack: 0, reserved: 0, ram: false, esp_memory: false),
+        rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
+end empty_board
+
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
           plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
           watch: any observer, link: bool, missing: []mut usize, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+    mut empty: [1]u8 = zeroed
+    status = try publish_with_board(fs, tools, h, plan, inputs, assembly, docs, watch, link, missing, errors, empty_board(empty[0..<0]))
+end publish
+
+public publish_with_board: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+                            plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
+                            watch: any observer, link: bool, missing: []mut usize, errors: hosted.output, board: linking.board)
+                           -> (status: i32) ! syntax.no_room =
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
     status = 1
@@ -138,8 +149,8 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         return
     end if
     mut staged: [4]publication.entry = zeroed
-    mut linked: [3]publication.entry = zeroed
-    mut held: [3]i32 = zeroed
+    mut linked: [5]publication.entry = zeroed
+    mut held: [5]i32 = zeroed
     mut timing: [1]publication.entry = zeroed
     mut why: [49152]u8 = zeroed
     mut cleanup: [49152]u8 = zeroed
@@ -158,7 +169,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
     try watch.writing()
     mut conflict: [1]bool = zeroed
     mut failed := false
-    emit(fs, tools, h, w, g, plan, source, assembly, docs, link, held, conflict) else (e)
+    emit(fs, tools, h, w, g, plan, source, assembly, docs, link, held, conflict, board) else (e)
         _ = e
         failed = true
     end
@@ -172,7 +183,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
                 inc w.outputs.count
             end if
         end for
-        g.committed = g.count > 1
+        g.committed = toolchain.firmware(plan) or g.count > 1
     end if
     mut stage_failed := false
     cancelled := tools.cancellation() <> 0
@@ -200,7 +211,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
             and child.ended == processes.exited and child.code <> 0 then
             missing[0] = w.diag.missing
         elsif signal == 0 or child.size > 0 then
-            try failure(errors, plan, w, g)
+            if not try firmware_failure(errors, plan, w, board) then try failure(errors, plan, w, g) end if
         end if
     end if
     if stage_failed and signal == 0 then
@@ -219,7 +230,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         and w.outputs.state == publication.clean and g.state == publication.clean then
         status = 0
     end if
-end publish
+end publish_with_board
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                 plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,
