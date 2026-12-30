@@ -3167,8 +3167,8 @@ the tools, the language server or the project commands.
 
 ### Built-in commands and diagnostics
 
-At `a179ac526ac1`, the two commands [above](#installed-and-contributed-commands)
-matched 157 driver pairs and 226 command pairs on Linux x86-64.
+At `fcd89c3814da`, the two commands [above](#installed-and-contributed-commands)
+matched 158 driver pairs and 226 command pairs on Linux x86-64.
 The command cases compare status, both streams and tool calls through
 one installed path. They cover both ways of asking for each command's
 help, the reference, the 162 catalogue explanations, response files,
@@ -3182,10 +3182,17 @@ logs contain no contribution. The JSON comparison includes revision,
 source digest, dirty state, build mode, host triplet and tool paths.
 Separate installations exercise missing, unreadable, wrong-format,
 mismatched and matching citations. The trial reads up to 8 MiB of
-citation data.
+citation data. Short and JSON diagnostics share a limit of 16,384
+labels per invocation and 4 MiB for their stored strings. Exceeding
+either limit discards the report and returns `no_room`. Human output
+does not use this storage.
 
 The driver pairs cover human, short and JSON diagnostics, a verbose
 source trace, warning policy order and exact edits for L0326 and L0349.
+The driver and stack reports call `json.write_text_lossy`. A source
+name containing byte `ff` yields `\ufffd` in the label's `path` and
+the original byte in `path_hex`. The [stack report controls](../../compiler/landin/stack_reports_cases.py)
+check replacement and escaping together in a routine name.
 A denied warning leaves a prior assembly file intact and stops a run.
 When the Linux startup library is missing, the driver reports L0500
 and keeps the location of a following warning. These samples do not

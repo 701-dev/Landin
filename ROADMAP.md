@@ -6533,12 +6533,14 @@ contributed commands. Compare help and version with all four split tools
 present, missing and incompatible. Check that version runs no contribution.
 
 Done: The [independent driver](roadmap/inputs/backends.md#built-in-commands-and-diagnostics)
-matched Ada on 157 driver and 226 command pairs. Help and version
+matched Ada on 158 driver and 226 command pairs. Help and version
 agree with all four split tools present, missing or incompatible.
 Version runs no contribution. The driver now checks misplaced emission
 options for `--identify`, handles `--full` and literal operands in
 `explain`, and reports a missing Linux startup library on `run`.
-Denied warnings prevent publication. Ada remains in production.
+Denied warnings prevent publication. The driver and stack reports
+now use `core/json` for short escapes and bytewise replacement of
+malformed UTF-8. Ada remains in production.
 
 ### R37.371 — Source formatting and exact fixes
 

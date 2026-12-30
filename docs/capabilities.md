@@ -1396,6 +1396,8 @@ module, and no `core` module is in an import cycle or reaches half of
   `core/cbor` and `core/msgpack`. All three read and write the shared
   value types, subject to the [format limits](library.md).
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
+  Its [lossy text writer](library.md#corejson) escapes each invalid byte
+  as `\ufffd`. The ordinary writer still refuses malformed UTF-8.
   `core/yaml` sends plain-text block mappings and sequences to a
   `data.writer` and reports the position of unsupported syntax.
   `core/protobuf` reads and writes wire fields and lets a relay preserve
@@ -2562,7 +2564,7 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. On Linux x86-64 its 157
+the Landin stages in a separate executable. On Linux x86-64 its 158
 paired cases exercise option handling, `check`, `compile` and `run`.
 They cover imports of `core/text`, `core/io`, `core/math` and
 `hosted/blocking`, failed links, cancellation and cleanup. They check
