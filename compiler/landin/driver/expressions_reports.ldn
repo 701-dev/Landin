@@ -286,6 +286,46 @@ expression_shape: (w: checking.table, id: usize, errors: hosted.output) -> none 
     end if
 end expression_shape
 
+expression_instance: (w: checking.table, job: usize, errors: hosted.output) -> none ! failure =
+    return when job == 0
+    task := w.work[job]
+    mut site: usize = 0
+    for i in usize(1)..w.count[checking.calls] do
+        if w.selections[i].target == job then
+            site = w.selections[i].site
+            break
+        end if
+    end for
+    return when site == 0
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[site].source)
+    loc := try sources.position(snap, w.store.items[site - 1].first)
+    try hosted.append(errors, "\n  = note: in the instance `")
+    try hosted.append(errors, try scanning.spelling(w.names, w.store.items[task.routine - 1].name))
+    try hosted.append(errors, "(")
+    for i in usize(0)..<task.arity do
+        if i <> 0 then try hosted.append(errors, ", ") end if
+        c := w.cells[task.actuals + i]
+        try hosted.append(errors, try scanning.spelling(w.names, w.store.items[c.formal - 1].name))
+        try hosted.append(errors, ": ")
+        if c.id == 0 then
+            try hosted.decimal(errors, u128(c.amount))
+        else
+            try expression_shape(w, c.id, errors)
+        end if
+    end for
+    try hosted.append(errors, ")` the call at ")
+    try hosted.append(errors, snap.name)
+    try hosted.append(errors, ":")
+    try hosted.decimal(errors, u128(loc.line))
+    try hosted.append(errors, ":")
+    try hosted.decimal(errors, u128(loc.column))
+    try hosted.append(errors, " made")
+end expression_instance
+
+expression_parameter: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = key <> 0 and w.meanings[key - 1].bound <> 0 and w.declarations[w.meanings[key - 1].bound - 1].sort == 6
+end expression_parameter
+
 expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
     issue := w.issues[index]
     code := issue.code
@@ -306,6 +346,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
     mut limit := issue.limit
     mut related_first := issue.start
     mut related_stop := issue.stop
+    mut formal: usize = 0
     mut signature := false
     destination := expression_destination(w, other)
     source := w.rows[key].typed
@@ -447,6 +488,8 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
         elsif k == syntax.k_type_name then
             message = "this unsigned width is a packed field representation"
             label = "the declaration it is written in"
+            if role == syntax.k_field then label = "the field it is written in" end if
+            if role == syntax.k_array_type then label = "the type it is written in" end if
             note = "[0730]: ordinary values use u8, u16, u32 or u64"
         elsif k == syntax.k_field and (role == syntax.k_struct_body or role == syntax.k_field) then
             label = "this layout declaration"
@@ -499,6 +542,11 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                 message = "`offsetof` measures a field of a declared struct"
             end if
             note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary"
+        elsif k == syntax.k_array_type then
+            message = "a record that ends in a flexible array member is not an array element"
+        elsif k == syntax.k_integer_literal and use == syntax.k_type_application then
+            message = "this positional argument must be a type"
+            note = "the tour describes it at [1350]\n  = note: this is a recorded source-form boundary"
         elsif k == syntax.k_binding and expression_kind(w, checking.child(w, key, 2)) == syntax.k_element_index then
             if w.rows[w.rows[key].identity].kind == checking.fixed_array then
                 message = "a module array takes a literal, a repetition, `zeroed`, a name or one field of one, not an element index [1940]"
@@ -527,6 +575,20 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             note = "the tour describes it at [0820]\n  = note: this form is withdrawn; pass an ordinary allocator"
         elsif k == syntax.k_uninit_literal then
             message = "`uninit` requires an array field of a private compact struct"
+        elsif k == syntax.k_struct_literal and use == syntax.k_call and w.rows[parent].destination <> 0 then
+            routine := checking.declared(w, w.rows[parent].destination)
+            for i in usize(2)..w.store.items[parent - 1].slots do
+                continue when checking.child(w, parent, i) <> key
+                param := checking.runtime_part(w, routine, checking.argument_position(w, routine, key, i - 1, 1))
+                if param <> 0 then
+                    name := try scanning.spelling(w.names, w.store.items[param - 1].name)
+                    try hosted.append(errors, "a struct literal takes no type from parameter `")
+                    try hosted.append(errors, name)
+                    message = "`, whose type names a generic formal"
+                    note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary\n  = note: instead, bind it with the struct type it means, `"
+                    formal = param
+                end if
+            end for
         elsif k == syntax.k_struct_literal then
             message = "a struct literal needs a named type from its destination"
             note = "the tour describes it at [0670]\n  = note: this is a recorded source-form boundary"
@@ -555,7 +617,25 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             note = "[0700]: a struct or a variant case is built from labelled fields, in any order; write `field: value`"
         end if
     elsif code == 301 then
-        if k == syntax.k_bitwise_or and role == syntax.k_size_of then
+        if k == syntax.k_call and expression_parameter(w, other) and actual == checking.nominal and want <> 0 then
+            try hosted.append(errors, "`")
+            try signature_text(w, other, errors)
+            try hosted.append(errors, "` is `")
+            try expression_declaration(w, want, errors)
+            message = "` in this instance, which has no conversion from the supplied value"
+            label = "the type parameter"
+            note = "D1100: a type parameter applied to a value is the conversion its actual type has, and every instance's actual needs one from this value"
+        elsif role == syntax.k_labeled_application and expression_parameter(w, key) then
+            try hosted.append(errors, "`")
+            try hosted.append(errors, token)
+            message = "` is a type parameter, which converts one value and constructs nothing"
+            label = "this application"
+            note = "D1100: `t(value)` converts to each instance's type; a struct is built where its type is known, by the caller or through a concept entry"
+        elsif actual == checking.nominal and want >= 6 and want <= 17 and use == syntax.k_call and checking.child(w, parent, 1) == other then
+            message = "this integer conversion requires a numeric, bool or pointer value"
+            label = "the integer type applied here"
+            note = "[0310]/[0470]: conversion is explicit and preserves its source class"
+        elsif k == syntax.k_bitwise_or and role == syntax.k_size_of then
             message = "a union of atoms is a type, and here it needs a name of its own"
             label = "the union begins here"
             note = "[0640]: declare it, `name: type = a | b`, and write the name; a union is written in place only as a binding's, a parameter's, a return's or a field's type"
@@ -860,6 +940,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                 note = if want == 20 or want == 0 then "[1890]: a bool has no arithmetic and no bitwise set" else "[0210]: integer and float literals never slide silently between classes" end if
             end if
         elsif actual <> 0 and want <= 20 then
+            if expression_parameter(w, other) and use == syntax.k_call then label = "the distinct representation" end if
             if role == syntax.k_len_of and use == syntax.k_array_literal then
                 related_first = w.store.items[parent - 1].first
                 related_stop = w.store.items[parent - 1].limit
@@ -890,7 +971,10 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
     end if
     try hosted.append(errors, "  = note: ")
     try hosted.append(errors, note)
-    if code == 304 and want == syntax.k_offset_of then
+    if formal <> 0 then
+        try hosted.append(errors, try scanning.spelling(w.names, w.store.items[formal - 1].name))
+        try hosted.append(errors, ": T = (...)`, and pass the name")
+    elsif code == 304 and want == syntax.k_offset_of then
         try hosted.append(errors, "\n  = note: instead, ")
         if actual == checking.variant_kind then
             try hosted.append(errors, "measure a struct field beside it, since a variant's cases share their place")
@@ -917,6 +1001,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
         try hosted.append(errors, expression_type(want))
         try hosted.append(errors, "(usize(f))`")
     end if
+    try expression_instance(w, w.contexts[index].job, errors)
     try hosted.append(errors, "\n")
     handled = true
 end expressions_report

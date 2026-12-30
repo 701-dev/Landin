@@ -700,6 +700,10 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         end if
         return
     end if
+    if kind == erased_type and form == syntax.k_any_type then
+        try report(w, 301, arg, callee, false, false)
+        return
+    end if
     if kind == slice and not text_conversion_head(w, target, callee) then
         try report(w, 301, callee, key, false, false)
         return
@@ -714,7 +718,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
     if kind <> nominal and w.rows[actual].kind == nominal then
         body: usize = w.rows[actual].element
         if w.store.items[body - 1].kind <> syntax.k_distinct_body or not agrees(w, target, w.rows[child(w, body, 1)].identity) then
-            try report(w, 301, arg, callee, false, false)
+            try report_types(w, 301, arg, callee, false, false, actual, target)
             return
         end if
     elsif kind == 20 and w.rows[actual].kind == 20 then

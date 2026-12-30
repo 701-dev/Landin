@@ -881,8 +881,8 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         if k == syntax.k_labeled_application and try bad_construction_arguments(w, key) then return end if
         mut head := key
         if k == syntax.k_call or k == syntax.k_labeled_application then head = child(w, key, 1) end if
-        if k == syntax.k_zeroed_literal and owner <> 0 and w.store.items[owner - 1].kind == syntax.k_assignment then
-            try report(w, 304, child(w, owner, 1), 0, false, false)
+        if k == syntax.k_zeroed_literal and owner <> 0 and w.store.items[owner - 1].kind == syntax.k_member_selection then
+            try report(w, 304, owner, 0, false, false)
             return
         end if
         if k <> syntax.k_zeroed_literal then
