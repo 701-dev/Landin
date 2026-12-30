@@ -4,6 +4,8 @@ import core/text/scanning
 public target: type = struct
     bits: usize
     arm: bool
+    thumb2: bool
+    vfp: bool
     --  Zero off RISC-V. Otherwise one plus the level index used by
     --  the selector, with RV64GC at one and RV32IMC at seven.
     riscv: usize
@@ -19,7 +21,7 @@ public linux_x86_64: (names: scanning.table) -> (facts: target) ! scanning.full 
     system: usize = try scanning.intern(names, "linux")
     abi: usize = try scanning.intern(names, "c_sysv_lp64")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 64, arm: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 64, arm: false, thumb2: false, vfp: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, mode: mode)
 end linux_x86_64
 
 public linux_arm64: (names: scanning.table) -> (facts: target) ! scanning.full =
@@ -34,7 +36,7 @@ public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
     system: usize = try scanning.intern(names, "freestanding")
     abi: usize = try scanning.intern(names, "c_riscv_ilp32")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 32, arm: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
+    facts = (bits: 32, arm: false, thumb2: false, vfp: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, mode: mode)
 end rv32
 
 public linux_rv64: (names: scanning.table) -> (facts: target) ! scanning.full =
@@ -133,7 +135,11 @@ feature: (facts: target, word: []u8) -> (v: value) =
         v = boolean(facts.riscv == 6)
     elsif among(word, "f d") then
         v = boolean(facts.riscv <> 0 and facts.bits == 64)
-    elsif among(word, "avx512f avx512bw avx512cd avx512dq avx512vl aesni pclmulqdq sha lse crc32 rdm aes pmull sha2 sha512 sha3 thumb2 idiv dsp salt fp fp_dp cache") then
+    elsif among(word, "thumb2 idiv") then
+        v = boolean(facts.thumb2)
+    elsif among(word, "fp fp_dp") then
+        v = boolean(facts.vfp)
+    elsif among(word, "avx512f avx512bw avx512cd avx512dq avx512vl aesni pclmulqdq sha lse crc32 rdm aes pmull sha2 sha512 sha3 dsp salt cache") then
         v = boolean(false)
     end if
 end feature

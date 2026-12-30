@@ -167,6 +167,30 @@ storage_place: (w: checking.table, t: lowering.table, r: lowering.item, mode: us
     result = storage_path(w, t, result, tail)
 end storage_place
 
+--  Return the packing descriptor for a verified field or element
+--  access. An address of a packed array can carry it on the slot.
+public packed_member: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.instruction) -> (key: usize) =
+    key = 0
+    mut position: usize = v.base
+    mut parent: storage_shape = storage_root(w, t, r, v.mode, v.root)
+    if v.path <> 0 then
+        last: lowering.sh_step = t.paths[v.path - 1]
+        return when last.variant <> 0
+        position = last.field
+        parent = storage_place(w, t, r, v.mode, v.root, v.base, last.previous)
+    elsif v.base == 0 then
+        if v.mode <> 0 then
+            key = t.slots[r.slot_base + v.root - 1].packed_field
+        end if
+        return
+    end if
+    return when parent.kind <> checking.nominal or parent.descriptor == 0
+    row: checking.row = w.rows[parent.descriptor]
+    if row.policy == 2 then
+        key = checking.target_result_part(w, row, position)
+    end if
+end packed_member
+
 storage_scalar: (kind: usize) -> (yes: bool) =
     yes = kind >= 6 and kind <= 20 and kind <> 10 and kind <> 15
 end storage_scalar

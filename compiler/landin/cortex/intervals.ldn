@@ -1,0 +1,188 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/placement
+
+banked: (c: context, kind: usize) -> (yes: bool) =
+    yes = c.vfp and (kind == 18 or kind == 19)
+end banked
+
+pair: (c: context, kind: usize) -> (yes: bool) =
+    yes = c.thumb2 and (kind == 9 or kind == 14)
+end pair
+
+partner: (reg: usize) -> (high: usize) =
+    high = 0
+    if reg == 4 or reg == 6 then
+        high = reg + 1
+    elsif reg == 8 then
+        high = 10
+    end if
+end partner
+
+--  In a caller the prologue pays for r4-r7 anyway. In a leaf prefer
+--  scratch registers. High registers are offered only at speed on Thumb-2.
+offer: (c: context, kind: usize, n: usize) -> (reg: usize) =
+    reg = 0
+    if banked(c, kind) then
+        if n < 8 then
+            reg = 23 - n
+        elsif n < 16 then
+            reg = 16 + n
+        end if
+        return
+    end if
+    return when kind < 6 or kind > 20 or (frames.target_size(c.plan, kind) > 4 and not pair(c, kind))
+    high: bool = c.thumb2 and c.speed
+    return when n >= 9 or (n >= 6 and not high)
+    callers: [9]usize = [4, 5, 6, 7, 3, 1, 12, 8, 10]
+    leaf: [9]usize = [3, 1, 12, 5, 4, 6, 7, 8, 10]
+    if c.s.calls[c.plan.r.values] <> 0 then
+        reg = callers[n]
+    elsif not high and n >= 2 then
+        reg = leaf[n + 1]
+    else
+        reg = leaf[n]
+    end if
+end offer
+
+bit: (reg: usize) -> (mask: u64) =
+    mask = u64(1) << u64(reg)
+end bit
+
+clear: (c: context, reg: usize, high: usize, first: usize, finish: usize, slots: bool) -> (yes: bool) =
+    mut mask: u64 = bit(reg)
+    if high <> 0 then
+        mask = mask | bit(high)
+    end if
+    yes = false
+    mut p: usize = first
+    while p <= finish do
+        mut clash: u64 = c.writes[p] & mask
+        if clash <> 0 and p > 0 and (slots or p == finish) then
+            i: usize = c.s.sequence[p - 1] - 1
+            if c.values[i].replaces then
+                clash = clash & (4294967295 ^ bit(c.plan.values[i].reg))
+                if c.values[i].high <> 0 then
+                    clash = clash & (4294967295 ^ bit(c.values[i].high))
+                end if
+            end if
+        end if
+        return when clash <> 0
+        inc p
+    end while
+    yes = true
+end clear
+
+fits: (c: context, reg: usize, kind: usize, first: usize, finish: usize) -> (yes: bool) =
+    yes = false
+    return when reg == 0 or (reg >= 16) <> banked(c, kind)
+    mut mask: u64 = bit(reg)
+    if pair(c, kind) then
+        return when partner(reg) == 0
+        mask = mask | bit(partner(reg))
+    end if
+    mut p: usize = first
+    while p <= finish do
+        return when (c.writes[p] & mask) <> 0
+        inc p
+    end while
+    yes = true
+end fits
+
+weight: (c: context, i: usize) -> (n: usize) =
+    n = c.s.slots[i].weight
+    if pair(c, c.plan.t.slots[c.plan.r.slot_base + i].kind) then
+        n = n * 2
+    end if
+end weight
+
+reserve: (c: context, i: usize, reg: usize, kind: usize) -> none =
+    span: optimization.interval = c.s.live.spans[i]
+    return when not fits(c, reg, kind, span.first, span.last)
+    mut high: usize = 0
+    if pair(c, kind) then
+        high = partner(reg)
+    end if
+    mut j: usize = 0
+    while j < c.plan.r.slots do
+        low: usize = c.plan.slots[j].reg
+        s: place = c.slots[j]
+        if low == reg or s.high == reg or (high <> 0 and (low == high or s.high == high)) then
+            return when s.first <= span.last and s.last >= span.first
+        end if
+        inc j
+    end while
+    c.plan.slots[i].placed = true
+    c.plan.slots[i].reg = reg
+    c.slots[i].first = span.first
+    c.slots[i].last = span.last
+    c.slots[i].high = high
+    c.regs[reg].held = true
+    if high <> 0 then
+        c.regs[high].held = true
+    end if
+end reserve
+
+--  Stable descending weight, then ascending slot identity. Two words
+--  count twice, and both must be available over the entire interval.
+intervals: (c: context) -> none =
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        u: placement.slot_use = c.s.slots[i]
+        span: optimization.interval = c.s.live.spans[i]
+        if u.eligible and u.uses >= 2 and span.first <= span.last then
+            mut j: usize = count
+            while j > 0 and weight(c, c.plan.slots[j - 1].order) < weight(c, i) do
+                c.plan.slots[j].order = c.plan.slots[j - 1].order
+                dec j
+            end while
+            c.plan.slots[j].order = i
+            inc count
+        end if
+        inc i
+    end while
+    i = 0
+    while i < count do
+        k: usize = c.plan.slots[i].order
+        kind: usize = c.plan.t.slots[c.plan.r.slot_base + k].kind
+        mut n: usize = 0
+        mut reg: usize = offer(c, kind, n)
+        while reg <> 0 and c.plan.slots[k].reg == 0 do
+            reserve(c, k, reg, kind)
+            inc n
+            reg = offer(c, kind, n)
+        end while
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.slots do
+        u: placement.slot_use = c.s.slots[i]
+        if u.eligible and not c.plan.slots[i].placed and not u.across_blocks and u.parameter == 0 and u.first <> 0 then
+            id: usize = c.s.sequence[u.first - 1]
+            if c.plan.t.values[c.plan.r.value_base + id - 1].op == lowering.store then
+                c.plan.values[id - 1].opening = i + 1
+            end if
+        end if
+        inc i
+    end while
+end intervals
+
+advance: (c: context, reg: usize, pos: usize) -> none =
+    c.regs[reg].upcoming = c.plan.r.values + 1
+    c.regs[reg].owner = 0
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        if c.plan.slots[i].placed and (c.plan.slots[i].reg == reg or c.slots[i].high == reg) then
+            s: place = c.slots[i]
+            if s.first == pos then
+                c.regs[reg].busy = s.last
+            elsif s.first > pos and s.first < c.regs[reg].upcoming then
+                c.regs[reg].upcoming = s.first
+                c.regs[reg].owner = i + 1
+            end if
+        end if
+        inc i
+    end while
+end advance

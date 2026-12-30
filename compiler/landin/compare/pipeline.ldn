@@ -19,13 +19,15 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
         end if
     end if
     routine: usize = routine_tag(header)
-    rv: bool = header < 64298
-    integrated: bool = not rv and header <= 64801
+    plans: bool = header < 64298
+    integrated: bool = not plans and header <= 64801
     reporting: bool = integrated and (64801 - header) % 8 >= 4
-    hosted_rv: bool = header < 64244
-    if hosted_rv then
+    hosted_rv: bool = header >= 64196 and header < 64244
+    if header < 64196 then
+        profile = (64195 - header) % 3
+    elsif hosted_rv then
         profile = (64243 - header) % 4
-    elsif rv then
+    elsif plans then
         profile = (64297 - header) % 3
     elsif integrated then
         profile = 1 + (64801 - header) % 2
@@ -48,9 +50,9 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     elsif profile == 4 then
         mode = 2
     end if
-    keep: bool = (hosted_rv and (64243 - header) % 8 >= 4) or profile == 5 or (not rv and header <= 64822 and (not integrated or (64801 - header) / 2 % 2 == 1))
+    keep: bool = (hosted_rv and (64243 - header) % 8 >= 4) or profile == 5 or (not plans and header <= 64822 and (not integrated or (64801 - header) / 2 % 2 == 1))
     mut level: optimization.vector_level = selected_level(w, 3)
-    if rv then
+    if plans then
         level = zeroed
     elsif routine >= 64839 and routine < 64868 then
         if routine <= 64853 then
@@ -223,10 +225,14 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     if enabled then
         show_pipeline_notes(w, inl_dest, units, report, inl_work)
     end if
-    if rv then
+    if plans then
         try snapshot(w, inl_dest, seen, queue, 27)
         fail bad_input when not try verifier.check(w, inl_dest, seen, queue)
-        try show_riscv(w, inl_dest, slot_work.nodes, objective, units, scopes, keep, hosted_rv)
+        if header < 64196 then
+            try show_cortex(w, inl_dest, slot_work.nodes, objective)
+        else
+            try show_riscv(w, inl_dest, slot_work.nodes, objective, units, scopes, keep, hosted_rv)
+        end if
         done = 1
         return
     end if

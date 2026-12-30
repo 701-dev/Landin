@@ -1,0 +1,74 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/placement
+
+--  Allocation uses core numbers directly and adds 16 to D registers.
+--  r0 is scratch and never offered, so zero denotes no assignment.
+public place: type = struct
+    high: usize
+    first: usize
+    last: usize
+    replaces: bool
+    called: bool
+    omitted: bool
+    widened: usize
+    anchor: usize
+end place
+
+public register_state: type = struct
+    busy: usize
+    value_until: usize
+    upcoming: usize
+    owner: usize
+    held: bool
+end register_state
+
+public context: type = struct
+    plan: frames.context
+    s: placement.workspace
+    info: placement.usage
+    speed: bool
+    thumb2: bool
+    vfp: bool
+    prepared: bool
+    machine: usize
+    slots: []mut place
+    values: []mut place
+    regs: []mut register_state
+    writes: []mut u64
+end context
+
+inst: (c: context, id: usize) -> (v: lowering.instruction) =
+    v = c.plan.t.values[c.plan.r.value_base + id - 1]
+end inst
+
+slot: (c: context, id: usize) -> (cell: lowering.slot) =
+    cell = c.plan.t.slots[c.plan.r.slot_base + id - 1]
+end slot
+
+operand: (c: context, id: usize, n: usize) -> (v: usize) =
+    v = c.plan.t.operands[c.plan.t.values[c.plan.r.value_base + id - 1].start + n - 1]
+end operand
+
+later: (a: usize, b: usize) -> (n: usize) =
+    n = a
+    if b > a then
+        n = b
+    end if
+end later
+
+public prepares: (t: lowering.table) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        mut j: usize = 0
+        while j < r.values do
+            v: lowering.instruction = t.values[r.value_base + j]
+            return when v.op == 13 and v.payload == 12
+            inc j
+        end while
+        inc i
+    end while
+    yes = false
+end prepares

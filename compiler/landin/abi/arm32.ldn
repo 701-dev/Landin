@@ -13,7 +13,7 @@ vfp_run: (taken: []bool, need: usize, step: usize) -> (first: usize) =
     first = lenof taken
 end vfp_run
 
-arm32_assign: (places: []mut target_part, vfp: bool, maximum: u64) -> (p: plan) ! stack_limit =
+public arm32_assign: (places: []mut target_part, vfp: bool, maximum: u64) -> (p: plan) ! stack_limit =
     p = zeroed
     p.count = lenof places - 1
     mut limit: u64 = maximum
@@ -31,7 +31,11 @@ arm32_assign: (places: []mut target_part, vfp: bool, maximum: u64) -> (p: plan) 
         if boundary < 4 then
             boundary = 4
         end if
-        if vfp and a.members > 0 then
+        if s.indirect then
+            bytes = 4
+            boundary = 4
+        end if
+        if vfp and a.members > 0 and not s.indirect then
             mut step: usize = 1
             if a.float_kind == 19 then
                 step = 2
@@ -54,9 +58,9 @@ arm32_assign: (places: []mut target_part, vfp: bool, maximum: u64) -> (p: plan) 
                 end if
             end if
         elsif i == 0 then
-            if s.bytes > 0 then
+            if bytes > 0 then
                 a.first_core = 0
-                if s.aggregate and s.bytes > 4 then
+                if s.indirect or (s.aggregate and s.bytes > 4) then
                     s.indirect = true
                     a.cores = 1
                     p.gp = 1

@@ -1,0 +1,213 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/placement
+import compiler/landin/syntax
+
+--  Recompute usage on retry. Folded addresses and widenings extend
+--  intervals only when selection is deferring those computations.
+reset: (c: context, defer_values: bool) -> none ! syntax.no_room =
+    r: lowering.item = c.plan.r
+    fail syntax.no_room when lenof c.regs < 32 or r.slots > lenof c.slots or r.values > lenof c.values
+    fail syntax.no_room when r.slots > lenof c.plan.slots or r.values > lenof c.plan.values or r.values >= lenof c.writes
+    _ = try placement.measure(c.plan.w, c.plan.t, r, c.s, c.speed, false, true, false)
+    blank: frames.location = zeroed
+    empty: place = zeroed
+    unused: register_state = zeroed
+    mut i: usize = 0
+    while i < 32 do
+        c.regs[i] = unused
+        inc i
+    end while
+    i = 0
+    while i < r.slots do
+        c.slots[i] = empty
+        c.plan.slots[i] = blank
+        inc i
+    end while
+    i = 0
+    while i < r.values do
+        c.values[i] = empty
+        c.plan.values[i] = blank
+        inc i
+    end while
+    if defer_values then
+        analyze(c)
+    end if
+end reset
+
+allocate: (c: context) -> none =
+    intervals(c)
+    mut p: usize = 0
+    while p <= c.plan.r.values do
+        mut reg: usize = 1
+        while reg < 32 do
+            if c.regs[reg].upcoming == p then
+                advance(c, reg, p)
+            end if
+            inc reg
+        end while
+        if p > 0 then
+            id: usize = c.s.sequence[p - 1]
+            i: usize = id - 1
+            open_store(c, id, p)
+            k: usize = c.plan.t.values[c.plan.r.value_base + i].kind
+            finish: usize = c.s.values[i].last
+            if finish > p and not c.s.values[i].address_required and not c.values[i].omitted and offer(c, k, 0) <> 0 and not (banked(c, k) and c.values[i].called) then
+                key: usize = choose(c, id, p, finish)
+                if key <> 0 then
+                    c.plan.values[i].reg = key
+                    c.plan.values[i].kind = 2
+                    c.values[i].first = p
+                    c.values[i].last = finish
+                    hold(c, key, finish, true)
+                    if pair(c, k) then
+                        c.values[i].high = partner(key)
+                        hold(c, partner(key), finish, true)
+                    end if
+                end if
+            end if
+        end if
+        inc p
+    end while
+end allocate
+
+public held: (c: context) -> (yes: bool) =
+    mut i: usize = 1
+    yes = true
+    while i < 32 do
+        return when c.regs[i].held
+        inc i
+    end while
+    yes = false
+end held
+
+--  Against the next emission, exclude a value's own definition. A
+--  replacement writes the new contents of the slot, so the slot and
+--  a value ending at that instruction can both survive the write.
+public holds: (c: context) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < c.plan.r.slots do
+        reg: usize = c.plan.slots[i].reg
+        s: place = c.slots[i]
+        return when reg <> 0 and not clear(c, reg, s.high, s.first, s.last, true)
+        inc i
+    end while
+    i = 0
+    while i < c.plan.r.values do
+        reg: usize = c.plan.values[i].reg
+        v: place = c.values[i]
+        return when reg <> 0 and not clear(c, reg, v.high, v.first + 1, v.last, false)
+        inc i
+    end while
+    yes = true
+end holds
+
+mark: (c: context, id: usize) -> none =
+    if id <> 0 and c.plan.slots[id - 1].reg == 0 then
+        c.plan.slots[id - 1].kind = 1
+    end if
+end mark
+
+homes: (c: context) -> none =
+    r: lowering.item = c.plan.r
+    mark(c, r.result)
+    mut i: usize = 0
+    while i < r.parameters do
+        inc i
+        id: usize = lowering.parameter(c.plan.t, r, i)
+        mark(c, id)
+        mark(c, c.plan.t.slots[r.slot_base + id - 1].home)
+    end while
+    i = 0
+    while i < r.values do
+        inc i
+        v: lowering.instruction = inst(c, i)
+        if v.op == lowering.load or v.op == lowering.store or v.op == 14 or v.op == 15 then
+            mark(c, usize(v.payload))
+        elsif v.op == 5 or v.op == 6 or (v.op >= 18 and v.op <= 29) then
+            if v.mode <> 0 then
+                mark(c, v.root)
+            end if
+            if (v.op == 22 or v.op == 23) and v.from_mode <> 0 then
+                mark(c, v.from_root)
+            end if
+        elsif v.op == lowering.call or v.op == 67 then
+            mark(c, v.extra)
+        elsif v.op == 68 then
+            mut j: usize = 0
+            while j < v.assembly_count do
+                mark(c, c.plan.t.assembly_parts[v.extra + j].output)
+                inc j
+            end while
+        end if
+    end while
+end homes
+
+--  Placement extends the receiver through Evidence_Self. Spill homes
+--  follow explicit operands alone, plus delayed selector reads.
+spill_ends: (c: context) -> none =
+    mut p: usize = 0
+    while p < c.plan.r.values do
+        id: usize = c.s.sequence[p]
+        inc p
+        v: lowering.instruction = inst(c, id)
+        c.plan.values[id - 1].read_until = p
+        mut j: usize = 0
+        while j < v.count do
+            inc j
+            c.plan.values[operand(c, id, j) - 1].read_until = p
+        end while
+        anchor: usize = c.values[id - 1].anchor
+        if anchor <> 0 and (v.op == 14 or v.op == 15) then
+            c.plan.values[operand(c, anchor, 1) - 1].read_until = p
+        end if
+    end while
+    mut i: usize = 0
+    while i < c.plan.r.values do
+        source: usize = c.values[i].widened
+        if source <> 0 then
+            c.plan.values[source - 1].read_until = later(c.plan.values[source - 1].read_until, c.plan.values[i].read_until)
+        end if
+        inc i
+    end while
+end spill_ends
+
+--  A block starts with all spill homes free. Each home keeps the
+--  greatest size and alignment of its occupants, including across
+--  blocks. A reader still owns its operands while defining its result.
+public make: (c: context, defer_values: bool, assign: bool) -> (count: usize) ! syntax.no_room =
+    try reset(c, defer_values)
+    if assign then
+        allocate(c)
+    end if
+    homes(c)
+    spill_ends(c)
+    count = 0
+    mut p: usize = 0
+    mut block: usize = 0
+    mut active: usize = 0
+    while p < c.plan.r.values do
+        i: usize = c.s.sequence[p] - 1
+        inc p
+        if block <> c.s.values[i].block then
+            active = 0
+            block = c.s.values[i].block
+        end if
+        kind: usize = c.plan.t.values[c.plan.r.value_base + i].kind
+        if kind >= 6 and kind <= 20 and c.plan.values[i].reg == 0 then
+            mut j: usize = 0
+            while j < active and c.plan.values[j].hold >= p do
+                inc j
+            end while
+            if j == active then
+                inc active
+                count = later(count, active)
+            end if
+            c.plan.values[j].hold = c.plan.values[i].read_until
+            c.plan.values[i].kind = 1
+            c.plan.values[i].home = j + 1
+            c.plan.values[i].size = later(4, frames.target_size(c.plan, kind))
+        end if
+    end while
+end make

@@ -1890,3 +1890,73 @@ and profile. All 584 programs ran under QEMU user emulation.
 The C peers and ordinary programs use the Linux LP64D C runtime.
 The startup probes exercise the hook interface and a minimal
 process entry. They do not build a replacement compiler driver.
+
+## Cortex-M native transport and frames
+
+The [native planner](../../compiler/landin/cortex/transport.ldn)
+uses r0 for the address of a composite result. A native record
+argument also travels by address. A C record passed by value can
+straddle r3 and the first word on the stack. An indirect call keeps
+the callee in r4. A failure returns its atom in r12.
+
+The device description selects the float unit. Without one, a
+double needs an even pair of core registers or an aligned stack
+slot. With FPv5-D16, a single, a double and another single use s0,
+d1 and s1 in that order. The second single fills the gap left by
+the double. The caller rounds the stack arguments to eight bytes.
+
+The [allocator](../../compiler/landin/cortex/make.ldn) checks the
+registers written during each live interval. A deferred index or
+widening keeps its input live until the access or conversion takes
+place. The spill slots can serve different widths in different
+blocks. Each keeps the largest size it needed. The
+[frame](../../compiler/landin/cortex/frame.ldn) also accounts for
+incoming core registers, the saved VFP range, the high register
+pair and the deepest temporary use of the stack. A general packed
+store pushes two pairs. A Thumb-2 bit-field insert needs neither.
+
+Run the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
+above, then run this from the same shell.
+
+```sh
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --cortex-only \
+    "$refine" "$out/ada/reference" "$out/cortex"
+```
+
+The [comparison](../../compiler/landin/cortex_cases.py) selects
+M0, M3, M7, M7 with FPv5-D16 and M33, each at none, size and
+speed. Tags 64195 down to 64181 select those combinations in
+order. Subtract 15 to put all spellings on one hash chain. The
+reader takes the core and float choice directly from the request.
+
+A [private copy of the Ada emitter](../../compiler/landin/cortex_reference.py)
+records the verified IR, call locations, frame limits and every
+placement attempt. Until the Landin selector emits instructions,
+Ada supplies the registers written at each position, which of
+r4 through r7 the body names and whether it makes a call. The
+reader computes the assignments, saves and offsets independently.
+The comparison retains the source request, the full trace with
+these inputs and the expected and actual output for each reader.
+
+A 4,072-byte local array plus the 24-byte record and saves exactly
+fills the 4,096-byte firmware budget. One more byte fails that
+check. A separate address check allows a frame up to 2³² − 64
+bytes. A call with five word arguments needs eight bytes below
+the frame, even when only one word goes on the stack. Both limits
+are tested on either side of the boundary. An interrupt handler
+also saves the old stack limit when the program prepares stacks.
+
+At `48cb6b539` both compiled readers and both Python translations
+matched Ada on 380 requests. The 272 calls include 74 indirect
+calls. Ten requests exceed the address limit. The table counts
+a spill home once per final frame, even if several values use it.
+Attempts include the initial frame with all values in memory and
+each retry with registers assigned.
+
+| Core | Requests | Frames | Calls | Attempts | Spill homes |
+|---|---:|---:|---:|---:|---:|
+| M0 | 97 | 156 | 76 | 244 | 405 |
+| M3 | 61 | 87 | 40 | 131 | 270 |
+| M7 | 61 | 87 | 40 | 131 | 270 |
+| M7 with FPv5-D16 | 100 | 159 | 76 | 251 | 380 |
+| M33 | 61 | 87 | 40 | 131 | 270 |

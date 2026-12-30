@@ -1,0 +1,172 @@
+import compiler/landin/abi
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+import compiler/landin/verifier
+
+public maximum: usize = 4294967232
+public unchecked_bytes: usize = 64
+public error_register: usize = 12
+
+public transfer: type = struct
+    bank: abi.plan
+    callee: usize
+    failure: usize
+    staging: usize
+    offset: usize
+    hidden: bool
+end transfer
+
+--  A native record travels by address even if it is small or homogeneous.
+--  Address operands are already words in verified IR.
+native_part: (c: context, kind: usize) -> (part: abi.target_part) =
+    part = zeroed
+    part.arm.first_core = 4
+    part.arm.first_vfp = 16
+    part.aggregate = kind == checking.nominal or kind == checking.fixed_array
+    part.indirect = part.aggregate
+    if kind >= 6 and kind <= 20 then
+        part.bytes = u64(frames.target_size(c.plan, kind))
+        part.alignment = part.bytes
+        if kind == 18 or kind == 19 then
+            part.arm.float_kind = kind
+            part.arm.members = 1
+        elsif part.bytes < 4 then
+            part.arm.extension = 1
+            if kind == 11 or kind == 12 then
+                part.arm.extension = 2
+            end if
+        end if
+    end if
+end native_part
+
+--  A stored result is absent from the instruction's scalar kind. Recover
+--  it from the declaration, callable descriptor or evidence table.
+answer_kind: (c: context, id: usize) -> (kind: usize) =
+    r: lowering.item = c.plan.r
+    kind = r.kind
+    return when id == 0
+    v: lowering.instruction = inst(c, id)
+    t: lowering.table = c.plan.t
+    w: checking.table = c.plan.w
+    if v.op == lowering.call then
+        kind = t.items[usize(v.payload) - 1].kind
+        return
+    end if
+    kind = v.kind
+    return when kind <> 3
+    if v.payload <> 0 then
+        sig: usize = usize(v.payload)
+        results: usize = checking.child(w, checking.signature_node(w, sig), 1)
+        return when results == 0
+        count: usize = w.store.items[results - 1].slots
+        if count > 1 then
+            kind = checking.nominal
+        elsif count == 1 then
+            shape: usize = checking.signature_part(w, sig, checking.child(w, results, 1))
+            kind = lowering.sh_carrier(w.rows[shape].kind)
+        end if
+    else
+        mut fn: lowering.instruction = inst(c, operand(c, id, 1))
+        if fn.op == lowering.load then
+            mut i: usize = operand(c, id, 1)
+            while i > 1 do
+                dec i
+                store: lowering.instruction = inst(c, i)
+                if store.op == lowering.store and store.payload == fn.payload then
+                    fn = inst(c, operand(c, i, 1))
+                    break
+                end if
+            end while
+        end if
+        if fn.op == 60 then
+            kind = t.items[usize(fn.payload) - 1].kind
+        elsif fn.op == 63 then
+            source: usize = verifier.calls_witness(w, t, fn.payload)
+            kind = t.items[verifier.calls_entry(w, t, fn, source) - 1].kind
+        end if
+    end if
+end answer_kind
+
+public source: (c: context, id: usize, p: transfer, index: usize) -> (key: usize) =
+    mut n: usize = index
+    if p.hidden then
+        inc n
+    end if
+    key = 0
+    return when n == 0
+    if id == 0 then
+        key = lowering.parameter(c.plan.t, c.plan.r, n)
+    else
+        key = operand(c, id, n + p.offset)
+    end if
+end source
+
+public transport: (c: context, id: usize, parts: []mut abi.target_part, limit: u64) -> (p: transfer) ! abi.invalid | abi.stack_limit | syntax.no_room =
+    p = zeroed
+    r: lowering.item = c.plan.r
+    mut count: usize = r.parameters
+    if id <> 0 then
+        v: lowering.instruction = inst(c, id)
+        if v.op == 67 then
+            p.callee = 4
+            p.offset = 1
+        end if
+        p.failure = v.extra
+        count = v.count - p.offset
+    end if
+    p.bank = try abi.target_plan(c.plan.w, c.plan.t, r, id, c.vfp, parts, limit)
+    if p.bank.present then
+        p.hidden = parts[0].aggregate
+    else
+        fail syntax.no_room when lenof parts == 0
+        parts[0] = native_part(c, answer_kind(c, id))
+        p.hidden = parts[0].aggregate
+        if p.hidden then
+            fail abi.invalid when count == 0
+            dec count
+        end if
+        fail syntax.no_room when count >= lenof parts
+        mut i: usize = 0
+        while i < count do
+            inc i
+            key: usize = source(c, id, p, i)
+            if id == 0 then
+                parts[i] = native_part(c, c.plan.t.slots[r.slot_base + key - 1].kind)
+            else
+                parts[i] = native_part(c, c.plan.t.values[r.value_base + key - 1].kind)
+            end if
+        end while
+        p.bank = try abi.arm32_assign(parts[0..<count + 1], c.vfp, limit)
+    end if
+    --  Only a by-value C record in core registers needs call staging.
+    mut stage: bool = id == 0
+    mut n: usize = 0
+    while n < p.bank.count do
+        inc n
+        a: abi.target_part = parts[n]
+        stage = stage or (a.aggregate and not a.indirect and a.arm.cores > 0)
+    end while
+    if stage then
+        p.staging = (p.bank.gp + 1) / 2 * 8
+    end if
+end transport
+
+public outcome: type = struct
+    status: usize
+    failed: bool
+    value: usize
+end outcome
+
+public result_for: (c: context, id: usize) -> (p: outcome) =
+    p = zeroed
+    p.status = error_register
+    p.failed = c.plan.t.values[c.plan.r.value_base + id - 1].op == 79
+    kind: usize = c.plan.r.kind
+    if p.failed or (kind >= 6 and kind <= 20) then
+        p.value = operand(c, id, 1)
+    elsif kind == checking.nominal or kind == checking.fixed_array then
+        p.value = c.plan.r.result
+    end if
+end result_for

@@ -1,0 +1,137 @@
+import compiler/landin/lowering
+
+free_one: (c: context, reg: usize, p: usize, finish: usize) -> (yes: bool) =
+    yes = reg <> 0 and c.regs[reg].busy <= p and c.regs[reg].upcoming > finish
+end free_one
+
+free_register: (c: context, kind: usize, p: usize, first: usize, finish: usize) -> (reg: usize) =
+    mut n: usize = 0
+    reg = offer(c, kind, n)
+    while reg <> 0 do
+        if free_one(c, reg, p - 1, finish) and fits(c, reg, kind, first, finish) then
+            return when not pair(c, kind)
+            high: usize = partner(reg)
+            if free_one(c, high, p - 1, finish) then
+                --  Do not add two saves just for one adjacent reader.
+                return when first == p or finish > first or c.regs[reg].held or c.regs[high].held
+            end if
+        end if
+        inc n
+        reg = offer(c, kind, n)
+    end while
+end free_register
+
+hold: (c: context, reg: usize, finish: usize, value: bool) -> none =
+    return when reg == 0
+    c.regs[reg].held = true
+    c.regs[reg].busy = later(c.regs[reg].busy, finish)
+    if value then
+        c.regs[reg].value_until = later(c.regs[reg].value_until, finish)
+    end if
+end hold
+
+free_after: (c: context, reg: usize, p: usize, finish: usize) -> (yes: bool) =
+    yes = (c.regs[reg].busy == p or p == finish) and c.regs[reg].upcoming > finish
+end free_after
+
+open_store: (c: context, id: usize, p: usize) -> none =
+    key: usize = c.plan.values[id - 1].opening
+    return when key == 0
+    i: usize = key - 1
+    kind: usize = c.plan.t.slots[c.plan.r.slot_base + i].kind
+    return when offer(c, kind, 0) == 0
+    finish: usize = c.s.slots[i].last
+    mut reg: usize = c.plan.values[operand(c, id, 1) - 1].reg
+    if not fits(c, reg, kind, p, finish) or not free_after(c, reg, p, finish) or (pair(c, kind) and not free_after(c, partner(reg), p, finish)) then
+        reg = free_register(c, kind, p, p, finish)
+    end if
+    return when reg == 0
+    c.plan.slots[i].reg = reg
+    c.slots[i].first = p
+    c.slots[i].last = finish
+    hold(c, reg, finish, false)
+    if pair(c, kind) then
+        c.slots[i].high = partner(reg)
+        hold(c, partner(reg), finish, false)
+    end if
+end open_store
+
+into: (c: context, reg: usize, key: usize, p: usize, finish: usize) -> (yes: bool) =
+    state: register_state = c.regs[reg]
+    yes = state.busy < p and state.upcoming == finish and state.owner == key
+end into
+
+--  A pair may replace the slot at its first store even if it is read
+--  again. No intervening read may need the old contents of either word.
+replacement: (c: context, id: usize, p: usize, finish: usize, kind: usize) -> (reg: usize) =
+    reg = 0
+    mut at: usize = finish
+    if pair(c, kind) then
+        at = p + 1
+        while at < finish do
+            reader: usize = c.s.sequence[at - 1]
+            op: lowering.instruction = inst(c, reader)
+            break when op.op == lowering.store and operand(c, reader, 1) == id
+            inc at
+        end while
+    elsif not c.speed then
+        return
+    end if
+    user: lowering.instruction = inst(c, c.s.sequence[at - 1])
+    return when user.op <> lowering.store
+    key: usize = usize(user.payload)
+    s: place = c.slots[key - 1]
+    low: usize = c.plan.slots[key - 1].reg
+    return when not c.plan.slots[key - 1].placed or s.first > p or s.last < finish
+    return when c.regs[low].value_until > p or (s.high <> 0 and c.regs[s.high].value_until > p)
+    return when not fits(c, low, kind, p + 1, finish)
+    mut j: usize = p + 1
+    while j <= finish do
+        other: usize = c.s.sequence[j - 1]
+        v: lowering.instruction = inst(c, other)
+        if j < at then
+            return when (v.op == lowering.load or v.op == lowering.store) and v.payload == u128(key)
+            mut n: usize = 0
+            while n < v.count do
+                inc n
+                mut arg: usize = operand(c, other, n)
+                if c.values[arg - 1].widened <> 0 then
+                    arg = c.values[arg - 1].widened
+                end if
+                if arg <> id then
+                    a: usize = c.plan.values[arg - 1].reg
+                    b: usize = c.values[arg - 1].high
+                    return when a == low or (s.high <> 0 and a == s.high) or (b <> 0 and (b == low or b == s.high))
+                end if
+            end while
+        elsif j > at then
+            return when v.op == lowering.store and v.payload == u128(key) and operand(c, other, 1) <> id
+        end if
+        inc j
+    end while
+    reg = low
+end replacement
+
+choose: (c: context, id: usize, p: usize, finish: usize) -> (reg: usize) =
+    v: lowering.instruction = inst(c, id)
+    if v.op == lowering.load then
+        i: usize = usize(v.payload) - 1
+        reg = c.plan.slots[i].reg
+        s: place = c.slots[i]
+        if fits(c, reg, v.kind, p + 1, finish) then
+            return when finish <= c.s.values[id - 1].written_after and finish <= s.last
+            return when s.last == p and free_one(c, reg, p, finish) and (s.high == 0 or free_one(c, s.high, p, finish))
+        end if
+    end if
+    user: lowering.instruction = inst(c, c.s.sequence[finish - 1])
+    if user.op == lowering.store then
+        key: usize = usize(user.payload)
+        reg = c.plan.slots[key - 1].reg
+        high: usize = c.slots[key - 1].high
+        return when fits(c, reg, v.kind, p + 1, finish) and into(c, reg, key, p, finish) and (high == 0 or into(c, high, key, p, finish))
+    end if
+    reg = replacement(c, id, p, finish, v.kind)
+    c.values[id - 1].replaces = reg <> 0
+    return when reg <> 0
+    reg = free_register(c, v.kind, p, p + 1, finish)
+end choose
