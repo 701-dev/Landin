@@ -86,6 +86,22 @@ flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, act
     try report_values(w, code, part, other, false, brief, u64(actual), u64(expected))
 end flow_detail
 
+--  A conflict on the source of a traversal is live on a back
+--  edge or at a later read of its element. Exits carry neither.
+walked_loan: usize = 19
+walked_invalid: usize = 20
+
+check_walk: (w: table, state: usize, binder: usize) -> none ! syntax.no_room =
+    mut i := state
+    while i > 1 do
+        f := w.facts[i]
+        if f.tag == walked_invalid and f.place == binder then
+            try flow_detail(w, 315, f.site, f.source, false, f.field, traversal_owner(w, binder))
+        end if
+        i = f.next
+    end while
+end check_walk
+
 read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     root: usize = place_root(w, part)
     return when e.quiet <> 0 or e.state == 0
@@ -127,6 +143,7 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
         end if
         i = f.next
     end while
+    if traversal_alias(w, root) then try check_walk(w, e.state, root) end if
 end read_place
 
 --  Delay a conflict with a named loan until the next reachable
@@ -139,6 +156,8 @@ lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mo
         f: fact = w.facts[i]
         if f.tag == loan_ref and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
             state = try push_field(w, state, invalidated, f.place, 0, part, formal)
+        elsif f.tag == walked_loan and overlaps(w, loan_path(w, f.source), loan_path(w, part)) then
+            state = try push_field(w, state, walked_invalid, f.place, f.site, part, formal)
         end if
         i = f.next
     end while

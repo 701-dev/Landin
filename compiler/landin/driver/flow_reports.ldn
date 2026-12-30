@@ -66,7 +66,7 @@ flow_report: (w: checking.table, index: usize, errors: hosted.output) -> (handle
     elsif code == 302 then
         try assignment_report(w, issue, errors, a, b, key, other)
     elsif code == 303 or code == 337 then
-        try place_report(w, issue, errors, key, other)
+        try place_report(w, issue, errors, key, if a == 0 then other else a end if, b)
     elsif code == 331 or code == 332 then
         try control_report(w, issue, errors, key, other)
     elsif code == 313 then
@@ -91,12 +91,12 @@ escape_report: (w: checking.table, issue: modules.issue, errors: hosted.output, 
         try hosted.append(errors, "this returned reference still has frame origin")
     elsif origin == 0 then
         try hosted.append(errors, "this frame-origin reference is kept in storage declared before it, which it may not outlive")
-    elsif origin == checking.frame_origin then
-        if other <> 0 and w.store.items[other - 1].thread <> 0 then
+    elsif origin == checking.thread_origin then
             try hosted.append(errors, "this address of a thread's `link(thread)` instance cannot be kept in module storage")
             try flow_labels(w, issue, errors, "the module binding every thread reads", "D772: an instance ends with its thread, and another thread could read the address after it; keep it in a local, or pass it as an argument")
             return
-        elsif formal == 0 then
+    elsif origin == checking.frame_origin then
+        if formal == 0 then
             try hosted.append(errors, "this frame-origin reference cannot be stored in storage outside this frame")
         elsif w.store.items[formal - 1].escapes <> 0 then
             try hosted.append(errors, "this frame-origin reference cannot be retained beyond the call")
@@ -111,7 +111,11 @@ escape_report: (w: checking.table, issue: modules.issue, errors: hosted.output, 
         try hosted.append(errors, "this parameter is non-escaping, so its reference cannot be kept in another parameter's storage")
     end if
     try flow_labels(w, issue, errors, "the shorter-lived reference source", "[0770]/[0780]: frame references cannot escape and a retained parameter is declared `escaping`")
-    if origin == 0 then
+    if formal <> 0 and other <> 0 and w.store.items[other - 1].kind == syntax.k_parameter and w.store.items[other - 1].convention == 1 then
+        try hosted.append(errors, ", here `escaping inout ")
+        try hosted.append(errors, flow_name(w, other))
+        try hosted.append(errors, ":`")
+    elsif origin == 0 then
         if formal == 0 then
             try hosted.append(errors, "; return a view of caller-supplied storage and declare the result `from` that parameter")
         else
@@ -173,15 +177,10 @@ loan_report: (w: checking.table, issue: modules.issue, errors: hosted.output, fo
     end if
     sink_mode := w.store.items[formal - 1].convention == 2
     param := flow_name(w, formal)
-    named := w.store.items[holder - 1].kind <> syntax.k_call and w.store.items[holder - 1].kind <> syntax.k_labeled_application
     call := w.store.items[holder - 1]
+    loop_view := call.kind == syntax.k_for_statement
+    named := not loop_view and call.kind <> syntax.k_call and call.kind <> syntax.k_labeled_application
     same_call := not named and issue.start >= call.first and issue.stop <= call.limit
-    mut loop_view: bool = false
-    if not named and other <> 0 then
-        tree := w.store.trees[issue.related - 1]
-        parent := (syntax.enclosing(w.store, tree, other - tree.start) else 0)
-        loop_view = parent <> 0 and w.store.items[tree.start + parent - 1].kind == syntax.k_for_statement
-    end if
     if sink_mode then
         try hosted.append(errors, "this argument is passed `sink`, so the call may take its storage while ")
     else
@@ -288,7 +287,7 @@ assignment_report: (w: checking.table, issue: modules.issue, errors: hosted.outp
     try flow_labels(w, issue, errors, "declared here with no value", "[1910]: a name must be assigned on every path; only written Boolean literals fix an `if` condition for this check")
 end assignment_report
 
-place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize) -> none ! failure =
+place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, key: usize, other: usize, formal: usize) -> none ! failure =
     mut k: usize = 0
     mut related: usize = 0
     if key <> 0 then k = w.store.items[key - 1].kind end if
@@ -300,12 +299,15 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
         elsif related == syntax.k_parameter then
             try hosted.append(errors, "a `sink` argument must be a place rooted in a binding, without a dereference or computed index")
             try flow_labels(w, issue, errors, "this `sink` parameter", "[0910]: this is the boundary at which one consumed place remains provable")
+            mut matched: bool = false
             if key <> 0 and w.meanings[key - 1].bound <> 0 then
                 decl := checking.declared(w, w.meanings[key - 1].bound)
                 if w.store.items[decl - 1].kind == syntax.k_match_binding then
+                    matched = true
                     try hosted.append(errors, "; a `ptr` arm that consumes the matched place binds it as `ptr (sink l)` (D433)")
                 end if
             end if
+            if not matched then try hosted.append(errors, "; copy the value into a local binding first and pass that") end if
         elsif related == syntax.k_address_of then
             try hosted.append(errors, "a utf8 index decodes a codepoint value, which has no address")
             try flow_labels(w, issue, errors, "the address operation", "[0610]: take the address of a byte in the text's []u8 view instead")
@@ -329,7 +331,8 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
         end if
     else
         snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.related)
-        name := snap.text[issue.start..<issue.stop]
+        mut name := snap.text[issue.start..<issue.stop]
+        if related == syntax.k_recovery_clause then name = flow_name(w, other) end if
         try hosted.append(errors, "`")
         try hosted.append(errors, name)
         if related == syntax.k_parameter then
@@ -337,6 +340,13 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
             try flow_labels(w, issue, errors, "declared here", "[1900]: to change a copy, copy the value into a `mut` local; to change the caller's place, declare the parameter `inout`")
         else
             try hosted.append(errors, "` is not mutable, so it may not be written")
+            if formal <> 0 and w.rows[w.rows[key].typed].kind == checking.slice and w.rows[w.rows[key].typed].writable <> 0 then
+                try flow_labels(w, issue, errors, "declared here", "[0900]: `inout` lets the callee replace the caller's slice, so the binding passed must be `mut`. A `[]mut` parameter writes the elements without it: remove `inout` from the parameter, or declare `")
+                try hosted.append(errors, name)
+                try hosted.append(errors, "` with `mut` if the callee does replace the slice.
+  = help (guess): remove `inout`")
+                return
+            end if
             try flow_labels(w, issue, errors, "declared here", "[1900]: mutable bindings, named returns and `inout` parameters may be written")
             if related == syntax.k_binding then
                 try hosted.append(errors, "\n  = help (guess): declare `")

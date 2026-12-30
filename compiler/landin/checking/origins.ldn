@@ -1,6 +1,8 @@
 import compiler/landin/syntax
 
 public frame_origin: usize = frame_ref
+public thread_origin: usize = 18
+
 --  References are leaves for containment. A writable destination
 --  can also be reached through a read-only outer pointer.
 carries: (w: table, id: usize, writable: bool, depth: usize) -> (yes: bool) =
@@ -195,7 +197,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         if keep then
             --  A partial write loses the original split into results.
             mut field: usize = f.field
-            if root <> 0 and f.place == root and f.tag <> alias_storage then
+            if root <> 0 and f.place == root and f.tag <> alias_storage and f.tag <> invalidated and f.tag <> walked_invalid then
                 field = 0
             end if
             set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
@@ -253,7 +255,8 @@ retention: (w: table, e: edge, refs: usize, dest: usize, site: usize, formal: us
             cause: usize = escape_cause(w, f.source, formal, dest)
             --  Distinguish a store, an escaping call and retention into
             --  another parameter even when all point to the same source.
-            try report_values(w, 314, site, cause, false, false, u64(f.tag), u64(formal))
+            tag := if w.store.items[f.source - 1].thread <> 0 then thread_origin else f.tag end if
+            try flow_detail(w, 314, site, cause, false, tag, formal)
             return
         end if
         i = f.next
@@ -353,7 +356,7 @@ store_value: (w: table, e: edge, part: usize, site: usize, dest: usize) -> (stat
         f: fact = w.facts[i]
         if f.tag == frame_ref then
             state = try write_place(w, state, f.source, e.value, site, true)
-        elsif f.tag <> loan_ref and f.tag <> payload_ref and f.tag <> payload_read then
+        elsif f.tag <> loan_ref and f.tag <> payload_ref and f.tag <> payload_read and f.tag <> raw_ref then
             try retention(w, e, e.value, f.source, site, 0)
         end if
         i = f.next
