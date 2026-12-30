@@ -1,0 +1,129 @@
+--  One observer per compilation. The calling stage supplies the events,
+--  including the parsing batches nested in loading. Row and step storage
+--  are disjoint from the final report. Discard the observer on failure.
+import compiler/landin/processes
+import core/mem
+import core/text
+
+public times: type = struct
+    scanning: i64
+    parsing: i64
+end times
+
+public observer: type = struct
+    enabled: bool
+    rows: text.builder
+    steps: text.builder
+    sources: []mut times
+    started: i64
+    batch: i64
+    parsed: i64
+    step: i64
+    emission: i64
+end observer
+
+public start: (enabled: bool, rows: []mut u8, steps: []mut u8, per_source: []mut times)
+              -> (o: observer from rows, steps, per_source) =
+    for i in usize(0)..<lenof per_source do per_source[i] = zeroed end for
+    o = (enabled: enabled, rows: text.over(rows), steps: text.over(steps),
+         sources: per_source, started: 0, batch: 0, parsed: 0, step: 0, emission: 0)
+end start
+
+public failure: type = processes.unavailable | mem.out_of_memory
+
+public began: (inout o: observer, meter: any processes.meter) -> none ! processes.unavailable =
+    return when not o.enabled
+    now := try meter.sample()
+    o.started = now.processor_us
+end began
+
+public parsing_batch: (inout o: observer, meter: any processes.meter, finished: bool)
+                      -> none ! processes.unavailable =
+    return when not o.enabled
+    now := try meter.sample()
+    if finished then
+        o.parsed += now.processor_us - o.batch
+    else
+        o.batch = now.processor_us
+    end if
+end parsing_batch
+
+public scan_started: atom
+public parsing: atom
+public done: atom
+public source_step: type = scan_started | parsing | done
+
+public watch_source: (inout o: observer, meter: any processes.meter, id: usize, event: source_step)
+                     -> none ! failure =
+    return when not o.enabled
+    fail mem.out_of_memory when id == 0 or id > lenof o.sources
+    now := try meter.sample()
+    if event == parsing then
+        o.sources[id - 1].scanning += now.processor_us - o.step
+    elsif event == done then
+        o.sources[id - 1].parsing += now.processor_us - o.step
+    end if
+    o.step = now.processor_us
+end watch_source
+
+--  Only the driver's fixed stage and step names enter these rows.
+end_step: (inout o: observer, now: i64) -> none ! mem.out_of_memory =
+    try text.append_i64(o.steps, now - o.emission)
+    try text.append(o.steps, "}")
+end end_step
+
+public emission_began: (inout o: observer, meter: any processes.meter, name: []u8)
+                       -> none ! failure =
+    return when not o.enabled
+    if text.length(o.steps) == 0 then
+        o.emission = o.started
+    else
+        now := try meter.sample()
+        try end_step(o, now.processor_us)
+        o.emission = now.processor_us
+        try text.append(o.steps, ",")
+    end if
+    try text.append(o.steps, "{\"step\":\"")
+    try text.append(o.steps, name)
+    try text.append(o.steps, "\",\"processor_us\":")
+end emission_began
+
+public ended: (inout o: observer, meter: any processes.meter, name: []u8) -> none ! failure =
+    return when not o.enabled
+    now := try meter.sample()
+    mut spent := now.processor_us - o.started
+    if text.equal_bytes(name, "loading") then
+        spent = if spent > o.parsed then spent - o.parsed else 0 end if
+    elsif text.equal_bytes(name, "syntax") then
+        spent += o.parsed
+        o.parsed = 0
+    end if
+    if text.length(o.rows) > 0 then try text.append(o.rows, ",\n") end if
+    try text.append(o.rows, "    {\"stage\":\"")
+    try text.append(o.rows, name)
+    try text.append(o.rows, "\",\"processor_us\":")
+    try text.append_i64(o.rows, spent)
+    try text.append(o.rows, ",\"peak_kib\":")
+    try text.append_i64(o.rows, now.peak_kib)
+    if text.equal_bytes(name, "emission") and text.length(o.steps) > 0 then
+        try end_step(o, now.processor_us)
+        try text.append(o.rows, ",\"steps\":[")
+        for i in usize(0)..<text.length(o.steps) do
+            bytes := text.used(o.steps)
+            byte := bytes[i]
+            try text.append_byte(o.rows, byte)
+        end for
+        try text.append(o.rows, "]")
+        text.clear(o.steps)
+    end if
+    try text.append(o.rows, "}")
+end ended
+
+--  A refusal during loading prevents the ordinary syntax stage running.
+public loaded: (inout o: observer, meter: any processes.meter, failed: bool) -> none ! failure =
+    try ended(o, meter, "loading")
+    if failed and o.parsed > 0 then
+        try began(o, meter)
+        try ended(o, meter, "syntax")
+    end if
+end loaded

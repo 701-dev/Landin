@@ -1,0 +1,109 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import core/sha2
+import core/text/locations
+import strings/hex
+
+--  D192 takes the IR's caller order. Debugging and panic sites require
+--  every source, including ones no caller value refers to.
+map_rows: (o: hosted.output, f: files, callers: []usize, all_files: bool,
+           panic: bool, path: []mut u8) -> none ! syntax.no_room | locations.outside =
+    count := if all_files or panic then lenof f.slots else lenof callers end if
+    mut base: u64 = 1
+    for i in usize(0)..<count do
+        id := if all_files or panic then i + 1 else callers[i] end if
+        s := try snapshot(f, id)
+        fail locations.outside when id > lenof f.logical
+        mut length: [1]usize = zeroed
+        name: hosted.output = (bytes: path, used: length[0..<1])
+        try recorded_name(name, s.name, f.logical[id - 1])
+        if i > 0 then try hosted.append(o, ",\n") end if
+        try hosted.append(o, "    {\"file_id\": ")
+        try hosted.decimal(o, u128(id))
+        try hosted.append(o, ",\"path_hex\":\"")
+        try encoded(o, path[0..<length[0]])
+        try hosted.append(o, "\",\"source_sha256\":\"")
+        try put_digest(o, f, s)
+        try hosted.append(o, "\"")
+        if panic then
+            --  Five trap families at each byte and at the end of file.
+            fail locations.outside when u64(lenof s.text) >= (0xffffffff - base) / 5
+            try hosted.append(o, ",\"panic_base\": ")
+            try hosted.decimal(o, u128(base))
+            base += 5 * (u64(lenof s.text) + 1)
+            try hosted.append(o, ",\"byte_length\": ")
+            try hosted.decimal(o, u128(lenof s.text))
+            try hosted.append(o, ",\"line_offsets\":[")
+            for j in usize(0)..<lenof s.starts do
+                if j > 0 then try hosted.append(o, ",") end if
+                try hosted.append(o, " ")
+                try hosted.decimal(o, u128(s.starts[j]))
+            end for
+            try hosted.append(o, "]")
+        end if
+        try hosted.append(o, "}")
+    end for
+end map_rows
+
+identity: (o: hosted.output, r: toolchain.request, id: []u8) -> none ! syntax.no_room =
+    return when toolchain.wasm(r)
+    try hosted.append(o, "# Landin caller files ")
+    try hosted.append(o, id)
+    try hosted.append(o, "\n")
+    if modules.same(r.target, "darwin-arm64") then
+        try hosted.append(o, ".section __TEXT,__landin_id,regular,no_dead_strip\n")
+    elsif toolchain.firmware(r) then
+        try hosted.append(o, ".section .landin_id,\"\",%progbits\n")
+    elsif modules.among(r.target, "windows-x86-64 windows-arm64") then
+        try hosted.append(o, ".section .landin,\"dr\"\n")
+    else
+        return
+    end if
+    try hosted.append(o, ".ascii \"")
+    try hosted.append(o, id)
+    try hosted.append(o, "\"\n")
+end identity
+
+finish_hash: (inout state: sha2.state_256, into: []mut u8) -> none ! syntax.no_room =
+    mut raw: [32]u8 = zeroed
+    sha2.finalize_256(state, raw[0..<32])
+    _ = hex.encode(raw[0..<32], into, hex.lower) else begin fail syntax.no_room end
+end finish_hash
+
+--  Map and assembly are disjoint. Reserve the digest fields so even a
+--  large file table needs only one copy. Publish neither result on error.
+--  The returned id goes to the link plan, including on hosted ELF.
+public create_map: (r: toolchain.request, f: files, callers: []usize, panic: bool,
+                    path: []mut u8, assembly: hosted.output, o: hosted.output)
+                   -> (id: []u8 from o) ! syntax.no_room | locations.outside =
+    try hosted.append(o, "{\n  \"build_id\":\"")
+    first := o.used[0]
+    fail syntax.no_room when lenof o.bytes - first < 64
+    o.used[0] += 64
+    try hosted.append(o, "\",\n  \"assembly_sha256\":\"")
+    second := o.used[0]
+    fail syntax.no_room when lenof o.bytes - second < 64
+    o.used[0] += 64
+    try hosted.append(o, "\",\n  \"files\": [\n")
+    start := o.used[0]
+    try map_rows(o, f, callers, r.debug, panic, path)
+    mut build := sha2.new_256()
+    sha2.update_256(build, "Landin caller files\n")
+    sha2.update_256(build, o.bytes[start..<o.used[0]])
+    sha2.update_256(build, "\n")
+    sha2.update_256(build, assembly.bytes[0..<assembly.used[0]])
+    try finish_hash(build, o.bytes[first..<first + 64])
+    try hosted.append(o, "\n  ]\n}\n")
+    id = o.bytes[first..<first + 64]
+    --  Append through a private cursor so a short buffer can be retried
+    --  without ever hashing half an identity as original assembly.
+    mut size: [1]usize = [assembly.used[0]]
+    published: hosted.output = (bytes: assembly.bytes, used: size[0..<1])
+    try identity(published, r, id)
+    mut image := sha2.new_256()
+    sha2.update_256(image, assembly.bytes[0..<size[0]])
+    try finish_hash(image, o.bytes[second..<second + 64])
+    assembly.used[0] = size[0]
+end create_map

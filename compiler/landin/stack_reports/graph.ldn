@@ -1,0 +1,316 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text
+
+function_value: usize = 1
+any_call: usize = 2
+evidence_call: usize = 3
+foreign_call: usize = 4
+recursion: usize = 5
+helper: usize = 6
+assembler_block: usize = 7
+
+spelling: (kind: usize) -> (s: []u8) =
+    if kind == function_value then
+        s = "function value"
+    elsif kind == any_call then
+        s = "any"
+    elsif kind == evidence_call then
+        s = "evidence"
+    elsif kind == foreign_call then
+        s = "foreign"
+    elsif kind == recursion then
+        s = "recursion"
+    elsif kind == helper then
+        s = "helper"
+    else
+        s = "assembly"
+    end if
+end spelling
+
+public opening: type = struct
+    kind: usize
+    within: usize
+    origin: site
+    callee: usize
+    marked: bool
+end opening
+
+public edge: type = struct
+    to: usize
+    origin: site
+    opened: usize
+end edge
+
+public node: type = struct
+    frame: u64
+    own: u64
+    traps: bool
+    switches: bool
+    taken: bool
+    first_edge: usize
+    end_edge: usize
+    first_open: usize
+    end_open: usize
+    visit: usize
+    low: usize
+    component: usize
+    cursor: usize
+    reached: usize
+    offered: usize
+    depth: u64
+    next: usize
+    ending: usize
+end node
+
+--  nodes, path, pending and order each need lenof program.items slots.
+--  Edges and openings grow with resolved calls, including indirect fanout.
+public workspace: type = struct
+    nodes: []mut node
+    path: []mut usize
+    pending: []mut usize
+    order: []mut usize
+    edges: []mut edge
+    openings: []mut opening
+end workspace
+
+graph: type = struct
+    w: workspace
+    edges: usize
+    openings: usize
+    count: usize
+    exposures: usize
+    prepares: bool
+    trap: u64
+    trap_open: bool
+end graph
+
+open: (inout g: graph, kind: usize, id: usize, at: site, callee: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when g.openings == lenof g.w.openings
+    g.w.openings[g.openings] = (kind: kind, within: id, origin: at, callee: callee, marked: false)
+    inc g.openings
+end open
+
+call: (p: program, inout g: graph, id: usize, to: usize, at: site) -> none ! syntax.no_room =
+    mut dest := to
+    if p.items[to].external and lenof p.words[p.items[to].link] <> 0 then
+        for i in usize(1)..<lenof p.items do
+            d := p.items[i]
+            if d.emitted and not d.external and d.exported
+              and modules.same(p.words[d.link], p.words[p.items[to].link]) then
+                dest = i
+                break
+            end if
+        end for
+    end if
+    if p.items[dest].external or not p.items[dest].emitted then
+        try open(g, foreign_call, id, at, to)
+    else
+        fail syntax.no_room when g.edges == lenof g.w.edges
+        g.w.edges[g.edges] = (to: dest, origin: at, opened: 0)
+        inc g.edges
+    end if
+end call
+
+--  A store through an alias can change the slot. Follow unique stores
+--  only to classify an opening, never to prove a single target.
+trace: (p: program, r: item, operand: usize) -> (v: instruction) =
+    v = p.values[operand]
+    for hop in usize(0)..<8 do
+        return when v.op <> load
+        mut stored: usize = 0
+        for pos in r.start..<r.stop do
+            other := p.values[p.order[pos]]
+            if other.op == store and other.slot == v.slot then
+                return when stored <> 0
+                stored = other.operand
+            end if
+        end for
+        return when stored == 0
+        v = p.values[stored]
+    end for
+end trace
+
+--  Stamp with the call instruction's unique id to keep the first
+--  occurrence, including when several tables have the same provider.
+offer: (p: program, inout g: graph, id: usize, index: usize, to: usize) -> none ! syntax.no_room =
+    return when to == 0 or g.w.nodes[to].offered == index
+    return when not p.items[to].emitted and not p.items[to].external
+    v := p.values[index]
+    g.w.nodes[to].offered = index
+    try call(p, g, id, to, v.origin)
+end offer
+
+--  Use the DFS path storage before traversal starts. Address exposure
+--  includes images and external declarations, unlike address_taken.
+expose: (inout g: graph, to: usize) -> none =
+    return when to == 0 or g.w.nodes[to].visit <> 0
+    g.w.nodes[to].visit = 1
+    g.w.path[g.exposures] = to
+    inc g.exposures
+end expose
+
+read_exposures: (p: program, inout g: graph) -> none =
+    for i in usize(1)..<lenof p.items do
+        r := p.items[i]
+        if r.exposed or r.external then
+            expose(g, i)
+        end if
+        expose(g, r.image)
+    end for
+    for target in p.aggregates do
+        expose(g, target)
+    end for
+    for v in p.values do
+        if v.op == function_address then
+            expose(g, v.callee)
+        end if
+    end for
+    for i in usize(0)..<g.exposures do
+        g.w.nodes[g.w.path[i]].visit = 0
+    end for
+end read_exposures
+
+by_signature: (p: program, inout g: graph, id: usize, index: usize) -> none ! syntax.no_room =
+    signature := p.values[index].signature
+    for i in usize(0)..<g.exposures do
+        to := g.w.path[i]
+        if p.items[to].signature == signature then
+            try offer(p, g, id, index, to)
+        end if
+    end for
+    for table in p.tables do
+        for j in table.start..<table.stop do
+            e := p.entries[j]
+            if e.signature == signature then
+                try offer(p, g, id, index, e.target)
+            end if
+        end for
+    end for
+end by_signature
+
+resolve: (p: program, inout g: graph, id: usize, index: usize) -> none ! syntax.no_room =
+    v := p.values[index]
+    f := p.values[v.operand]
+    before := g.edges + g.openings
+    mut kind := function_value
+    if f.op == function_address then
+        try call(p, g, id, f.callee, v.origin)
+    elsif f.op == evidence_function then
+        t := p.tables[f.table]
+        source := p.values[f.operand]
+        if not t.erased and source.op == evidence_address then
+            slot := p.tables[source.table].start + f.which - 1
+            try call(p, g, id, p.entries[slot].target, v.origin)
+        else
+            kind = if t.erased then any_call else evidence_call end if
+            if t.family <> 0 and f.which <> 0 then
+                for other in p.tables do
+                    if other.family == t.family and other.erased == t.erased
+                      and f.which <= other.stop - other.start then
+                        to := p.entries[other.start + f.which - 1].target
+                        try offer(p, g, id, index, to)
+                    end if
+                end for
+            end if
+        end if
+    else
+        source := trace(p, p.items[id], v.operand)
+        if source.op == code_address then
+            kind = foreign_call
+        elsif v.signature <> 0 and not v.c_abi then
+            try by_signature(p, g, id, index)
+            if source.op == evidence_function then
+                kind = if p.tables[source.table].erased then any_call else evidence_call end if
+            end if
+        end if
+    end if
+    if before == g.edges + g.openings then
+        try open(g, kind, id, v.origin, 0)
+    end if
+end resolve
+
+word_byte: (b: u8) -> (yes: bool) =
+    yes = (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 95 or b == 46
+end word_byte
+
+moves_stack: (s: []u8) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < lenof s do
+        start := i
+        while i < lenof s and word_byte(s[i]) do
+            inc i
+        end while
+        if i > start then
+            word: utf8 = (text.from_bytes(s[start..<i]) else "")
+            return when text.starts_with_ascii_caseless(word, "push") or text.starts_with_ascii_caseless(word, "pop")
+            return when text.starts_with_ascii_caseless(word, "call")
+            risks: [16]utf8 = ["enter", "leave", "bl", "blx", "blr", "jal", "jalr", "tail",
+                               "sp", "rsp", "esp", "wsp", "msp", "psp", "r13", "x2"]
+            for risky in risks do
+                return when text.equal_ascii_caseless(word, risky)
+            end for
+        end if
+        inc i
+    end while
+    yes = false
+end moves_stack
+
+read_routine: (p: program, inout g: graph, id: usize, m: machine) -> none ! syntax.no_room =
+    r := p.items[id]
+    body := if r.shared_with == 0 then r else p.items[r.shared_with] end if
+    g.w.nodes[id].frame = body.frame
+    g.w.nodes[id].own = body.stack
+    g.w.nodes[id].traps = body.panic
+    g.w.nodes[id].first_edge = g.edges
+    g.w.nodes[id].first_open = g.openings
+    if body.naked then
+        try open(g, assembler_block, id, r.origin, 0)
+    end if
+    for pos in r.start..<r.stop do
+        index := p.order[pos]
+        v := p.values[index]
+        if v.op == function_address then
+            g.w.nodes[v.callee].taken = true
+        elsif not body.naked then
+            if v.op == direct then
+                try call(p, g, id, v.callee, v.origin)
+            elsif v.op == indirect then
+                try resolve(p, g, id, index)
+            elsif v.op == switch_stack then
+                g.w.nodes[id].switches = true
+            elsif v.op == assembly and moves_stack(p.words[v.expanded]) then
+                try open(g, assembler_block, id, v.origin, 0)
+            end if
+        end if
+    end for
+    if body.helpers > 0 then
+        try open(g, helper, id, r.origin, 0)
+    end if
+    if id == p.hosted_entry then
+        if p.initializer <> 0 then
+            try call(p, g, id, p.initializer, r.origin)
+        end if
+        if p.level_check <> 0 then
+            if body.stack < 6 * m.word then
+                g.w.nodes[id].own = 6 * m.word
+            end if
+            try call(p, g, id, p.level_check, r.origin)
+        end if
+    end if
+    g.w.nodes[id].end_edge = g.edges
+    g.w.nodes[id].end_open = g.openings
+end read_routine
+
+prepares_stacks: (p: program) -> (yes: bool) =
+    yes = true
+    for r in p.items do
+        if not r.external then
+            for pos in r.start..<r.stop do
+                return when p.values[p.order[pos]].op == prepare
+            end for
+        end if
+    end for
+    yes = false
+end prepares_stacks

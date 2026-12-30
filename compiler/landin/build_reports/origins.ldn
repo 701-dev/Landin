@@ -1,0 +1,137 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import compiler/landin/toolchain
+import compiler/landin/verifier
+import core/text/locations
+import core/text/scanning
+
+--  Qualified source identifiers are distinct from exported link names.
+--  Module components and identifiers have already passed the scanner.
+name: (o: hosted.output, w: checking.table, f: files, r: lowering.item)
+      -> none ! syntax.no_room | locations.outside =
+    mut decl := r.declaration
+    if decl == 0 then decl = r.template end if
+    if decl == 0 and r.job <> 0 then
+        key := w.work[r.job].routine
+        if key <> 0 then decl = w.meanings[key - 1].declared end if
+    end if
+    return when decl == 0
+    d := w.declarations[decl - 1]
+    fail locations.outside when d.source == 0 or d.source > lenof f.logical
+    path := f.logical[d.source - 1]
+    if lenof path == 0 then
+        try hosted.append(o, "main")
+    else
+        start := o.used[0]
+        try hosted.append(o, path)
+        for i in start..<o.used[0] do
+            if o.bytes[i] == 47 then o.bytes[i] = 46 end if
+        end for
+    end if
+    try hosted.append(o, ".")
+    spelling := scanning.spelling(w.names, d.name) else begin fail locations.outside end
+    try hosted.append(o, spelling)
+end name
+
+why: (reason: usize) -> (s: []u8) =
+    if reason == 0 then
+        s = "--specialize=off makes no evidence call direct"
+    elsif reason == 3 then
+        s = "this instance's address is taken, by a function value, an evidence table or an export, so a caller the compiler cannot see may hand it another table"
+    elsif reason == 2 then
+        s = "a caller hands this instance a table the compiler cannot prove is the one it was made for"
+    elsif reason == 7 then
+        s = "--specialize=auto judged the direct calls not worth the growth at this --optimize; --specialize=all makes them direct"
+    elsif reason == 8 then
+        s = "the proof that this table is constant is one the compiler does not make"
+    else
+        s = "the table this call reads is not one the instance was made with, so it is known only at run time"
+    end if
+end why
+
+indirect: (o: hosted.output, f: files, w: checking.table, t: lowering.table, e: evidence,
+           index: usize, v: lowering.instruction) -> none ! syntax.no_room | locations.outside =
+    r := e.items[index]
+    try hosted.append(o, "\n{\"routine\":\"")
+    try name(o, w, f, r)
+    try number(o, "\",\"source\": ", u128(v.source))
+    if v.source <> 0 then
+        s := try snapshot(f, v.source)
+        place := try sources.position(s, v.first)
+        try number(o, ",\"line\":", u128(place.line))
+        try number(o, ",\"column\":", u128(place.column))
+    end if
+    source := verifier.calls_witness(w, t, v.payload)
+    fail locations.outside when source == 0
+    erased := u128(t.witnesses[source].pair_id) == v.payload
+    if not erased then
+        provider := verifier.calls_entry(w, t, v, source)
+        if provider <> 0 then
+            try hosted.append(o, ",\"provider\":\"")
+            try name(o, w, f, e.items[provider - 1])
+            try hosted.append(o, "\"")
+        end if
+    end if
+    mut message: []u8 = "this routine is no generic instance, and the table it reads is a value here, not one specialization can replace"
+    if erased then
+        message = "it calls through `any`, whose value carries its own table, chosen at run time"
+    elsif r.template <> 0 and lenof e.instances <> 0 then
+        message = why(e.instances[index].reason)
+    elsif e.mode == 0 then
+        message = why(0)
+    end if
+    try word(o, ",\"why\":\"", message)
+    try hosted.append(o, "}")
+end indirect
+
+--  For check-only requests use the same verified items with empty
+--  decision, routine and layout slices. Firmware is the complete object
+--  returned by the limits or post-link measurement producer.
+public json: (o: hosted.output, r: toolchain.request, f: files, w: checking.table,
+              t: lowering.table, e: evidence, firmware: []u8, work: []mut usize)
+             -> none ! syntax.no_room | locations.outside =
+    try hosted.append(o, "{\"schema\":1,\"build\":")
+    try build(o, r, e, work)
+    if lenof firmware > 0 then
+        try hosted.append(o, ",\"firmware\":")
+        try hosted.append(o, firmware)
+    end if
+    if modules.among(r.target, "windows-x86-64 windows-arm64") then
+        try hosted.append(o, ",\"link\":\"kernel32\"")
+    elsif not toolchain.firmware(r) and not modules.same(r.target, "wasm32") then
+        try word(o, ",\"link\":\"", if r.static_link then "static" else "libc" end if)
+    end if
+    try hosted.append(o, ",\"sources\":[\n")
+    try source_rows(o, f)
+    try hosted.append(o, "],\"items\":[\n")
+    for i in usize(0)..<lenof e.items do
+        if i > 0 then try hosted.append(o, ",\n") end if
+        item := e.items[i]
+        try number(o, "{\"item\": ", u128(i + 1))
+        try number(o, ",\"declaration\": ", u128(item.declaration))
+        try hosted.append(o, ",\"name\":\"")
+        try name(o, w, f, item)
+        try number(o, "\",\"source\": ", u128(item.source))
+        try number(o, ",\"first\": ", u128(item.first))
+        try number(o, ",\"last\": ", u128(item.limit))
+        try hosted.append(o, "}")
+    end for
+    try hosted.append(o, "],\"left_indirect\":[")
+    mut first := true
+    for i in usize(0)..<lenof e.items do
+        item := e.items[i]
+        for j in usize(0)..<item.values do
+            v := t.values[item.value_base + j]
+            if v.op == 63 then
+                if not first then try hosted.append(o, ",") end if
+                first = false
+                try indirect(o, f, w, t, e, i, v)
+            end if
+        end for
+    end for
+    try hosted.append(o, "]}\n")
+end json

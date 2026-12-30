@@ -1,0 +1,64 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+public handler_fit: type = struct
+    refused: bool
+    origin: site
+end handler_fit
+
+--  Append the diagnostic only on refusal, preserving the original span
+--  for the caller. Browser handlers run on their own checked panic stack.
+public fit_handler: (p: program, w: workspace, o: hosted.output) -> (fit: handler_fit) ! syntax.no_room =
+    fit = zeroed
+    return when p.handler == 0 or modules.same(p.target, "wasm32-browser") or not prepares_stacks(p)
+    return when not p.items[p.handler].emitted
+    m := facts(p.target, p.float_unit)
+    mut g := try build(p, w, m, true)
+    count := handler_depth(p, g, m)
+    needed := m.before + g.trap
+    return when count == 0 and needed <= m.margin
+    fit.refused = true
+    fit.origin = p.items[p.handler].origin
+    try hosted.append(o, "the panic handler `")
+    try hosted.append(o, name(p, p.handler))
+    if count > 0 then
+        mut i: usize = 0
+        while not w.openings[i].marked do
+            inc i
+        end while
+        first := w.openings[i]
+        if first.origin.source <> 0 then
+            fit.origin = first.origin
+        end if
+        try number(o, "` runs on the margin of a stack it overflowed, ", m.margin)
+        try hosted.append(o, " bytes on ")
+        try hosted.append(o, p.target)
+        try hosted.append(o, ", and its depth cannot be known: its calls reach an opening of kind `")
+        try hosted.append(o, spelling(first.kind))
+        try hosted.append(o, "` in `")
+        try hosted.append(o, name(p, first.within))
+        try hosted.append(o, "`")
+        if first.callee <> 0 then
+            try hosted.append(o, " calling `")
+            try hosted.append(o, name(p, first.callee))
+            try hosted.append(o, "`")
+        end if
+        if count == 2 then
+            try hosted.append(o, " and one more")
+        elsif count > 2 then
+            try number(o, " and ", u64(count - 1))
+            try hosted.append(o, " more")
+        end if
+    else
+        try number(o, "` needs ", needed)
+        try number(o, " bytes below a failed check, more than the ", m.margin)
+        try hosted.append(o, "-byte margin of a prepared stack on ")
+        try hosted.append(o, p.target)
+        try number(o, ": ", m.before)
+        try number(o, " before it and ", g.trap)
+        try hosted.append(o, " for it, by ")
+        try path(o, p, g, p.handler, true)
+    end if
+    try hosted.append(o, " (D474)")
+end fit_handler

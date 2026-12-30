@@ -1,0 +1,78 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/sha2
+import core/text
+import core/text/locations
+import strings/hex
+
+--  Keep the cache with one compilation's immutable snapshots. A path,
+--  even a canonical one, is not a source id.
+public digest: type = struct
+    ready: bool
+    bytes: [32]u8
+end digest
+
+public files: type = struct
+    slots: []sources.record
+    bytes: []u8
+    lines: []usize
+    logical: [][]u8
+    cache: []mut digest
+end files
+
+snapshot: (f: files, id: usize) -> (s: sources.snapshot from f) ! locations.outside =
+    s = try sources.get(f.slots, f.bytes, f.lines, lenof f.slots, id)
+end snapshot
+
+encoded: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
+    n := hex.encode(s, o.bytes[o.used[0]..<lenof o.bytes], hex.lower) else begin
+        fail syntax.no_room
+    end
+    o.used[0] += n
+end encoded
+
+put_digest: (o: hosted.output, f: files, s: sources.snapshot) -> none ! syntax.no_room =
+    index := s.id - 1
+    fail syntax.no_room when index >= lenof f.cache
+    if not f.cache[index].ready then
+        mut state := sha2.new_256()
+        sha2.update_256(state, s.text)
+        sha2.finalize_256(state, f.cache[index].bytes[0..<32])
+        f.cache[index].ready = true
+    end if
+    try encoded(o, f.cache[index].bytes[0..<32])
+end put_digest
+
+--  Debug paths and map paths agree even for a project-supplied library.
+public recorded_name: (o: hosted.output, path: []u8, logical: []u8) -> none ! syntax.no_room =
+    if modules.library_root(logical[0..<mem.find(logical, 47)]) then
+        try hosted.append(o, "/landin-library/")
+        try hosted.append(o, logical)
+        try hosted.append(o, "/")
+        slash := text.find_last_byte(path, 47) else (e)
+            _ = e
+            try hosted.append(o, path)
+            return
+        end
+        try hosted.append(o, path[text.offset(slash) + 1..<lenof path])
+    else
+        try hosted.append(o, path)
+    end if
+end recorded_name
+
+source_rows: (o: hosted.output, f: files) -> none ! syntax.no_room | locations.outside =
+    for i in usize(0)..<lenof f.slots do
+        s := try snapshot(f, i + 1)
+        if i > 0 then try hosted.append(o, ",\n") end if
+        try hosted.append(o, "{\"source\": ")
+        try hosted.decimal(o, u128(s.id))
+        try hosted.append(o, ",\"path_hex\":\"")
+        try encoded(o, s.name)
+        try hosted.append(o, "\",\"sha256\":\"")
+        try put_digest(o, f, s)
+        try hosted.append(o, "\"}")
+    end for
+end source_rows

@@ -1,0 +1,147 @@
+import compiler/landin/firmware
+import compiler/landin/hosted
+import core/mem
+import core/text
+
+--  Program headers are read twice. The first pass validates and measures
+--  them. The second writes load_segments after the totals, in file order.
+segment: type = struct
+    offset: u64
+    virtual: u64
+    physical: u64
+    bytes: u64
+    memory: u64
+end segment
+
+read_segment: (elf: []u8, at: u64) -> (s: segment) ! mem.out_of_bounds =
+    s = (offset: try word(elf, at + 4), virtual: try word(elf, at + 8),
+         physical: try word(elf, at + 12), bytes: try word(elf, at + 16),
+         memory: try word(elf, at + 20))
+end read_segment
+
+region_of: (p: firmware.profile, first: u64, size: u64) -> (i: usize) =
+    i = 0
+    while i < lenof p.regions do
+        return when within(first, size, p.regions[i])
+        inc i
+    end while
+end region_of
+
+extents: type = struct
+    programs: u64
+    count: u64
+    code: u64
+    ram: u64
+    total: u64
+    remaining: u64
+end extents
+
+scan_loads: (elf: []u8, p: firmware.profile, fault: hosted.output) -> (m: extents) ! problem =
+    mut machine: u64 = 40
+    if firmware.is_rv32(p.cpu) then
+        machine = 243
+    elsif firmware.is_xtensa(p.cpu) then
+        machine = 94
+    end if
+    if lenof elf < 52 or not text.equal_bytes(elf[0..<6], "\x7fELF\x01\x01") or
+      try half(elf, 16) <> 2 or try half(elf, 18) <> machine or try word(elf, 20) <> 1 or
+      try half(elf, 40) <> 52 or try half(elf, 42) <> 32 then
+        try deny(fault, "the linked image is not a 32-bit little-endian ELF executable for the profile's core")
+    end if
+    m = zeroed
+    m.programs = try word(elf, 28)
+    m.count = try half(elf, 44)
+    --  Ada reads file positions as Natural, even on a 64-bit host.
+    fail mem.out_of_bounds when m.programs > 0x7fffffff
+    if m.count == 0 or m.programs + 32 * m.count > u64(lenof elf) then
+        try deny(fault, "the linked image's program headers lie outside the file")
+    end if
+    image_at := firmware.image_region(p)
+    flash := p.regions[image_at]
+    ram := p.regions[p.data]
+    budget := firmware.capacity(p)
+    ram_only := p.ram or p.boot == firmware.esp
+    for i in u64(0)..<m.count do
+        h := m.programs + 32 * i
+        if try word(elf, h) == 1 and try word(elf, h + 20) > 0 then
+            s := try read_segment(elf, h)
+            if s.bytes > s.memory or s.offset + s.bytes > u64(lenof elf) then
+                try number(fault, "a load segment at ", s.virtual)
+                try deny(fault, " holds more file bytes than memory, or lies outside the file")
+            end if
+            if ram_only then m.total += s.memory end if
+            runtime := region_of(p, s.virtual, s.memory)
+            if runtime == p.data then
+                past := s.virtual + s.memory - ram.origin
+                if past > budget.static_ram then
+                    try number(fault, "the load segment at ", s.virtual)
+                    try number(fault, " ends past the static RAM limit, ", ram.origin + budget.static_ram)
+                    fail refused
+                end if
+                if past > m.ram then m.ram = past end if
+            elsif runtime == lenof p.regions then
+                try number(fault, "the load segment at ", s.virtual)
+                try deny(fault, " lies in no region of the description")
+            end if
+            if s.bytes > 0 then
+                physical := region_of(p, s.physical, s.bytes)
+                if physical == lenof p.regions or (p.regions[physical].writable and
+                  not ram_only and not firmware.is_xtensa(p.cpu)) then
+                    try number(fault, "the load segment at ", s.virtual)
+                    try number(fault, " has its contents loaded from ", s.physical)
+                    if physical == lenof p.regions then
+                        try deny(fault, ", in no region of the description")
+                    end if
+                    try deny(fault, ", in writable memory, where nothing holds them when reset fills the image (D1359)")
+                end if
+                if physical == image_at then
+                    past := s.physical + s.bytes - flash.origin
+                    if past > m.code then m.code = past end if
+                end if
+            end if
+        end if
+    end for
+    if m.code == 0 then
+        try deny(fault, "the image loads nothing into the region its text is placed in")
+    end if
+    --  Where code, static data and stack share a region, account for the
+    --  higher end and reserve the stack only once.
+    mut occupied := m.code
+    if p.data == image_at and m.ram > occupied then occupied = m.ram end if
+    if p.stack == image_at then occupied += p.reserved end if
+    if occupied < flash.length then m.remaining = flash.length - occupied end if
+end scan_loads
+
+write_loads: (elf: []u8, p: firmware.profile, m: extents, o: hosted.output) -> none ! problem =
+    budget := firmware.capacity(p)
+    if p.ram then
+        try hosted.append(o, "{\"flash_used\":0,\"flash_limit\":0,\"flash_remaining\":0")
+    else
+        try number(o, "{\"flash_used\":", m.code)
+        try number(o, ",\"flash_limit\":", budget.code)
+        try number(o, ",\"flash_remaining\":", m.remaining)
+    end if
+    try number(o, ",\"code_used\":", m.code)
+    try number(o, ",\"ram_layout_used\":", m.total)
+    try hosted.append(o, ",\"load_segments\":[")
+    mut comma := false
+    for i in u64(0)..<m.count do
+        h := m.programs + 32 * i
+        if try word(elf, h) == 1 then
+            s := try read_segment(elf, h)
+            if s.memory > 0 and s.bytes > 0 then
+                if comma then try hosted.append(o, ",") end if
+                comma = true
+                try number(o, "{\"address\":", s.physical)
+                try number(o, ",\"runtime_address\":", s.virtual)
+                try number(o, ",\"file_bytes\":", s.bytes)
+                try number(o, ",\"memory_bytes\":", s.memory)
+                try hosted.append(o, "}")
+            end if
+        end if
+    end for
+    try number(o, "],\"static_ram_used\":", m.ram)
+    try number(o, ",\"static_ram_limit\":", budget.static_ram)
+    try number(o, ",\"static_ram_remaining\":", budget.static_ram - m.ram)
+    try number(o, ",\"stack_reserved\":", p.reserved)
+end write_loads

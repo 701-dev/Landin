@@ -2571,6 +2571,13 @@ tool selection, child environments and working directories, captured
 and attached streams, termination, channel I/O and resource counters.
 It compares the two adapters on Linux, including cleanup after a
 timeout, cancellation or an injected failure.
+The [report comparison](../compiler/landin/report_cases.py) checks
+build decisions, source coordinates, file digests and the identities
+in native assembly and WebAssembly sidecars. Separate comparisons
+cover [stage timing](../compiler/landin/stage_reports_cases.py),
+[stack depths](../compiler/landin/stack_reports_cases.py),
+[firmware measurements](../compiler/landin/firmware_measure_cases.py)
+and [publication after a failure](../compiler/landin/report_publication_cases.py).
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
