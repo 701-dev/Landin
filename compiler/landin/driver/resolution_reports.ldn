@@ -52,7 +52,21 @@ resolution_reports: (host: context, cfg: modules.request, fs: modules.host,
                               try resolution.other_arm(cfg.store, cfg.g, b.target, item.name))
             if issue.code == 201 then try spelling_help(o, data, issue) end if
         elsif issue.code == 696 then
-            try module_message(o, snap, issue, "a module is imported whole", "D1658: import the module and qualify the names it supplies")
+            dep := try syntax.enclosing(cfg.store, t, id)
+            import_node := try syntax.element(cfg.store, t, dep)
+            mut qualifier: usize = 0
+            for j in usize(1)..import_node.slots do
+                part := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, dep, j))
+                break when part.kind == syntax.k_import_selected_name
+                qualifier = part.name
+            end for
+            name := try scanning.spelling(cfg.names, qualifier)
+            try hosted.append(o, "a module is imported whole")
+            try module_label(o, snap, issue)
+            try module_part(o, "  = note: D1658: there are no selected names; import the module and name each member `", name, ".name`\n")
+            if issue.edits > 0 then
+                try module_part(o, "  = help: import the module whole and name each member `", name, ".name`\n")
+            end if
         elsif modules.find_option(cfg.options, cfg.g.used[0].options, item.name) <> 0 then
             try module_part(o, "option `", word, "` is configuration-only")
             try module_label(o, snap, issue)
