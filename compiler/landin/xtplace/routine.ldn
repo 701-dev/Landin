@@ -1,0 +1,205 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  One assembly-free routine. The caller supplies lengths for the
+--  text and line buffers, initially zero, and the declared widths
+--  of v0 onwards (zero means no declaration).
+public line: type = struct
+    first: usize
+    limit: usize
+    logical: bool
+end line
+
+public routine: type = struct
+    bytes: []mut u8
+    lines: []mut line
+    used: []mut usize
+    widths: []u8
+end routine
+
+trim: (s: []u8) -> (t: []u8 from s) =
+    mut a: usize = 0
+    mut b: usize = lenof s
+    while a < b and (s[a] == 32 or s[a] == 9) do
+        inc a
+    end while
+    while b > a and (s[b - 1] == 32 or s[b - 1] == 9) do
+        dec b
+    end while
+    t = s[a..<b]
+end trim
+
+opcode: (s: []u8) -> (op: []u8 from s) =
+    mut i: usize = 0
+    while i < lenof s and s[i] <> 32 do
+        inc i
+    end while
+    op = s[0..<i]
+end opcode
+
+append: (r: routine, s: []u8, logical: bool, indent: bool) -> none ! syntax.no_room =
+    first: usize = r.used[0]
+    mut pos: usize = first
+    fail syntax.no_room when r.used[1] >= lenof r.lines
+    if indent then
+        fail syntax.no_room when pos >= lenof r.bytes
+        r.bytes[pos] = 9
+        inc pos
+    end if
+    fail syntax.no_room when lenof s > lenof r.bytes - pos
+    mut i: usize = 0
+    while i < lenof s do
+        r.bytes[pos] = s[i]
+        inc pos
+        inc i
+    end while
+    item: line = (first: first, limit: pos, logical: logical)
+    r.lines[r.used[1]] = item
+    inc r.used[1]
+    r.used[0] = pos
+end append
+
+public add_line: (r: routine, s: []u8) -> none ! syntax.no_room =
+    try append(r, s, false, false)
+end add_line
+
+--  The generic emitter can combine instructions and directives.
+--  Only the directives valid for native assembly survive.
+public add: (r: routine, s: []u8) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < lenof s do
+        first: usize = i
+        while i < lenof s and s[i] <> 10 do
+            inc i
+        end while
+        t: []u8 = trim(s[first..<i])
+        if lenof t > 0 then
+            if t[0] == 46 then
+                op: []u8 = opcode(t)
+                if not modules.among(op, ".option .attribute") and not (lenof op >= 4 and modules.same(op[0..<4], ".cfi")) then
+                    try append(r, t, false, true)
+                end if
+            else
+                try append(r, t, true, false)
+            end if
+        end if
+        inc i
+    end while
+end add
+
+public text: (r: routine, i: usize) -> (s: []u8 from r) =
+    item: line = r.lines[i]
+    s = r.bytes[item.first..<item.limit]
+end text
+
+--  The input lines and their operands are zero-based. Block, global
+--  and node numbers start at one so zero can mean absent. An operand
+--  range consists of the reads followed by the writes.
+public instruction: type = struct
+    kind: usize
+    first: usize
+    split: usize
+    limit: usize
+    target: usize
+    opened: usize
+    calls: usize
+    dead: bool
+    tested: bool
+    tests: usize
+    folded: usize
+    amount: i128
+end instruction
+
+public operand: type = struct
+    word: usize
+    slot: usize
+    node: usize
+end operand
+
+public block: type = struct
+    first: usize
+    limit: usize
+    chain: usize
+    incoming: usize
+end block
+
+public word: type = struct
+    dense_index: usize
+    stamp: usize
+    global_id: usize
+    current: usize
+    needs: bool
+    offset: usize
+end word
+
+public node: type = struct
+    parent: usize
+    number: usize
+    forced: bool
+    first: usize
+    last: usize
+    weight: usize
+    reads: usize
+    defs: usize
+    defined_at: usize
+    crosses: bool
+    hint: usize
+    partner_a: usize
+    partner_b: usize
+    owner: usize
+    shared: bool
+    reg: usize
+    link: usize
+end node
+
+--  Scratch can be reused between routines. The indexed word table
+--  covers x0..x31 and all referenced values. Incoming holds one node
+--  number per live block/word pair. Live holds packed rows plus one
+--  scratch row. Heads serves first as the label table, then as the
+--  interval buckets (two entries per line).
+public storage: type = struct
+    steps: []mut instruction
+    args: []mut operand
+    blocks: []mut block
+    words: []mut word
+    dense: []mut usize
+    globals: []mut usize
+    live: []mut u64
+    incoming: []mut usize
+    nodes: []mut node
+    heads: []mut usize
+end storage
+
+counts: type = struct
+    args: usize
+    blocks: usize
+    words: usize
+    globals: usize
+    stride: usize
+    nodes: usize
+end counts
+
+public plan: type = struct
+    low: usize
+    saves_a7: bool
+    a7_home: usize
+    registers: usize
+    placed: bool
+    far: bool
+    records: usize
+end plan
+
+unplaced: atom
+public invalid: atom
+
+plain: usize = 0
+branch: usize = 1
+jump: usize = 2
+stop: usize = 3
+call: usize = 4
+enter: usize = 5
+leave: usize = 6
+
+terminator: (kind: usize) -> (yes: bool) =
+    yes = kind == jump or kind == stop or kind == leave
+end terminator

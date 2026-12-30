@@ -1,0 +1,193 @@
+--  Big-endian comparison boundary for one buffered routine. Output
+--  starts with the prologue inputs and register count. The remaining
+--  bytes are a complete selector request, including jump compaction.
+import compiler/landin/syntax
+import compiler/landin/xtplace
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+byte: () -> (n: usize) ! xtplace.invalid =
+    ch: i32 = getchar()
+    fail xtplace.invalid when ch < 0
+    n = usize(ch)
+end byte
+
+half: () -> (n: usize) ! xtplace.invalid =
+    high: usize = try byte()
+    n = high * 256 + try byte()
+end half
+
+word: () -> (n: usize) ! xtplace.invalid =
+    high: usize = try half()
+    n = high * 65536 + try half()
+end word
+
+put: (n: usize) -> none =
+    _ = putchar(i32(n % 256))
+end put
+
+put_word: (n: usize) -> none =
+    put(n / 16777216)
+    put(n / 65536)
+    put(n / 256)
+    put(n)
+end put_word
+
+put_amount: (amount: i128) -> none =
+    mut n: i128 = amount
+    if n < 0 then
+        n = n + 18446744073709551616
+    end if
+    put_word(usize(n / 4294967296))
+    put_word(usize(n % 4294967296))
+end put_amount
+
+put_text: (s: []u8) -> none =
+    put(lenof s / 256)
+    put(lenof s)
+    mut i: usize = 0
+    while i < lenof s do
+        put(usize(s[i]))
+        inc i
+    end while
+end put_text
+
+record: (r: xtplace.routine, w: xtplace.storage, p: xtplace.plan, i: usize) -> none ! syntax.no_room =
+    if not r.lines[i].logical then
+        put(0)
+        put_text(xtplace.text(r, i))
+        return
+    end if
+    mut bindings: [12]xtplace.binding = zeroed
+    s: xtplace.step = try xtplace.bindings(r, w, p, i, bindings[0..<12])
+    return when s.skip
+    if s.folded <> 0 then
+        put(2)
+    elsif s.compared <> 0 then
+        put(3)
+    else
+        put(1)
+    end if
+    put_text(xtplace.text(r, i))
+    if s.folded <> 0 then
+        put(s.folded)
+        put_amount(s.amount)
+    elsif s.compared <> 0 then
+        put_text(xtplace.text(r, s.compared - 1))
+    end if
+    put(s.count)
+    mut j: usize = 0
+    while j < s.count do
+        b: xtplace.binding = bindings[j]
+        put(b.slot)
+        put_word(b.word)
+        put(b.reg)
+        put(b.width)
+        put_word(usize(b.offset))
+        inc j
+    end while
+end record
+
+write: (r: xtplace.routine, w: xtplace.storage, p: xtplace.plan, serial: usize, extent: usize) -> none ! syntax.no_room | xtplace.invalid =
+    frame: usize = (p.low + extent + 48 + 15) / 16 * 16
+    fail xtplace.invalid when frame > 4294967295
+    mut i: usize = 0
+    while i < r.used[1] do
+        fail xtplace.invalid when r.lines[i].limit - r.lines[i].first > 65535
+        inc i
+    end while
+    put_word(p.low)
+    if p.saves_a7 then
+        put(1)
+    else
+        put(0)
+    end if
+    put_word(p.a7_home)
+    put_word(p.registers)
+    if p.placed then
+        put(2)
+    else
+        put(1)
+    end if
+    if p.far then
+        put(3)
+    else
+        put(2)
+    end if
+    put_word(frame)
+    put_word(serial)
+    put_word(p.records)
+    i = 0
+    while i < r.used[1] do
+        try record(r, w, p, i)
+        inc i
+    end while
+end write
+
+--  This process reads just one routine. Keep the comparison buffers
+--  in zero-initialized static storage so the stress cases use only
+--  the pages they touch and do not require a larger native stack.
+mut source: [16777216]u8 = zeroed
+mut lines: [262144]xtplace.line = zeroed
+mut steps: [150000]xtplace.instruction = zeroed
+mut args: [1800000]xtplace.operand = zeroed
+mut blocks: [150001]xtplace.block = zeroed
+mut words: [262176]xtplace.word = zeroed
+mut dense: [262176]usize = zeroed
+mut globals: [262177]usize = zeroed
+mut live: [1200000]u64 = zeroed
+mut incoming: [1048576]usize = zeroed
+mut nodes: [2097152]xtplace.node = zeroed
+mut heads: [300000]usize = zeroed
+
+read: (r: xtplace.routine, count: usize) -> none ! syntax.no_room | xtplace.invalid =
+    mut buf: [65536]u8 = zeroed
+    mut i: usize = 0
+    while i < count do
+        kind: usize = try byte()
+        fail xtplace.invalid when kind > 1
+        limit: usize = try half()
+        mut j: usize = 0
+        while j < limit do
+            buf[j] = u8(try byte())
+            inc j
+        end while
+        if kind == 0 then
+            try xtplace.add_line(r, buf[0..<limit])
+        else
+            try xtplace.add(r, buf[0..<limit])
+        end if
+        inc i
+    end while
+    fail xtplace.invalid when getchar() >= 0
+end read
+
+run: () -> (status: i32) ! syntax.no_room | xtplace.invalid =
+    serial: usize = try word()
+    extent: usize = try word()
+    homes: usize = try word()
+    mut widths: [262144]u8 = zeroed
+    fail xtplace.invalid when homes > lenof widths
+    mut i: usize = 0
+    while i < homes do
+        widths[i] = u8(try byte())
+        inc i
+    end while
+    count: usize = try word()
+    mut used: [2]usize = zeroed
+    r: xtplace.routine = (bytes: source[0..<16777216], lines: lines[0..<262144], used: used[0..<2], widths: widths[0..<homes])
+    try read(r, count)
+    mut positions: usize = 2 * used[1]
+    if positions > lenof heads then
+        positions = lenof heads
+    end if
+    w: xtplace.storage = (steps: steps[0..<150000], args: args[0..<1800000], blocks: blocks[0..<150001], words: words[0..<262176], dense: dense[0..<262176], globals: globals[0..<262177], live: live[0..<1200000], incoming: incoming[0..<1048576], nodes: nodes[0..<2097152], heads: heads[0..<positions])
+    p: xtplace.plan = try xtplace.place(r, w)
+    try write(r, w, p, serial, extent)
+    status = 0
+end run
+
+public main: () -> (code: i32) =
+    code = run() else 2
+end main

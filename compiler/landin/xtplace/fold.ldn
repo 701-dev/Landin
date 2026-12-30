@@ -1,0 +1,166 @@
+import compiler/landin/modules
+
+--  Only decimal literals shorter than 18 characters are candidates.
+unknown: i128 = 100000000000000000
+
+literal: (s: []u8) -> (value: i128) =
+    value = unknown
+    return when lenof s == 0 or lenof s >= 18
+    mut i: usize = 0
+    if s[0] == 45 then
+        inc i
+    end if
+    return when i == lenof s
+    mut n: i128 = 0
+    while i < lenof s do
+        return when s[i] < 48 or s[i] > 57
+        n = n * 10 + i128(s[i] - 48)
+        inc i
+    end while
+    value = n
+    if s[0] == 45 then
+        value = -n
+    end if
+end literal
+
+constant_of: (r: routine, w: storage, id: usize) -> (value: i128) =
+    value = unknown
+    mut k: usize = id
+    mut depth: usize = 0
+    while depth <= 8 do
+        v: node = w.nodes[k]
+        return when v.defs <> 1 or v.forced
+        s: []u8 = text(r, v.defined_at)
+        op: []u8 = opcode(s)
+        if modules.same(op, "li") then
+            f: fields = split(s)
+            value = literal(f.b)
+            return
+        end if
+        p: instruction = w.steps[v.defined_at]
+        return when not modules.among(op, "mv sext.w") or p.split <> p.first + 1
+        k = w.args[p.first].node
+        inc depth
+    end while
+end constant_of
+
+unread: (w: storage, j: usize) -> none =
+    id: usize = w.args[j].node
+    w.nodes[id].reads = w.nodes[id].reads - 1
+end unread
+
+fold_one: (r: routine, w: storage, i: usize) -> none =
+    p: instruction = w.steps[i]
+    op: []u8 = opcode(text(r, i))
+    if p.kind == branch and modules.among(op, "beqz bnez") and p.split == p.first + 1 then
+        value: i128 = constant_of(r, w, w.args[p.first].node)
+        if value <> unknown and (value == 0) == modules.same(op, "bnez") then
+            w.steps[i].dead = true
+            unread(w, p.first)
+        end if
+    end if
+    return when p.split <> p.first + 2 or not modules.among(op, "mul add divu remu")
+    --  Prefer the right constant. Division and remainder may only
+    --  replace the divisor. Folded records the slot that survives.
+    mut j: usize = p.split
+    while j > p.first do
+        dec j
+        a: operand = w.args[j]
+        return when a.slot == 2 and modules.among(op, "divu remu")
+        value: i128 = constant_of(r, w, a.node)
+        mut amount: i128 = unknown
+        if modules.same(op, "add") then
+            if value >= -128 and value <= 127 then
+                amount = value
+            end if
+        elsif value > 0 and value <= 1073741824 then
+            mut power: i128 = 1
+            mut shift: i128 = 0
+            while power < value do
+                power = power * 2
+                inc shift
+            end while
+            if power == value then
+                amount = shift
+            end if
+        end if
+        if amount <> unknown then
+            w.steps[i].amount = amount
+            w.steps[i].folded = 5 - a.slot
+            unread(w, j)
+            return
+        end if
+    end while
+end fold_one
+
+--  Plain operations have at most one definition. Loads and division
+--  can have observable effects even if that definition goes unread.
+drop: (r: routine, w: storage, i: usize) -> (changed: bool) =
+    changed = false
+    p: instruction = w.steps[i]
+    return when p.kind <> plain or p.dead or p.split == p.limit
+    return when w.nodes[w.args[p.split].node].reads <> 0
+    op: []u8 = opcode(text(r, i))
+    return when modules.among(op, "lw lbu lb lhu lh div divu rem remu")
+    changed = true
+    w.steps[i].dead = true
+    mut j: usize = p.first
+    while j < p.split do
+        if p.folded == 0 or p.folded == w.args[j].slot then
+            unread(w, j)
+        end if
+        inc j
+    end while
+end drop
+
+fuse: (r: routine, w: storage, i: usize) -> none =
+    p: instruction = w.steps[i]
+    return when p.dead or p.limit <> p.split + 1
+    return when not modules.among(opcode(text(r, i)), "sltu slt seqz snez slti sltiu")
+    id: usize = w.args[p.split].node
+    return when w.nodes[id].reads <> 1 or w.nodes[id].defs <> 1
+    mut k: usize = i + 1
+    while k < r.used[1] do
+        if not w.steps[k].dead then
+            break when r.lines[k].logical
+            t: []u8 = trim(text(r, k))
+            break when lenof t == 0 or t[0] <> 46
+        end if
+        inc k
+    end while
+    return when k == r.used[1]
+    test: instruction = w.steps[k]
+    return when test.kind <> branch or test.split <> test.first + 1
+    return when w.args[test.first].node <> id or not modules.among(opcode(text(r, k)), "beqz bnez")
+    w.steps[i].tested = true
+    w.steps[k].tests = i + 1
+    w.nodes[id].reads = 0
+    mut j: usize = p.first
+    while j < p.split do
+        extend(w, w.args[j].node, 2 * k)
+        inc j
+    end while
+end fuse
+
+fold: (r: routine, w: storage) -> none =
+    mut i: usize = 0
+    while i < r.used[1] do
+        fold_one(r, w, i)
+        inc i
+    end while
+    mut changed: bool = true
+    while changed do
+        changed = false
+        i = r.used[1]
+        while i > 0 do
+            dec i
+            if drop(r, w, i) then
+                changed = true
+            end if
+        end while
+    end while
+    while i < r.used[1] do
+        fuse(r, w, i)
+        inc i
+    end while
+end fold

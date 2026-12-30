@@ -1,0 +1,104 @@
+import compiler/landin/syntax
+
+width: (r: routine, id: usize) -> (bytes: usize) =
+    bytes = 4
+    if id >= 32 and has_home(r, id) then
+        bytes = usize(r.widths[id - 32])
+    end if
+end width
+
+--  Only the words with a spilled web need space. The incoming a7
+--  is exceptional: even if allocated, its value has to be saved
+--  before the register becomes the base of the low frame.
+placed: (r: routine, w: storage) -> (p: plan) ! unplaced | syntax.no_room =
+    initial: counts = try scan(r, w)
+    n: counts = try webs(r, w, initial)
+    fold(r, w)
+    p = zeroed
+    p.placed = true
+    p.far = r.used[1] * 16 > 120000
+    p.registers = try allocate(r, w, n)
+    mut i: usize = 1
+    while i <= n.nodes do
+        v: node = w.nodes[i]
+        if v.parent == i and v.reg == 0 and (v.reads <> 0 or v.forced) then
+            w.words[v.number].needs = true
+        end if
+        inc i
+    end while
+    i = 0
+    while i < r.used[1] do
+        s: instruction = w.steps[i]
+        if not s.dead and not s.tested then
+            inc p.records
+        end if
+        if s.kind == enter then
+            incoming: node = w.nodes[w.args[s.limit - 1].node]
+            p.saves_a7 = incoming.reg <> 0 or incoming.reads <> 0 or incoming.forced
+        end if
+        inc i
+    end while
+    if p.saves_a7 then
+        w.words[15].offset = 0
+        w.words[15].needs = false
+        p.low = 4
+    end if
+    mut bytes: usize = 4
+    while bytes > 0 do
+        i = 0
+        while i < n.words do
+            id: usize = w.dense[i]
+            if w.words[id].needs and width(r, id) == bytes then
+                w.words[id].offset = p.low
+                p.low = p.low + bytes
+            end if
+            inc i
+        end while
+        bytes = bytes / 2
+    end while
+    p.low = (p.low + 3) / 4 * 4
+end placed
+
+--  In compact-bank mode value words follow the fixed 80 bytes of
+--  logical homes. Equal widths follow declaration index order.
+fallback: (r: routine, w: storage) -> (p: plan) =
+    p = zeroed
+    p.records = r.used[1]
+    p.saves_a7 = true
+    p.a7_home = 20
+    p.low = 80
+    mut bytes: usize = 4
+    while bytes > 0 do
+        mut i: usize = 0
+        while i < lenof r.widths do
+            if usize(r.widths[i]) == bytes then
+                w.words[i + 32].offset = p.low
+                p.low = p.low + bytes
+            end if
+            inc i
+        end while
+        bytes = bytes / 2
+    end while
+    p.low = (p.low + 3) / 4 * 4
+end fallback
+
+--  Compute the prologue inputs before selecting any instruction.
+--  Exhausting caller storage is distinct from a routine for which
+--  analysis requires the compact bank.
+public place: (r: routine, w: storage) -> (p: plan) ! syntax.no_room | invalid =
+    fail syntax.no_room when lenof w.words < 32 + lenof r.widths or lenof w.nodes == 0
+    sentinel: node = zeroed
+    w.nodes[0] = sentinel
+    mut i: usize = 0
+    while i < lenof r.widths do
+        size: u8 = r.widths[i]
+        fail invalid when size <> 0 and size <> 1 and size <> 2 and size <> 4
+        inc i
+    end while
+    result := placed(r, w) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        p = fallback(r, w)
+        return
+    end
+    p = result
+end place

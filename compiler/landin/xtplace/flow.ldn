@@ -1,0 +1,263 @@
+import compiler/landin/syntax
+
+--  Row zero is scratch. The other rows are the live-in sets at the
+--  labelled blocks. Only words read before a definition need a bit.
+merge: (w: storage, stride: usize, id: usize, keep: bool) -> none =
+    mut i: usize = 0
+    while i < stride do
+        mut bits: u64 = 0
+        if id <> 0 then
+            bits = w.live[id * stride + i]
+        end if
+        if keep then
+            bits = bits | w.live[i]
+        end if
+        w.live[i] = bits
+        inc i
+    end while
+end merge
+
+liveness: (w: storage, n: counts) -> none ! syntax.no_room =
+    size: usize = (n.blocks + 1) * n.stride
+    fail syntax.no_room when size > lenof w.live
+    mut i: usize = 0
+    while i < size do
+        w.live[i] = 0
+        inc i
+    end while
+    mut changed: bool = n.globals <> 0
+    while changed do
+        changed = false
+        mut b: usize = n.blocks
+        while b > 0 do
+            if b == n.blocks then
+                merge(w, n.stride, 0, false)
+            else
+                merge(w, n.stride, b + 1, false)
+            end if
+            i = w.blocks[b].limit
+            while i > w.blocks[b].first do
+                dec i
+                s: instruction = w.steps[i]
+                if terminator(s.kind) or s.kind == branch then
+                    merge(w, n.stride, s.target, s.kind == branch)
+                end if
+                --  Kill the writes before adding the reads.
+                mut j: usize = s.limit
+                while j > s.first do
+                    dec j
+                    g: usize = w.words[w.args[j].word].global_id
+                    if g <> 0 then
+                        k: usize = (g - 1) / 64
+                        bit: u64 = u64(1) << u64((g - 1) % 64)
+                        if j < s.split then
+                            w.live[k] = w.live[k] | bit
+                        else
+                            w.live[k] = (w.live[k] | bit) ^ bit
+                        end if
+                    end if
+                end while
+            end while
+            i = 0
+            while i < n.stride do
+                k: usize = b * n.stride + i
+                if w.live[k] <> w.live[i] then
+                    changed = true
+                    w.live[k] = w.live[i]
+                end if
+                inc i
+            end while
+            dec b
+        end while
+    end while
+end liveness
+
+live: (w: storage, n: counts, b: usize, g: usize) -> (yes: bool) =
+    bits: u64 = w.live[b * n.stride + (g - 1) / 64]
+    yes = (bits & (u64(1) << u64((g - 1) % 64))) <> 0
+end live
+
+--  Reserve the sparse live-in table in global word order. Assign the
+--  actual node numbers lazily, in first encounter order along edges.
+reserve: (w: storage, n: counts) -> none ! syntax.no_room =
+    mut count: usize = 0
+    mut b: usize = 1
+    while b <= n.blocks do
+        w.blocks[b].incoming = count
+        mut g: usize = 1
+        while g <= n.globals do
+            if live(w, n, b, g) then
+                fail syntax.no_room when count >= lenof w.incoming
+                w.incoming[count] = 0
+                inc count
+            end if
+            inc g
+        end while
+        inc b
+    end while
+end reserve
+
+make: (w: storage, id: usize, number: usize, forced: bool, pos: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when id >= lenof w.nodes
+    mut v: node = zeroed
+    v.parent = id
+    v.number = number
+    v.forced = forced
+    v.first = pos
+    v.last = pos
+    w.nodes[id] = v
+end make
+
+root: (w: storage, id: usize) -> (top: usize) =
+    top = id
+    while w.nodes[top].parent <> top do
+        parent: usize = w.nodes[top].parent
+        w.nodes[top].parent = w.nodes[parent].parent
+        top = w.nodes[top].parent
+    end while
+end root
+
+extend: (w: storage, top: usize, pos: usize) -> none =
+    if pos < w.nodes[top].first then
+        w.nodes[top].first = pos
+    end if
+    if pos > w.nodes[top].last then
+        w.nodes[top].last = pos
+    end if
+end extend
+
+join: (w: storage, a: usize, b: usize) -> none =
+    return when a == b
+    w.nodes[b].parent = a
+    v: node = w.nodes[b]
+    extend(w, a, v.first)
+    extend(w, a, v.last)
+    w.nodes[a].weight = w.nodes[a].weight + v.weight
+    w.nodes[a].reads = w.nodes[a].reads + v.reads
+    w.nodes[a].forced = w.nodes[a].forced or v.forced
+end join
+
+--  At entry install live-ins. On an edge join each live-in to its
+--  reaching definition, forcing a home where no definition reaches.
+connect: (w: storage, n: counts, b: usize, segment: usize, pos: usize, entry: bool) -> (total: usize) ! syntax.no_room =
+    total = n.nodes
+    mut k: usize = w.blocks[b].incoming
+    mut g: usize = 1
+    while g <= n.globals do
+        if live(w, n, b, g) then
+            id: usize = w.globals[g]
+            if not entry and w.words[id].stamp <> segment then
+                inc total
+                try make(w, total, id, true, pos)
+                w.words[id].stamp = segment
+                w.words[id].current = total
+            end if
+            if w.incoming[k] == 0 then
+                inc total
+                try make(w, total, id, b == 1, 2 * w.blocks[b].first)
+                w.incoming[k] = total
+            end if
+            if entry then
+                w.words[id].current = w.incoming[k]
+                w.words[id].stamp = segment
+            else
+                a: usize = root(w, w.words[id].current)
+                join(w, a, root(w, w.incoming[k]))
+                extend(w, a, pos)
+            end if
+            inc k
+        end if
+        inc g
+    end while
+end connect
+
+--  Reads occupy even positions, writes odd ones. A dying operand
+--  may therefore lend its register to the result of the same step.
+webs: (r: routine, w: storage, initial: counts) -> (n: counts) ! syntax.no_room =
+    n = initial
+    try liveness(w, n)
+    try reserve(w, n)
+    mut i: usize = 0
+    while i < n.words do
+        w.words[w.dense[i]].stamp = 0
+        inc i
+    end while
+    mut segment: usize = 0
+    mut depth: usize = 0
+    mut b: usize = 1
+    while b <= n.blocks do
+        inc segment
+        n.nodes = try connect(w, n, b, segment, 0, true)
+        mut ended: bool = false
+        i = w.blocks[b].first
+        while i < w.blocks[b].limit do
+            s: instruction = w.steps[i]
+            depth = depth + s.opened
+            mut cost: usize = 1
+            mut level: usize = 0
+            while level < depth and level < 3 do
+                cost = cost * 8
+                inc level
+            end while
+            mut j: usize = s.first
+            while j < s.split do
+                id: usize = w.args[j].word
+                if w.words[id].stamp <> segment then
+                    inc n.nodes
+                    try make(w, n.nodes, id, true, 2 * i)
+                    w.words[id].current = n.nodes
+                    w.words[id].stamp = segment
+                end if
+                top: usize = root(w, w.words[id].current)
+                w.args[j].node = top
+                extend(w, top, 2 * i)
+                w.nodes[top].weight = w.nodes[top].weight + cost
+                w.nodes[top].reads = w.nodes[top].reads + 1
+                inc j
+            end while
+            if s.target <> 0 then
+                n.nodes = try connect(w, n, s.target, segment, 2 * i + 1, false)
+                if w.blocks[s.target].first <= i then
+                    dec depth
+                end if
+            end if
+            while j < s.limit do
+                id: usize = w.args[j].word
+                inc n.nodes
+                try make(w, n.nodes, id, false, 2 * i + 1)
+                w.words[id].current = n.nodes
+                w.words[id].stamp = segment
+                w.args[j].node = n.nodes
+                w.nodes[n.nodes].weight = cost
+                inc j
+            end while
+            if r.lines[i].logical then
+                ended = terminator(s.kind)
+                if ended then
+                    inc segment
+                end if
+            end if
+            inc i
+        end while
+        if not ended and b < n.blocks then
+            n.nodes = try connect(w, n, b + 1, segment, 2 * i - 1, false)
+        end if
+        inc b
+    end while
+    --  All joins are complete. From here on each operand names its web.
+    i = 0
+    while i < r.used[1] do
+        p: instruction = w.steps[i]
+        mut j: usize = p.first
+        while j < p.limit do
+            top: usize = root(w, w.args[j].node)
+            w.args[j].node = top
+            if j >= p.split then
+                w.nodes[top].defs = w.nodes[top].defs + 1
+                w.nodes[top].defined_at = i
+            end if
+            inc j
+        end while
+        inc i
+    end while
+end webs

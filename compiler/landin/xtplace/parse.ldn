@@ -1,0 +1,288 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Keep slices into the routine for the duration of parsing. The
+--  emitter supplies at most four operands, including call metadata.
+fields: type = struct
+    op: []u8
+    a: []u8
+    b: []u8
+    d: []u8
+    count: usize
+end fields
+
+split: (s: []u8) -> (f: fields from s) =
+    op: []u8 = opcode(s)
+    mut i: usize = lenof op
+    mut n: usize = 0
+    mut a: []u8 = ""
+    mut b: []u8 = ""
+    mut d: []u8 = ""
+    while i < lenof s do
+        inc i
+        first: usize = i
+        while i < lenof s and s[i] <> 44 do
+            inc i
+        end while
+        inc n
+        if n == 1 then
+            a = trim(s[first..<i])
+        elsif n == 2 then
+            b = trim(s[first..<i])
+        elsif n == 3 then
+            d = trim(s[first..<i])
+        end if
+    end while
+    f = (op: op, a: a, b: b, d: d, count: n)
+end split
+
+decimal: (s: []u8) -> (value: usize) ! unplaced =
+    fail unplaced when lenof s == 0
+    value = 0
+    mut i: usize = 0
+    while i < lenof s do
+        fail unplaced when s[i] < 48 or s[i] > 57 or value > 214748364
+        value = value * 10 + usize(s[i] - 48)
+        inc i
+    end while
+end decimal
+
+base: (s: []u8) -> (name: []u8 from s) ! unplaced =
+    mut i: usize = 0
+    while i < lenof s and s[i] <> 40 do
+        inc i
+    end while
+    fail unplaced when i + 2 >= lenof s or s[lenof s - 1] <> 41
+    inc i
+    limit: usize = lenof s - 1
+    name = s[i..<limit]
+end base
+
+number: (s: []u8) -> (id: usize) ! unplaced =
+    if modules.same(s, "zero") then
+        id = 0
+    elsif modules.same(s, "ra") then
+        id = 1
+    elsif modules.same(s, "sp") then
+        id = 2
+    else
+        limit: usize = lenof s
+        fail unplaced when limit < 2 or (s[0] <> 120 and s[0] <> 118)
+        id = try decimal(s[1..<limit])
+        if s[0] == 118 then
+            id = id + 32
+        end if
+    end if
+end number
+
+note: (w: storage, pos: usize, id: usize, slot: usize, defined: bool) -> (next: usize) ! unplaced | syntax.no_room =
+    next = pos
+    fail unplaced when defined and (id == 2 or id == 8)
+    return when id == 0 or id == 2 or id == 8
+    fail syntax.no_room when pos >= lenof w.args or id >= lenof w.words
+    a: operand = (word: id, slot: slot, node: 0)
+    w.args[pos] = a
+    inc next
+end note
+
+parse: (w: storage, s: []u8, first: usize) -> (p: instruction) ! unplaced | syntax.no_room =
+    p = zeroed
+    p.first = first
+    f: fields = split(s)
+    fail unplaced when f.count > 4
+    op: []u8 = f.op
+    a: []u8 = f.a
+    b: []u8 = f.b
+    d: []u8 = f.d
+    mut pos: usize = first
+    mut dest: bool = false
+    if modules.among(op, "li lui la lla") then
+        dest = true
+    elsif modules.among(op, "mv sext.w neg not zext.b zext.h seqz snez sgtz addi andi ori xori slli srli srai slti sltiu") then
+        pos = try note(w, pos, try number(b), 2, false)
+        dest = true
+    elsif modules.among(op, "lw lbu lb lhu lh") then
+        pos = try note(w, pos, try number(try base(b)), 2, false)
+        dest = true
+    elsif modules.among(op, "sw sb sh") then
+        pos = try note(w, pos, try number(a), 1, false)
+        pos = try note(w, pos, try number(try base(b)), 2, false)
+    elsif modules.among(op, "add sub mul mulhu mulh and or xor div divu rem remu sll srl sra sltu slt") then
+        pos = try note(w, pos, try number(b), 2, false)
+        pos = try note(w, pos, try number(d), 3, false)
+        dest = true
+    elsif modules.among(op, "beq bne blt bge bltu bgeu") then
+        pos = try note(w, pos, try number(a), 1, false)
+        pos = try note(w, pos, try number(b), 2, false)
+        p.kind = branch
+    elsif modules.among(op, "beqz bnez bltz bgez blez bgtz") then
+        pos = try note(w, pos, try number(a), 1, false)
+        p.kind = branch
+    elsif modules.same(op, "j") then
+        p.kind = jump
+    elsif modules.among(op, "call jalr") then
+        p.kind = call
+        mut size: []u8 = b
+        if modules.same(op, "jalr") then
+            pos = try note(w, pos, try number(try base(b)), 2, false)
+            size = d
+        end if
+        mut n: usize = 6
+        if lenof size > 0 then
+            n = try decimal(size)
+            fail unplaced when n > 6
+        end if
+        mut i: usize = 0
+        while i < n do
+            pos = try note(w, pos, 10 + i, 0, false)
+            inc i
+        end while
+    elsif modules.same(op, "landin.entry") then
+        p.kind = enter
+    elsif modules.same(op, "landin.leave") then
+        p.kind = leave
+        mut i: usize = 10
+        while i <= 13 do
+            pos = try note(w, pos, i, 0, false)
+            inc i
+        end while
+        pos = try note(w, pos, 31, 0, false)
+    elsif modules.same(op, "unimp") then
+        p.kind = stop
+    else
+        fail unplaced when not modules.among(op, "fence fence.tso nop")
+    end if
+    p.split = pos
+    if dest then
+        pos = try note(w, pos, try number(a), 1, true)
+    elsif p.kind == call or p.kind == enter then
+        mut i: usize = 10
+        while i <= 13 or (p.kind == enter and i <= 15) do
+            pos = try note(w, pos, i, 4, true)
+            inc i
+        end while
+        if p.kind == call then
+            pos = try note(w, pos, 31, 4, true)
+        end if
+    end if
+    p.limit = pos
+end parse
+
+bucket: (s: []u8, size: usize) -> (h: usize) =
+    h = 0
+    mut i: usize = 0
+    while i < lenof s do
+        h = (h * 31 + usize(s[i])) % size
+        inc i
+    end while
+end bucket
+
+target: (r: routine, w: storage, s: []u8, kind: usize) -> (id: usize) ! unplaced =
+    f: fields = split(s)
+    mut name: []u8 = f.a
+    if kind == branch then
+        mut i: usize = lenof s
+        while i > 0 and s[i - 1] <> 44 do
+            dec i
+        end while
+        limit: usize = lenof s
+        name = trim(s[i..<limit])
+    end if
+    id = w.heads[bucket(name, lenof w.heads)]
+    while id <> 0 do
+        label: []u8 = text(r, w.blocks[id].first)
+        last: usize = lenof label - 1
+        return when modules.same(name, label[0..<last])
+        id = w.blocks[id].chain
+    end while
+    fail unplaced
+end target
+
+--  Labels begin blocks. A jump, leave or trap can also end a segment
+--  inside one block, so reset the definition stamp there as well.
+scan: (r: routine, w: storage) -> (n: counts) ! unplaced | syntax.no_room =
+    total: usize = r.used[1]
+    fail unplaced when total == 0 or total > 150000
+    fail syntax.no_room when lenof w.heads < 2 * total or lenof w.steps < total or lenof w.blocks < 2
+    mut i: usize = 0
+    while i < lenof w.heads do
+        w.heads[i] = 0
+        inc i
+    end while
+    n = zeroed
+    n.blocks = 1
+    w.blocks[1].first = 0
+    mut segment: usize = 1
+    mut calls: usize = 0
+    i = 0
+    while i < total do
+        s: []u8 = text(r, i)
+        mut p: instruction = zeroed
+        if r.lines[i].logical then
+            p = try parse(w, s, n.args)
+        elsif lenof s > 1 and s[lenof s - 1] == 58 and s[0] <> 32 and s[0] <> 9 then
+            if i > 0 then
+                w.blocks[n.blocks].limit = i
+                inc n.blocks
+                fail syntax.no_room when n.blocks >= lenof w.blocks
+                w.blocks[n.blocks].first = i
+                inc segment
+            end if
+            last: usize = lenof s - 1
+            h: usize = bucket(s[0..<last], lenof w.heads)
+            w.blocks[n.blocks].chain = w.heads[h]
+            w.heads[h] = n.blocks
+        else
+            t: []u8 = trim(s)
+            fail unplaced when lenof t == 0 or t[0] <> 46
+        end if
+        while n.args < p.limit do
+            id: usize = w.args[n.args].word
+            --  Validate both directions so stale entries from an earlier
+            --  routine need no clearing pass over the whole word table.
+            index: usize = w.words[id].dense_index
+            if index >= n.words or w.dense[index] <> id then
+                fail syntax.no_room when n.words >= lenof w.dense
+                mut fresh: word = zeroed
+                fresh.dense_index = n.words
+                w.words[id] = fresh
+                w.dense[n.words] = id
+                inc n.words
+            end if
+            if n.args >= p.split then
+                w.words[id].stamp = segment
+            elsif w.words[id].stamp <> segment and w.words[id].global_id == 0 then
+                inc n.globals
+                fail syntax.no_room when n.globals >= lenof w.globals
+                w.globals[n.globals] = id
+                w.words[id].global_id = n.globals
+            end if
+            inc n.args
+        end while
+        if terminator(p.kind) then
+            inc segment
+        end if
+        p.calls = calls
+        if p.kind == call then
+            inc calls
+        end if
+        w.steps[i] = p
+        inc i
+    end while
+    w.blocks[n.blocks].limit = total
+    fail unplaced when n.blocks * n.globals > 67108864
+    n.stride = (n.globals + 63) / 64
+    i = 0
+    while i < total do
+        kind: usize = w.steps[i].kind
+        if kind == jump or kind == branch then
+            dest: usize = try target(r, w, text(r, i), kind)
+            w.steps[i].target = dest
+            start: usize = w.blocks[dest].first
+            if start <= i then
+                w.steps[start].opened = w.steps[start].opened + 1
+            end if
+        end if
+        inc i
+    end while
+end scan
