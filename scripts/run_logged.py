@@ -170,27 +170,31 @@ def scope_stem(output):
     return "landin-run-" + re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64]
 
 
-def scope_prefix(output):
+def scope_prefix(output, env=None, *, probe=True):
     """The systemd-run command a detached run starts under, or None where
     the user's systemd cannot start a scope."""
-    if os.environ.get(SCOPE, "").lower() in ("no", "0", "off") \
+    worker_env = env
+    env = os.environ if env is None else env
+    if env.get(SCOPE, "").lower() in ("no", "0", "off") \
             or not sys.platform.startswith("linux"):
         return None
-    runner = shutil.which("systemd-run")
+    runner = shutil.which("systemd-run", path=env.get("PATH"))
     if not runner:
         return None
-    try:
-        probe = subprocess.run([runner, "--user", "--scope", "--quiet", "--", "true"],
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if probe.returncode != 0:
-        return None
+    if probe:
+        try:
+            check = subprocess.run([runner, "--user", "--scope", "--quiet", "--", "true"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if check.returncode != 0:
+            return None
+    cap = memory_max() if worker_env is None else worker_env[MEMORY_MAX]
     unit = "%s-%d" % (scope_stem(output), os.getpid())
     return [runner, "--user", "--scope", "--quiet", "--collect",
             "--unit=" + unit, "--description=run_logged.py %s" % output,
-            "-p", "MemoryMax=" + memory_max(), "-p", "MemorySwapMax=0",
+            "-p", "MemoryMax=" + cap, "-p", "MemorySwapMax=0",
             "-p", "OOMPolicy=continue", "--"]
 
 
@@ -383,16 +387,22 @@ def index_records(where=None):
     return found
 
 
-def index_detached(output, command):
+def prune_index(where=None):
+    """Forget detached runs whose output has been removed."""
+    for record in index_records(where):
+        if not Path(record["output"]).exists():
+            Path(record["record"]).unlink(missing_ok=True)
+
+
+def index_detached(output, command, *, prune=True):
     """List a detached run in the index, and drop the records of runs whose
     directory is gone.  An index that cannot be written costs the run
     nothing but its listing, which is said."""
     where = runs_directory()
     try:
         where.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for record in index_records(where):
-            if not Path(record["output"]).exists():
-                Path(record["record"]).unlink(missing_ok=True)
+        if prune:
+            prune_index(where)
         name = "%s-%d.json" % (re.sub(r"[^A-Za-z0-9_.-]", "_", output.name)[:64],
                                time.time_ns())
         temporary = where / (name + ".tmp")
@@ -496,7 +506,9 @@ def detach(argv, output, command, require_scope):
 def started_detached(problem=""):
     """Tell the launcher the run began, or why it could not."""
     write = os.environ.pop(DETACHED, None)
-    if write is not None:
+    if write == "worker":
+        sys.stderr.write(problem)
+    elif write is not None:
         with os.fdopen(int(write), "w") as launcher:
             launcher.write(problem or STARTED)
 
@@ -630,7 +642,10 @@ def main(argv=None):
     #  The tree the run started on, uncommitted files included, and the
     #  lanes it says it stands for: `dev-test.sh --base=REV --uncovered`
     #  counts a passed run for the lanes whose inputs that tree shares.
-    tree = tested_tree()
+    # The worker just verified the complete tree under its checkout lock.
+    # Only its direct, capped wrapper receives this value. Never pass it on.
+    worker = args.require_scope and os.environ.get(DETACHED) == "worker"
+    tree = os.environ.pop("LANDIN_PREPARED_TREE") if worker else tested_tree()
     if tree:
         result["tree"] = tree
     if args.lane:
@@ -692,7 +707,13 @@ def main(argv=None):
          "command": command, "log": str(log),
          **({"scope": result["scope"]} if "scope" in result else {})}) + "\n")
     starting.replace(output / "running.json")
-    started_detached()
+    if worker:
+        del os.environ[DETACHED]
+        # The service prunes alongside ticket expiry. Scanning every
+        # retained run here delays even a one-command job.
+        index_detached(output, command, prune=False)
+    else:
+        started_detached()
     print("log: %s" % log, flush=True)
     try:
         with log.open("wb") as stream:

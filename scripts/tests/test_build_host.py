@@ -191,8 +191,127 @@ git_bin = "{bindir}"
             for operation in ("try", "close"):
                 args = mock.Mock(command=operation, run=None, wait=0, result=None)
                 args.name = "r41-10"
+                args.python = args.shell = None
                 self.assertEqual(build_host.build(self.root, args, ["true"]), 0)
                 self.assertFalse(path.exists())
+
+    def test_scripts_and_steps(self):
+        source = self.home / "steps.py"
+        source.write_text("""import build_steps as s
+import os
+assert os.environ['FROM_FLAKE'] == 'yes'
+assert s.run('sh', '-c', 'echo FILTERED; echo hidden; exit 9') == 9
+assert s.tail().endswith('hidden\\n')
+assert not s.run('cat', 'source')
+print("selected", s.tail().strip())
+""")
+        run = self.call("try", "--python", str(source), "--log")
+        self.assertIn("selected initial", self.said)
+        self.assertNotIn("hidden", self.said)
+        self.assertIn("FILTERED", self.said)
+        logs = self.records / "runs" / run / "artifacts/steps"
+        self.assertEqual(len(list(logs.glob("*.log"))), 2)
+        self.call("attach", run)
+        self.assertIn("selected initial", self.said)
+        done = subprocess.run([sys.executable, str(SCRIPTS / "build_host.py"),
+                               "try", "--shell", "-", "--log"], cwd=self.root, timeout=90,
+                              capture_output=True, text=True,
+                              input="printf '%05000d' 1; echo 'literal $HOME'; exit 7")
+        self.assertEqual(done.returncode, 7, done.stderr)
+        self.assertEqual(len(done.stdout), 3500)
+        self.assertTrue(done.stdout.endswith("literal $HOME\n"))
+        self.assertIn("neither", self.cli("try", "--shell", "-", "--", "true", status=125))
+
+    def test_worker_prunes_index_with_tickets(self):
+        index = self.home / "index"
+        index.mkdir()
+        expired = index / "expired.json"
+        worker.save(expired, dict(output=str(self.home / "gone")))
+        run = self.call("try", "--", "true")
+        self.assertTrue(expired.exists())
+        self.service.sweep()
+        self.assertFalse(expired.exists())
+        records = worker.run_logged.index_records(index)
+        self.assertEqual([Path(r["output"]).name for r in records], [run])
+
+    def test_helpers_from_subdirectory(self):
+        script(self.root / "scripts/dev-build.sh", "echo built")
+        script(self.root / "scripts/dev-test.sh", 'echo "$@"')
+        binary = self.root / "compiler/ada/build/demo/debug/bin/refine"
+        binary.parent.mkdir(parents=True)
+        script(binary, 'test "$1" = check; cat "$2"')
+        source = self.home / "snippet.py"
+        source.write_text("""import build_steps as s
+import os
+os.environ['LANDIN_BUILD_TAG'] = 'demo'
+os.environ['LANDIN_BUILD_MODE'] = 'debug'
+assert not s.build() and s.tail().strip() == 'built'
+assert not s.test('--case=one', '--fixture=two') and 'two' in s.tail()
+assert not s.refine('file', 'check') and s.tail().strip() == 'initial'
+assert not s.refine(None, 'check', snippet='example') and s.tail() == 'example'
+print('ok')
+""")
+        done = subprocess.run([sys.executable, str(SCRIPTS / "build_host.py"),
+                               "try", "--cwd", "sub", "--python", str(source), "--log"],
+                              cwd=self.root, timeout=90, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout, "ok\n")
+
+    def test_pin_and_checkout_repair_without_patch(self):
+        first = self.call("try", "--", "sh", "-c", "echo dirty >source; touch stray")
+        ref = "refs/build-runs/r41-10/"
+        snapshot = self.git("rev-parse", ref + first, cwd=self.repo)
+        (self.wt / ".git/index").write_bytes(b"damaged")
+        with mock.patch.object(worker, "collect_patch") as collect:
+            second = self.call("try", "--", "sh", "-ec",
+                               'test "$(cat source)" = initial && test ! -e stray')
+            collect.assert_not_called()
+        self.assertEqual(snapshot, self.git("rev-parse", ref + second, cwd=self.repo))
+        self.assertFalse((self.records / "runs" / second / "changes.patch").exists())
+        self.call("attach", second, "--apply")
+        self.assertEqual(self.answer["apply_outcome"], "refused")
+        (self.root / "source").write_text("new")
+        third = self.call("try", "--", "true")
+        self.assertNotEqual(snapshot, self.git("rev-parse", ref + third, cwd=self.repo))
+
+    def test_probe_needs_idle_checkout_and_creates_no_ticket(self):
+        self.assertIn("prepare", self.cli("probe", "--", "true", status=125))
+        self.call("try", "--", "true")
+        with worker.lock(self.wt.with_suffix(".lock")):
+            self.assertIn("busy", self.cli("probe", "--", "true", status=125))
+        snippet = self.home / "example"
+        snippet.write_text("snippet")
+        script(self.home / "bin/systemd-run", """case "$*" in
+            *RuntimeMaxSec=2s*MemoryMax=128M*CPUQuota=100%*build_probe.py*) ;;
+            *) exit 9 ;;
+        esac
+        python3 -c 'import json,sys; print(open(json.load(sys.stdin)[1][-1]).read())'
+        """)
+        self.assertIn("snippet", self.cli("probe", "--snippet", str(snippet), "--", "cat"))
+        self.assertEqual(len(list(self.service.tickets())), 1)
+
+    def test_probe_filter_denies_writes_and_children(self):
+        import ctypes
+        try:
+            ctypes.CDLL("libseccomp.so.2")
+        except OSError:
+            self.skipTest("build host libseccomp unavailable")
+        code = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import build_probe
+build_probe.restrict()
+assert open("source").read().strip() == "initial"
+for attempt in (lambda: open("source", "w"), lambda: os.open("source", os.O_TRUNC),
+                lambda: os.rename("changed", "source"), lambda: os.unlink("source"), os.fork):
+    try:
+        attempt()
+    except PermissionError:
+        continue
+    raise AssertionError(attempt)
+"""
+        subprocess.run([sys.executable, "-c", code, str(SCRIPTS)], cwd=self.root,
+                       check=True, timeout=60)
 
     def test_hygiene_and_patch(self):
         (self.root / "new").write_text("uncommitted")
@@ -201,7 +320,7 @@ git_bin = "{bindir}"
         self.assertEqual(self.git("status", "--porcelain", cwd=self.wt),
                          self.git("status", "--porcelain"))
         before = (self.wt / "source").stat().st_mtime_ns
-        run = self.call("try", "--fetch", "cache/file", "--", "sh", "-ec",
+        run = self.call("try", "--patch", "--fetch", "cache/file", "--", "sh", "-ec",
                         "mkdir cache; echo warm >cache/file; echo junk >stray; touch core.123; "
                         "echo overwritten >changed; rm new; echo recording >record")
         directory = self.records / "runs" / run
@@ -443,7 +562,7 @@ git_bin = "{bindir}"
         self.assertTrue((self.service.work / "topic").exists())
 
     def test_apply_refuses_a_moved_tree(self):
-        run = self.call("try", "--wait", ".01", "--", "sh", "-c",
+        run = self.call("try", "--patch", "--wait", ".01", "--", "sh", "-c",
                         "echo recording >record", status=124)
         (self.root / "source").write_text("another edit")
         self.call("attach", run, "--apply")
@@ -473,7 +592,7 @@ git_bin = "{bindir}"
             self.assertEqual((directory / "artifacts/cache/file").read_text(), "ok\n")
 
     def test_missing_patch_cannot_apply_a_stale_copy(self):
-        run = self.call("try", "--", "sh", "-c", "echo changed >record")
+        run = self.call("try", "--patch", "--", "sh", "-c", "echo changed >record")
         (self.service.runs / "r41-10" / run / "changes.patch").unlink()
         self.call("attach", run, "--apply")
         self.assertEqual(self.answer["outcome"], "finished")
