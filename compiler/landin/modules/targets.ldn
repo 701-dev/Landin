@@ -107,7 +107,11 @@ permitted: (facts: target, root: []u8, second: []u8, depth: usize) -> (yes: bool
         elsif among(second, "cortex_m riscv xtensa x86_64") then
             yes = depth == 2
             if same(second, "riscv") then
-                yes = yes or facts.riscv <> 0
+                yes = yes or (facts.bits == 32 and facts.riscv <> 0)
+            elsif same(second, "cortex_m") then
+                yes = yes or (facts.bits == 32 and facts.arm)
+            elsif same(second, "xtensa") then
+                yes = yes or (facts.bits == 32 and not facts.arm and facts.riscv == 0)
             end if
         elsif same(second, "c") then
             yes = facts.abi <> 0

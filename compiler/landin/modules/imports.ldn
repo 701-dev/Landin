@@ -102,6 +102,11 @@ select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: sy
             try complain(g, 6, source, item)
         end if
     else
+        main := lookup(fs, fs.main)
+        if main.snapshot <> 0 and chosen.identity == main.identity and source <> 0 then
+            try complain(g, 616, source, item)
+            return
+        end if
         prior: usize = g.used[0].units
         id = try enqueue(g, path, chosen)
         if id > prior and shadow then

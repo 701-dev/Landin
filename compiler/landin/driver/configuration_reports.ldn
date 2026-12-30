@@ -1,0 +1,190 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/text
+import core/text/scanning
+
+--  Only selected linker directives have a recorded argument. Decode
+--  it as a Landin string before resolving it against the declaring file.
+link_directories: (host: context, cfg: modules.request, fs: modules.host) -> none ! failure =
+    mut buf: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    path: hosted.output = (bytes: buf[0..<8192], used: used[0..<1])
+    mut missing := false
+    for t in cfg.store.trees[0..<cfg.g.used[0].files] do
+        for i in usize(1)..t.nodes do
+            arg := cfg.g.nodes[t.start + i - 1].directive
+            continue when arg == 0
+            call := try syntax.slot(cfg.store, t, i, 1)
+            member := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, call, 1))
+            continue when not modules.same(try scanning.spelling(cfg.names, member.name), "directory")
+            literal := try syntax.element(cfg.store, t, arg)
+            snap := try module_snapshot(cfg, fs, t.source)
+            mut cursor := checking.text_open(snap.text, literal.first, literal.limit, false)
+            used[0] = 0
+            while cursor.pos < cursor.stop do
+                cursor = checking.text_next(snap.text, cursor)
+                fail syntax.invalid_tree when cursor.fault <> 0
+                if used[0] == 0 and cursor.scalar <> 47 then
+                    try hosted.append(path, snap.name[0..<files.split(snap.name)])
+                end if
+                size := text.encode(u32(cursor.scalar), buf[used[0]..<8192]) else begin fail syntax.no_room end
+                used[0] = used[0] + size
+            end while
+            dir := buf[0..<used[0]]
+            reply := files.ask(host.fs, files.directory, dir)
+            continue when reply.flag
+            missing = true
+            item := try syntax.element(cfg.store, t, i)
+            mut issue: modules.issue = zeroed
+            issue.first = item.first
+            issue.limit = item.limit
+            try hosted.append(host.errors, "error[L0391]: linker.directory names no directory: ")
+            try hosted.append(host.errors, dir)
+            try module_label(host.errors, snap, issue)
+            try module_note(host.errors, "[1590]/D524: a relative directory is read against the directory of the file that declares it; name a directory that exists")
+        end for
+    end for
+    fail refused when missing
+end link_directories
+
+assertion_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issue) -> none ! failure =
+    try module_message(o, snap, issue, "compile-time assertion is false", "[1510]: compiler.assert requires a true fixed bool expression")
+end assertion_report
+
+configuration_reports: (host: context, cfg: modules.request, fs: modules.host) -> none ! failure =
+    o := host.errors
+    for issue in cfg.g.reports[0..<cfg.g.used[0].reports] do
+        code := issue.code
+        try module_prefix(o, code)
+        if issue.source == 0 then
+            mut message: [4096]u8 = zeroed
+            n := diagnostics.rule_text(code, message)
+            fail syntax.no_room when n > lenof message
+            try hosted.append(o, message[0..<n])
+            try hosted.append(o, "\n")
+            continue
+        end if
+        snap := try module_snapshot(cfg, fs, issue.source)
+        if code == 6 or code == 15 or code == 16 or code == 616 or code == 696 then
+            try import_report(cfg, fs, issue, snap, o)
+            continue
+        elsif code == 324 then
+            try assertion_report(o, snap, issue)
+            continue
+        end if
+        t := cfg.store.trees[issue.source - 1]
+        id := module_site(cfg.store, t, issue)
+        item := try syntax.element(cfg.store, t, id)
+        word := scanning.spelling(cfg.names, item.name) else ""
+        if code == 200 then
+            try module_part(o, "option `", word, "` is declared twice")
+            try module_label(o, snap, issue)
+            module_related(o, try module_snapshot(cfg, fs, issue.related), issue, "the option that keeps the name")
+            try module_note(o, "[1530]: each option is declared exactly once in the whole program")
+        elsif code == 203 then
+            if item.kind == syntax.k_import_declaration then
+                try module_message(o, snap, issue, "builtin module cannot be explicitly imported", "[1560]: compiler, assembler and linker are in scope without imports")
+            elsif item.kind == syntax.k_option_declaration then
+                try module_message(o, snap, issue, "this option name is a reserved tool namespace", "[1560]: compiler, assembler and linker are implicitly available builtin modules")
+            else
+                call := try syntax.slot(cfg.store, t, id, 1)
+                member := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, call, 1))
+                name := snap.text[member.first..<member.limit]
+                try hosted.append(o, "unavailable tool directive: ")
+                try hosted.append(o, name)
+                try module_label(o, snap, issue)
+                try module_part(o, "  = note: [1560]: unknown builtin member ", name, "\n")
+            end if
+        elsif code == 390 then
+            parent_id := try syntax.enclosing(cfg.store, t, id)
+            parent_node := try syntax.element(cfg.store, t, parent_id)
+            if parent_node.kind == syntax.k_fixed_arm then
+                try module_message(o, snap, issue, "an option must be declared outside every fixed arm", "[1530]/D202: all options must be declared unconditionally before arm selection")
+            elsif modules.atom_kind(word) <> 0 then
+                try module_message(o, snap, issue, "this option name is compiler-owned", "D855: an option cannot take a configuration atom's name: `x86_64`, `arm64`, `rv64`, `cortex_m0`, `rv32`, `xtensa`, `wasm32`, `synthetic_32`, `linux`, `darwin`, `freebsd`, `windows`, `wasi`, `browser`, `freestanding`, `little`, `big`, `debug` or `release`")
+            else
+                try module_message(o, snap, issue, "an option needs bool or an integer scalar", "[1530]/D202: only bool and enabled integer scalar names are option types")
+            end if
+        elsif code == 391 then
+            mut directive := id
+            if item.kind <> syntax.k_tool_directive then
+                directive = try syntax.enclosing(cfg.store, t, try syntax.enclosing(cfg.store, t, id))
+            end if
+            call := try syntax.slot(cfg.store, t, directive, 1)
+            member := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, call, 1))
+            name := snap.text[member.first..<member.limit]
+            if id == directive then
+                try hosted.append(o, "this tool directive needs one fixed argument")
+                try module_label(o, snap, issue)
+                try module_part(o, "  = note: D202: ", name, " takes exactly one positional argument\n")
+            elsif item.kind <> syntax.k_text_literal then
+                try hosted.append(o, name)
+                try hosted.append(o, " needs a fixed text literal")
+                try module_label(o, snap, issue)
+                try module_part(o, "  = note: [1590]/D202: ", name, " takes one quoted library name\n")
+            elsif modules.same(try scanning.spelling(cfg.names, member.name), "library") then
+                try module_message(o, snap, issue, "this is not a portable library name", "[1590]/D202: use ASCII letters, digits, _, - and .; the name must be nonempty, must not start with -, and must not consist only of dots")
+            else
+                try module_message(o, snap, issue, "this is not a directory name", "[1590]/D524: name the directory that holds the library, nonempty and without a NUL byte, relative to this file's directory or absolute")
+            end if
+        else
+            try fixed_report(cfg, t, id, issue, snap, o)
+        end if
+    end for
+    if cfg.g.used[0].errors == 0 then try link_directories(host, cfg, fs) end if
+end configuration_reports
+
+fixed_report: (cfg: modules.request, t: syntax.tree, id: usize, issue: modules.issue, snap: sources.snapshot, o: hosted.output) -> none ! failure =
+    item := try syntax.element(cfg.store, t, id)
+    if issue.code == 301 then
+        if modules.same(snap.text[issue.start..<issue.stop], "compiler.assert") then
+            try hosted.append(o, "compiler.assert needs bool")
+            try module_label(o, snap, issue)
+            module_related(o, snap, issue, "this directive requires bool")
+            try module_note(o, "[1510]: compiler.assert requires one fixed bool expression")
+        else
+            try hosted.append(o, "fixed expression operands have incompatible types")
+            try module_label(o, snap, issue)
+            module_related(o, snap, issue, "the other operand of this fixed operator")
+            try module_note(o, "D202: fixed operands must have the types required by their operator or declaration")
+        end if
+    elsif issue.code == 305 then
+        if item.kind == syntax.k_option_declaration then
+            try module_message(o, snap, issue, "cyclic option defaults have no fixed value", "[1530]/D202: option default dependencies must be acyclic, even when overridden")
+        elsif item.kind == syntax.k_size_of or item.kind == syntax.k_align_of or item.kind == syntax.k_offset_of then
+            try module_message(o, snap, issue, "a declared type's layout is not known when fixed arms and options are chosen", "D412: only compiler.assert measures a declared type, after checking has laid it out; a fixed condition or option default measures scalar types")
+        elsif item.kind == syntax.k_member_selection and item.limit - item.first > 17 and modules.same(snap.text[item.first..<item.first + 17], "compiler.feature.") then
+            try hosted.append(o, "unknown CPU feature: ")
+            try hosted.append(o, try scanning.spelling(cfg.names, item.name))
+            try module_label(o, snap, issue)
+            try module_note(o, "D255: compiler.feature names a feature of a level a target can select")
+        else
+            try module_message(o, snap, issue, "this is not one of the closed fixed configuration forms", "D202: configuration expressions use only closed fixed forms; no user routine runs")
+        end if
+    else
+        if issue.code == 300 then
+            for row in cfg.options[0..<cfg.g.used[0].options] do
+                continue when row.source <> t.source
+                option := try syntax.element(cfg.store, t, row.node)
+                continue when issue.first < option.first or issue.limit > option.limit
+                declared := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, row.node, 1))
+                try module_part(o, "option `", try scanning.spelling(cfg.names, option.name), "` value is outside its type range (")
+                try hosted.append(o, try scanning.spelling(cfg.names, declared.name))
+                try hosted.append(o, ")")
+                try module_label(o, snap, issue)
+                try module_note(o, "[1530]/D202: the option value must fit its declared scalar type on the selected target")
+                return
+            end for
+        end if
+        mut message: [4096]u8 = zeroed
+        n := diagnostics.rule_text(issue.code, message)
+        fail syntax.no_room when n > lenof message
+        try hosted.append(o, message[0..<n])
+        try module_label(o, snap, issue)
+    end if
+end fixed_report
