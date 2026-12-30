@@ -1,0 +1,194 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+import core/text
+
+--  Landin.Json.Quoted uses short control escapes and replaces each
+--  ill-formed byte separately, including in file names.
+quoted: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
+    hex: []u8 = "0123456789abcdef"
+    try hosted.append(o, "\"")
+    mut i: usize = 0
+    while i < lenof s do
+        b := s[i]
+        if b == 34 or b == 92 then
+            try hosted.append(o, "\\")
+            try hosted.append(o, s[i..<i + 1])
+        elsif b == 8 then
+            try hosted.append(o, "\\b")
+        elsif b == 9 then
+            try hosted.append(o, "\\t")
+        elsif b == 10 then
+            try hosted.append(o, "\\n")
+        elsif b == 12 then
+            try hosted.append(o, "\\f")
+        elsif b == 13 then
+            try hosted.append(o, "\\r")
+        elsif b < 32 then
+            escape: [6]u8 = [92, 117, 48, 48, hex[usize(b / 16)], hex[usize(b % 16)]]
+            try hosted.append(o, escape)
+        elsif b < 128 then
+            try hosted.append(o, s[i..<i + 1])
+        else
+            width: usize = if b < 224 then 2 elsif b < 240 then 3 else 4 end if
+            if width <= lenof s - i and text.valid(s[i..<i + width]) then
+                try hosted.append(o, s[i..<i + width])
+                i = i + width - 1
+            else
+                try hosted.append(o, "\\ufffd")
+            end if
+        end if
+        inc i
+    end while
+    try hosted.append(o, "\"")
+end quoted
+
+name: (p: program, id: usize) -> (s: []u8 from p) =
+    s = p.words[p.items[id].name]
+end name
+
+--  Both D474 and the JSON list follow the same recorded path.
+path: (o: hosted.output, p: program, g: graph, root: usize, diagnostic: bool) -> none ! syntax.no_room =
+    mut id := root
+    loop do
+        if id <> root then
+            try hosted.append(o, if diagnostic then " -> " else "," end if)
+        end if
+        if diagnostic then
+            try hosted.append(o, name(p, id))
+        else
+            try quoted(o, name(p, id))
+        end if
+        n := g.w.nodes[id]
+        if n.next == 0 then
+            if n.ending <> 0 then
+                suffix: []u8 = if n.ending == 1 then "(switch)" else "(trap)" end if
+                if diagnostic then
+                    try hosted.append(o, " -> ")
+                    try hosted.append(o, suffix)
+                else
+                    try hosted.append(o, ",")
+                    try quoted(o, suffix)
+                end if
+            end if
+            return
+        end if
+        id = n.next
+    end loop
+end path
+
+number: (o: hosted.output, key: []u8, value: u64) -> none ! syntax.no_room =
+    try hosted.append(o, key)
+    try hosted.decimal(o, u128(value))
+end number
+
+flag: (o: hosted.output, key: []u8, yes: bool) -> none ! syntax.no_room =
+    try hosted.append(o, key)
+    try hosted.append(o, if yes then "true" else "false" end if)
+end flag
+
+where: (o: hosted.output, p: program, at: site) -> none ! syntax.no_room =
+    return when at.source == 0
+    try hosted.append(o, ",\"file\":")
+    try quoted(o, p.words[at.file])
+    try number(o, ",\"line\":", u64(at.line))
+    try number(o, ",\"column\":", u64(at.column))
+end where
+
+put_list: (o: hosted.output, g: graph) -> none ! syntax.no_room =
+    try hosted.append(o, ",\"openings\":[")
+    mut first := true
+    for i in usize(0)..<g.openings do
+        if g.w.openings[i].marked then
+            if not first then
+                try hosted.append(o, ",")
+            end if
+            try hosted.decimal(o, u128(i + 1))
+            first = false
+        end if
+    end for
+    try hosted.append(o, "]}")
+end put_list
+
+header: (o: hosted.output, p: program, g: graph, m: machine) -> none ! syntax.no_room =
+    try hosted.append(o, "{\"format\":\"landin-stack-report-2\",\"target\":")
+    try quoted(o, p.target)
+    try hosted.append(o, ",\"level\":")
+    try quoted(o, p.level)
+    try hosted.append(o, ",\"optimize\":")
+    try quoted(o, p.optimize)
+    try hosted.append(o, ",\"specialize\":")
+    try quoted(o, p.specialize)
+    try number(o, ",\"switch_bytes\":", m.switching)
+    try number(o, ",\"prepared_bytes\":", m.prepared)
+    try number(o, ",\"entry_bytes\":", m.entry_bytes)
+    try number(o, ",\"margin_bytes\":", m.margin)
+    try number(o, ",\"unchecked_bytes\":", m.unchecked_bytes)
+    try number(o, ",\"handler_entry_bytes\":", m.before)
+    try hosted.append(o, ",\n\"trap\":{\"calls\":")
+    if p.handler <> 0 then
+        try hosted.append(o, "\"handler\",\"routine\":")
+        try quoted(o, name(p, p.handler))
+    elsif p.reports_default then
+        try hosted.append(o, "\"report\"")
+    else
+        try hosted.append(o, "\"none\"")
+    end if
+    try number(o, ",\"depth_bytes\":", g.trap)
+    try flag(o, ",\"closed\":", not g.trap_open)
+    try flag(o, ",\"foreign_write\":", p.reports_default and m.foreign_write)
+    try put_list(o, g)
+    try hosted.append(o, ",\n\"openings\":[")
+    for i in usize(0)..<g.openings do
+        found := g.w.openings[i]
+        if i > 0 then
+            try hosted.append(o, ",")
+        end if
+        try number(o, "\n{\"opening\":", u64(i + 1))
+        try hosted.append(o, ",\"kind\":")
+        try quoted(o, spelling(found.kind))
+        try hosted.append(o, ",\"routine\":")
+        try quoted(o, name(p, found.within))
+        try where(o, p, found.origin)
+        if found.callee <> 0 then
+            try hosted.append(o, ",\"callee\":")
+            try quoted(o, name(p, found.callee))
+        end if
+        try hosted.append(o, "}")
+    end for
+    try hosted.append(o, "],\n\"routines\":[")
+end header
+
+public json: (p: program, w: workspace, o: hosted.output) -> none ! syntax.no_room =
+    m := facts(p.target, p.float_unit)
+    mut g := try build(p, w, m, prepares_stacks(p))
+    _ = handler_depth(p, g, m)
+    try header(o, p, g, m)
+    measure(g, m)
+    mut first := true
+    for id in usize(1)..<lenof p.items do
+        if p.items[id].emitted then
+            n := w.nodes[id]
+            count := reach(g, id)
+            if not first then
+                try hosted.append(o, ",")
+            end if
+            first = false
+            try number(o, "\n{\"item\":", u64(id))
+            try hosted.append(o, ",\"name\":")
+            try quoted(o, name(p, id))
+            try where(o, p, p.items[id].origin)
+            try number(o, ",\"frame_bytes\":", n.frame)
+            try number(o, ",\"stack_bytes\":", n.own)
+            try number(o, ",\"depth_bytes\":", n.depth)
+            try flag(o, ",\"closed\":", count == 0 and not (n.traps and g.trap_open))
+            try flag(o, ",\"address_taken\":", n.taken)
+            try flag(o, ",\"switches\":", n.switches)
+            try flag(o, ",\"traps\":", n.traps)
+            try hosted.append(o, ",\"path\":[")
+            try path(o, p, g, id, false)
+            try hosted.append(o, "]")
+            try put_list(o, g)
+        end if
+    end for
+    try hosted.append(o, "]}\n")
+end json

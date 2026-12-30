@@ -55,12 +55,12 @@ connect: (p: program, inout g: graph) -> none ! syntax.no_room =
     --  Every internal edge opens the graph. Number them in original
     --  call order after all non-recursive openings.
     for id in usize(1)..<lenof p.items do
-        n := w.nodes[id]
+        n := g.w.nodes[id]
         for j in n.first_edge..<n.end_edge do
-            e := w.edges[j]
-            if n.component == w.nodes[e.to].component then
+            e := g.w.edges[j]
+            if n.component == g.w.nodes[e.to].component then
                 try open(g, recursion, id, e.origin, e.to)
-                w.edges[j].opened = g.openings
+                g.w.edges[j].opened = g.openings
             end if
         end for
     end for
@@ -124,7 +124,7 @@ measure: (g: graph, m: machine) -> none =
 end measure
 
 --  Unlike depth, reachability follows the edges inside a component.
---  Compact marks in opening order. The list survives until the next walk.
+--  The marks survive until the next walk.
 reach: (g: graph, root: usize) -> (count: usize) =
     w := g.w
     for i in usize(0)..<g.count do
