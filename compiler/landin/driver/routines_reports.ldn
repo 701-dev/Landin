@@ -383,6 +383,8 @@ effect_report: (w: checking.table, index: usize, out: hosted.output, key: usize,
 end effect_report
 
 routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    handled = try instance_report(w, index, errors)
+    return when handled
     issue := w.issues[index]
     code := issue.code
     handled = false

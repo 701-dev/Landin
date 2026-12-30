@@ -5,7 +5,12 @@ import core/text/scanning
 call_contracts: (w: table) -> none ! syntax.no_room =
     for key in usize(1)..<w.count[nodes] + 1 do
         kind := w.store.items[key - 1].kind
-        if kind == syntax.k_try_expression and w.rows[key].typed <> 0 then
+        if kind == syntax.k_binding and w.rows[key].inferring == 2 and child(w, key, 1) == 0 then
+            value := child(w, key, 2)
+            if value <> 0 and no_carrier(w, value) then
+                try report(w, 301, value, key, true, false)
+            end if
+        elsif kind == syntax.k_try_expression and w.rows[key].typed <> 0 then
             call := child(w, key, 1)
             if w.store.items[call - 1].kind == syntax.k_call and modules.among(target_member(w, child(w, call, 1), "compiler"), "name summary") then
                 try report(w, 329, key, call, false, false)

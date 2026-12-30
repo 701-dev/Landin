@@ -1,0 +1,107 @@
+import compiler/landin/syntax
+import compiler/landin/modules
+
+--  A transfer can take its numeric type from a peer or a destination.
+--  Two transferring operands in an inferred binding have neither.
+transfers_out: (w: table, body: usize) -> (yes: bool) =
+    yes = false
+    return when body == 0 or w.store.items[body - 1].kind <> syntax.k_block or child(w, body, 1) <> 0
+    for i in usize(2)..<w.store.items[body - 1].slots + 1 do
+        statement := child(w, body, i)
+        k := w.store.items[statement - 1].kind
+        if k == syntax.k_return_statement or k == syntax.k_fail_statement then
+            yes = true
+            return
+        end if
+    end for
+end transfers_out
+
+no_carrier: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0 or w.rows[key].typed <> 0 or w.rows[key].invalid <> 0
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_negation or k == syntax.k_complement then
+        yes = no_carrier(w, child(w, key, 1))
+    elsif k >= syntax.k_multiply and k < syntax.k_equal_to then
+        yes = no_carrier(w, child(w, key, 1)) and no_carrier(w, child(w, key, 2))
+    elsif k == syntax.k_bare_block then
+        yes = transfers_out(w, child(w, key, 1))
+    end if
+end no_carrier
+
+--  An untaken if edge still needs an array value when every written
+--  arm transfers. Diagnose the missing edge before comparing shapes.
+partial_operand: (w: table, key: usize, peer: usize) -> (yes: bool) =
+    yes = false
+    return when w.store.items[key - 1].kind <> syntax.k_if_statement or child(w, key, 1) <> 0
+    return when w.rows[w.rows[peer].typed].kind <> fixed_array
+    for i in usize(2)..<w.store.items[key - 1].slots + 1 do
+        return when not transfers_out(w, child(w, child(w, key, i), 2))
+    end for
+    yes = true
+end partial_operand
+
+--  A conversion to a type parameter names the actual in its message.
+--  Preserve it before the ordinary coalescer merges identical reports.
+public conversion_actual: (w: table, job: usize, head: usize) -> (id: usize) =
+    id = 0
+    return when job == 0 or head == 0
+    index := w.meanings[head - 1].bound
+    return when index == 0 or w.declarations[index - 1].sort <> 6
+    task := w.work[job]
+    for i in usize(0)..<task.arity do
+        c := w.cells[task.actuals + i]
+        if c.formal == declared(w, index) then
+            id = c.id
+            return
+        end if
+    end for
+end conversion_actual
+
+specialize_routine_reports: (w: table) -> none =
+    for i in usize(0)..<w.count[0] do
+        issue := w.issues[i]
+        if issue.code <> 301 then continue end if
+        context := w.contexts[i]
+        key := context.primary
+        other := context.secondary
+        if key == 0 or other == 0 then continue end if
+        item := node(w, key)
+        if key == other and item.kind >= syntax.k_multiply and item.kind < syntax.k_equal_to then
+            left := child(w, key, 1)
+            right := child(w, key, 2)
+            mut part: usize = 0
+            if partial_operand(w, left, right) then part = left
+            elsif partial_operand(w, right, left) then part = right
+            end if
+            if part <> 0 then
+                condition := child(w, child(w, part, 2), 1)
+                w.issues[i].code = 332
+                w.issues[i].first = w.store.items[part - 1].first
+                w.issues[i].limit = w.store.items[part - 1].limit
+                w.issues[i].start = w.store.items[condition - 1].first
+                w.issues[i].stop = w.store.items[condition - 1].limit
+                w.contexts[i].primary = part
+                w.contexts[i].secondary = condition
+            end if
+        end if
+        if context.job == 0 then continue end if
+        actual := conversion_actual(w, context.job, key)
+        if actual <> 0 and w.rows[actual].kind == nominal and w.store.items[other - 1].kind == syntax.k_call then
+            w.contexts[i].actual = u64(actual)
+            --  At one site the message text orders the actual names.
+            mut j := i
+            while j > 0 do
+                prior := w.contexts[j - 1]
+                if prior.primary <> key or prior.secondary <> other or w.issues[j - 1].code <> 301 then break end if
+                previous := conversion_actual(w, prior.job, key)
+                if previous == 0 or w.rows[previous].owner == 0 or w.rows[actual].owner == 0 then break end if
+                if not modules.before(word(w, declared(w, w.rows[actual].owner)), word(w, declared(w, w.rows[previous].owner))) then break end if
+                w.contexts[j] = prior
+                dec j
+            end while
+            w.contexts[j] = context
+            w.contexts[j].actual = u64(actual)
+        end if
+    end for
+end specialize_routine_reports
