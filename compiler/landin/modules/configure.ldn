@@ -236,6 +236,11 @@ public configure: (r: request) -> none ! syntax.no_room | syntax.invalid_tree | 
                     item: syntax.node = try syntax.element(r.store, t, i)
                     if item.kind == syntax.k_array_type and r.g.nodes[t.start + i - 1].inactive == 0 then
                         try record_facts(r, t, try syntax.slot(r.store, t, i, 1))
+                    elsif item.kind == syntax.k_type_application and r.g.nodes[t.start + i - 1].inactive == 0 then
+                        --  A fixed actual folds the same target facts as an array length.
+                        for j in usize(2)..item.slots do
+                            try record_facts(r, t, try syntax.slot(r.store, t, i, j))
+                        end for
                     end if
                     inc i
                 end while

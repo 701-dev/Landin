@@ -302,7 +302,9 @@ sh_inout: (w: checking.table, decl: usize) -> (yes: bool) =
     if local <> 0 then
         key: usize = w.store.trees[w.declarations[decl - 1].source - 1].start + local
         source: usize = checking.child(w, key, 1)
-        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding and w.rows[w.rows[source].typed].view == 0
+        shape := w.rows[w.rows[source].typed]
+        yes = checking.child(w, key, 2) == 0 and checking.child(w, key, 3) == binding and
+              (shape.kind == checking.fixed_array or (shape.kind == checking.slice and shape.view == 0))
     end if
 end sh_inout
 
@@ -902,6 +904,8 @@ sh_unconverted: (b: builder, key: usize, scope: usize, id: usize, into: sh_place
     elsif k == syntax.k_call and ops_builtin(b.w, key) == 68 then
         fail unsupported when into.mode <> sh_frame or not sh_whole(into)
         _ = try assembly_call(b, key, scope, into.root)
+    elsif k == syntax.k_call and names_declaration(b.w, key) then
+        try named_into(b, key, scope, into)
     elsif text_cast(b.w, key) then
         try text_conversion_into(b, key, scope, id, into)
     elsif (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(b.w, key) and not wide_computes(b.w, key) then

@@ -4,11 +4,12 @@ import core/text/scanning
 
 --  Only the library concept supplies traversal. Retain a same-named
 --  local conformance to explain why it was not a candidate.
-traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usize) ! syntax.no_room =
+traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     source := w.rows[sequence]
     mut local: usize = 0
     mut count: usize = 0
+    mut chosen: usize = 0
     if source.kind == nominal or source.kind == erased_type then
         for i in usize(1)..w.count[tables] do
             c := w.evidence[i]
@@ -22,10 +23,17 @@ traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usiz
                 local = c.concept_id
             elsif c.arity == 2 then
                 inc count
+                chosen = i
                 id = w.cells[c.inputs + 2].id
             end if
         end for
-        return when count == 1
+        if count == 1 then
+            --  The loop uses all four operations of this conformance.
+            c := w.evidence[chosen]
+            for j in usize(1)..c.entries do try schedule_provider(w, c, j) end for
+            try record_call(w, key, 0, chosen, 0, 0, 0)
+            return
+        end if
         if count > 1 then
             try report_values(w, 348, low, key, false, false, 0, u64(count))
         else

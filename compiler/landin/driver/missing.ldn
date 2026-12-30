@@ -140,8 +140,24 @@ import_report: (host: context, cfg: modules.request, fs: modules.host, issue: mo
                 end if
             end if
         elsif issue.code == 616 then
-            entry := try module_snapshot(cfg, fs, 1)
-            dir := try scanning.spelling(cfg.names, fs.main)
+            --  The import can select the directory of a later operand
+            --  or an alias of it. Use the spelling that the root chose.
+            mut folder := fs.main
+            mut source: usize = 1
+            for key in fs.roots do
+                used[0] = lenof path
+                try module_path(out, try scanning.spelling(cfg.names, key), path)
+                for e in fs.entries do
+                    continue when e.kind <> modules.directory or e.snapshot == 0
+                    continue when not modules.same(try scanning.spelling(cfg.names, e.path), buf[lenof path..<used[0]])
+                    folder = e.path
+                    if e.identity <> fs.main then source = e.snapshot end if
+                    break
+                end for
+                break when folder <> fs.main
+            end for
+            entry := try module_snapshot(cfg, fs, source)
+            dir := try scanning.spelling(cfg.names, folder)
             try module_part(o, "`", path, "` is ")
             try hosted.append(o, dir)
             try module_part(o, ", which holds ", entry.name, ", a source this request named as the entry module")

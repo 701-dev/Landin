@@ -232,6 +232,17 @@ branches: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
                     entry.state = try write_place(w, entry.state, binder, rest.value, binder, false)
                 end if
             end if
+            --  In the empty arm a read of the subject itself carries
+            --  no reference. Do not clear the origins of a whole record
+            --  just because one selected field is empty.
+            if subject <> 0 and w.store.items[arm - 1].slots == 2 and w.store.items[subject - 1].kind == syntax.k_name_reference then
+                empty := w.rows[w.rows[subject].typed].empty
+                label := child(w, arm, 1)
+                if empty <> 0 and label <> 0 and w.meanings[label - 1].bound == empty then
+                    absent := try push_fact(w, 0, absent_ref, 0, 0, 0)
+                    entry.state = try write_place(w, entry.state, subject, absent, label, false)
+                end if
+            end if
             arrival: edge = try flow_block(w, entry, body)
             if arrival.state <> 0 and rest.quiet == 0 and w.rows[key].typed <> 0 then
                 try check_arm_value(w, key, body)

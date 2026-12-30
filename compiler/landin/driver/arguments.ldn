@@ -14,6 +14,7 @@ import core/mem
 request: type = struct
     plan: toolchain.request
     source: []u8
+    operands: [][]u8
     roots: [][]u8
     library: []u8
     settings: [][]u8
@@ -102,6 +103,8 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
         return
     end if
     mut link_seen := false
+    mut operands: [257][]u8 = [257 of ""]
+    mut files_given: usize = 0
     mut roots: [256][]u8 = [256 of ""]
     mut dirs: [256]toolchain.span = zeroed
     mut directories: usize = 0
@@ -117,7 +120,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
     mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
     watch: timing = (meter: host.meter, data: observations[0..<1])
     mut reservation: [1]usize = [4096]
-    mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], protected: protected,
+    mut r: request = (plan: p, source: "", operands: [], roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
         args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
     mut command: []u8 = ""
@@ -246,10 +249,19 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             end if
         elsif lenof command == 0 then
             command = word
-        elsif lenof r.source == 0 then
-            r.source = word
-        elsif not modules.same(word, r.source) then
-            try usage(errors, "unexpected operand: ", word)
+        else
+            mut repeated := false
+            for j in usize(0)..<files_given do
+                if modules.same(word, operands[j]) then
+                    repeated = true
+                    break
+                end if
+            end for
+            continue when repeated
+            fail syntax.no_room when files_given == lenof operands
+            operands[files_given] = word
+            inc files_given
+            if files_given == 1 then r.source = word end if
         end if
     end while
     if not modules.among(command, "check compile run") then try usage(errors, "unknown command: ", command) end if
@@ -324,6 +336,7 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
             fail refused
         end if
     end if
+    r.operands = operands[0..<files_given]
     r.roots = roots[0..<paths]
     r.settings = settings[0..<options]
     r.plan = p
