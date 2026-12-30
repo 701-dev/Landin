@@ -201,6 +201,9 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
             _ = try evaluate(w, item, w.rows[actual].kind)
         end if
         if i == first and element == 0 then
+            --  Later elements require the first element's type. A
+            --  failed inference is not a new inference at each element.
+            return when actual == 0
             --  A list of named results cannot supply an array element type.
             if multiple_results(w, actual) or w.rows[actual].kind == erased_type then
                 try report(w, 304, child(w, key, i), 0, false, false)

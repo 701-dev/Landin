@@ -134,7 +134,7 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     w.count[inferring_binding] = 1
     id = try expression(w, init, 0, key)
     w.count[inferring_binding] = previous
-    if w.rows[init].invalid == 0 and no_operand(w, init) then
+    if w.rows[init].invalid == 0 and (no_operand(w, init) or (id == 0 and w.store.items[init - 1].kind == syntax.k_bare_block)) then
         if w.rows[init].typed == 0 and w.rows[init].diverges == 0 then
             try report(w, 331, init, key, false, false)
         end if
@@ -405,7 +405,7 @@ end different_families
 no_operand: (w: table, key: usize) -> (missing: bool) =
     r: row = w.rows[key]
     k: usize = w.store.items[key - 1].kind
-    missing = r.diverges <> 0 or w.rows[r.typed].kind == 3 or (r.visited <> 0 and r.typed == 0 and (k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block))
+    missing = r.diverges <> 0 or w.rows[r.typed].kind == 3 or (r.visited <> 0 and r.typed == 0 and (k == syntax.k_if_statement or k == syntax.k_match_statement))
 end no_operand
 
 --  A child already explained the refusal. Keep that state even

@@ -657,6 +657,11 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                 message = "this line begins with `(`, which continues the line above as a call of a value that is no function"
                 note = "[1750]: a line end ends no statement; to begin a value with a struct, name its type, `size(rows: 0, ...)`, or assign a parenthesised value to its place"
             end if
+        elsif role >= syntax.k_multiply and role <= syntax.k_logical_or and w.contexts[index].primary == other and
+            (w.rows[w.rows[checking.child(w, other, 1)].typed].kind == 3 or w.rows[w.rows[checking.child(w, other, 2)].typed].kind == 3) then
+            message = "this operator has no compatible operand type"
+            label = "this operator"
+            note = "[1880]: an answerless operand needs a compatible sibling or enclosing context"
         elsif k == syntax.k_call and expression_parameter(w, other) and actual == checking.nominal and want <> 0 then
             try hosted.append(errors, "`")
             try signature_text(w, other, errors)
