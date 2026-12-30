@@ -782,7 +782,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
     mut cursor: usize = w.count[nodes] + 1
     while cursor <= w.count[high] do
         t: row = w.rows[cursor]
-        if t.kind == nominal and t.arity <> 0 then
+        if (t.kind == nominal or (t.kind == 0 and t.destination <> 0)) and t.arity <> 0 then
             try type_constraints(w, t, t.destination)
         end if
         inc cursor

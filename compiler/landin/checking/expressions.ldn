@@ -85,6 +85,10 @@ end agrees
 --  available, even if their initial values form a cycle.
 binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     mut r: row = w.rows[key]
+    if w.store.items[key - 1].kind == syntax.k_binding and w.rows[child(w, key, 1)].invalid <> 0 then
+        id = 0
+        return
+    end if
     id = r.identity
     return when id <> 0 or r.inferring == 2 or r.progress == 3
     if r.inferring == 1 then
@@ -1056,6 +1060,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         mut r: row = w.rows[key]
         r.kind = pointer
         r.element = try expression(w, part, 0, key)
+        return when r.element == 0
         if try address_error(w, part, key) then
             return
         end if

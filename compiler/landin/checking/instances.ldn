@@ -350,6 +350,26 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     end for
     body: usize = child(w, decl, 1)
     shape: usize = w.store.items[body - 1].kind
+    --  Substitution erases the alias. Keep its own constrained
+    --  arguments until conformance collection has finished, even
+    --  when the underlying type has no constraints of its own.
+    if shape <> syntax.k_struct_body and shape <> syntax.k_distinct_body then
+        for j in usize(0)..<env.arity do
+            formal := w.cells[env.actuals + j].formal
+            continue when w.store.items[formal - 1].kind <> syntax.k_type_formal or child(w, formal, 1) == 0
+            mut pending: row = zeroed
+            pending.arity = env.arity
+            pending.actuals = env.actuals
+            pending.destination = key
+            if w.count[registered] == 0 then
+                _ = try persist(w, pending)
+            else
+                try type_constraints(w, pending, key)
+                return when w.rows[key].invalid <> 0
+            end if
+            break
+        end for
+    end if
     if shape == syntax.k_atom_union_type then
         id = try applied_union(w, env, body, key)
         return

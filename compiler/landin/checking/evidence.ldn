@@ -530,11 +530,13 @@ validate_parents: (w: table) -> none ! syntax.no_room | unsupported =
 end validate_parents
 
 type_constraints: (w: table, r: row, site: usize) -> none ! syntax.no_room | unsupported =
+    before := w.count[0]
     mut i: usize = 0
     while i < r.arity do
         try require_constraint(w, w.cells[r.actuals + i], site, 0, i + 1)
         inc i
     end while
+    if w.count[0] > before then refuse_expression(w, site) end if
 end type_constraints
 
 zeroable: (w: table, id: usize) -> (yes: bool) =
