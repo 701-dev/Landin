@@ -191,6 +191,11 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         mut keep: bool = true
         if f.tag == assigned_path or f.tag == spent then
             keep = alias or not covers_path(w, part, f.place)
+        elsif whole and w.store.items[part - 1].kind == syntax.k_binding and f.tag == loan_ref and place_root(w, f.source) == root then
+            --  A loop-local declaration starts a fresh instance.
+            --  A view retained from an earlier iteration cannot have
+            --  been taken of this one.
+            keep = false
         elsif whole and f.place == root then
             keep = false
         end if

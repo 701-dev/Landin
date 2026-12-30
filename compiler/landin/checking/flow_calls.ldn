@@ -65,7 +65,20 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         --  result declared from self using that same captured value.
         receiver := child(w, callee, 1)
         e = try flow_node(w, e, receiver)
+        --  A receiver can point at an element reached through a
+        --  saved slice. Hold what that descriptor views as well.
         e.held = try hold(w, e.held, e.value, receiver)
+        mut refs := e.value
+        while refs > 1 do
+            f := w.facts[refs]
+            if f.tag == loan_ref then
+                root := place_root(w, f.source)
+                if root <> 0 and w.rows[w.rows[root].identity].kind == slice then
+                    e.held = try hold(w, e.held, try origins(w, e.state, root), receiver)
+                end if
+            end if
+            refs = f.next
+        end while
         formal := runtime_part(w, routine, 1)
         if formal <> 0 then args = try push_fact(w, args, formal, receiver, e.value, 1) end if
     elsif w.rows[callee].typed <> 0 or w.meanings[callee - 1].bound <> 0 then

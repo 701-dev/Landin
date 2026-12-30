@@ -231,7 +231,7 @@ check_variant_pattern: (w: table, key: usize, id: usize, parent: usize, position
         which: usize = variant_case(w, id, label)
         n: usize = w.store.items[key - 1].slots
         if which == 0 or (n > 2 and n - 2 <> w.store.items[variant_case_node(w, id, which) - 1].slots) then
-            try report(w, 333, label, key, false, false)
+            try report_values(w, 333, label, key, false, false, 6, u64(w.rows[id].destination))
             return
         end if
         head = try push_fact(w, tests, which, key, id, label)

@@ -128,13 +128,13 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
         f: fact = w.facts[i]
         if f.tag == invalidated then
             if f.place == root then
-                try flow_detail(w, 315, f.site, root, false, f.field, root)
+                try flow_detail(w, 315, f.site, root, false, f.field, f.source)
             else
                 mut j: usize = e.state
                 while j > 1 do
                     g: fact = w.facts[j]
                     if g.tag == frame_ref and g.place == root and g.source == f.place then
-                        try flow_detail(w, 315, f.site, root, false, f.field, root)
+                        try flow_detail(w, 315, f.site, root, false, f.field, f.source)
                     end if
                     j = g.next
                 end while
@@ -155,7 +155,20 @@ lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mo
     while i > 1 do
         f: fact = w.facts[i]
         if (f.tag == loan_ref or f.tag == payload_read) and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
-            state = try push_field(w, state, invalidated, f.place, 0, part, formal)
+            state = try push_field(w, state, invalidated, f.place, loan_path(w, f.source), part, formal)
+        elsif f.tag == loan_ref and f.place <> place_root(w, part) and path_parent(w, f.source) <> 0 and place_root(w, f.source) == place_root(w, part) and place_root(w, part) <> 0 then
+            --  A sibling field can itself hold a reference into the
+            --  field being locked. Require a recorded self-reference.
+            root := place_root(w, part)
+            mut j := e.state
+            while j > 1 do
+                g := w.facts[j]
+                if g.tag == loan_ref and g.place == root and overlaps(w, g.source, part) then
+                    state = try push_field(w, state, invalidated, f.place, root, part, formal)
+                    break
+                end if
+                j = g.next
+            end while
         elsif f.tag == walked_loan and overlaps(w, loan_path(w, f.source), loan_path(w, part)) then
             state = try push_field(w, state, walked_invalid, f.place, f.site, part, formal)
         end if
