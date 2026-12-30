@@ -1,0 +1,80 @@
+import compiler/landin/checking
+import compiler/landin/syntax
+
+--  A checked dispatch names a unique entry. With no name, look for
+--  any entry taking a mutable receiver, including inherited entries.
+operation: (w: checking.table, index: usize, name: usize) -> (found: usize) =
+    found = 0
+    return when index == 0
+    body := checking.child(w, checking.declared(w, index), 1)
+    for i in usize(1)..w.store.items[body - 1].slots do
+        mut part := checking.child(w, body, i)
+        if w.store.items[part - 1].kind == syntax.k_type_formal then
+            part = checking.child(w, part, 1)
+        end if
+        continue when part == 0
+        k := w.store.items[part - 1].kind
+        if k == syntax.k_concept_entry then
+            if name == 0 then
+                self := checking.runtime_part(w, part, 1)
+                if self <> 0 then
+                    receiver := checking.child(w, self, 1)
+                    if w.store.items[receiver - 1].kind == syntax.k_pointer_type and w.store.items[receiver - 1].writable <> 0 then
+                        found = part
+                    end if
+                end if
+            elsif w.store.items[part - 1].name == name then
+                found = part
+            end if
+        elsif k == syntax.k_concept_reference then
+            found = operation(w, w.meanings[part - 1].bound, name)
+        end if
+        return when found <> 0
+    end for
+end operation
+
+--  Direct and indirect calls carry the selected signature. Evidence
+--  dispatch records the member instead, and an erased receiver can
+--  supply its first parameter implicitly.
+arguments: (w: checking.table, edge: checking.selection, marks: []mut u8) -> none =
+    mut key := edge.site
+    mut start: usize = 1
+    mut routine: usize = 0
+    if edge.entry <> 0 then
+        mut index := edge.dynamic
+        if index == 0 then
+            index = w.evidence[edge.evidence].concept_id
+        elsif edge.erased == 0 then
+            start = 2
+        end if
+        routine = operation(w, index, w.store.items[key - 1].name)
+        --  In postorder the application follows its member and actuals.
+        tree := w.store.trees[w.rows[key].source - 1]
+        loop do
+            return when key >= tree.start + tree.nodes
+            inc key
+            k := w.store.items[key - 1].kind
+            break when (k == syntax.k_call or k == syntax.k_labeled_application) and checking.child(w, key, 1) == edge.site
+        end loop
+    elsif edge.target <> 0 then
+        routine = w.work[edge.target].routine
+        --  A fallible concept entry also records its error signature.
+        return when routine == 0 or w.store.items[routine - 1].kind == syntax.k_concept_entry
+    end if
+    return when routine == 0
+    mut written: usize = 0
+    for i in usize(2)..w.store.items[key - 1].slots do
+        raw := checking.child(w, key, i)
+        mut part := raw
+        if w.store.items[raw - 1].kind == syntax.k_call_argument then
+            continue when w.meanings[raw - 1].role >= 2
+            part = checking.child(w, raw, 1)
+        end if
+        inc written
+        pos := checking.argument_position(w, routine, raw, written, start)
+        formal := checking.runtime_part(w, routine, pos)
+        if formal <> 0 and w.store.items[formal - 1].convention == 1 then
+            require_mut(w, w.work[edge.caller], part, marks)
+        end if
+    end for
+end arguments
