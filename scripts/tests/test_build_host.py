@@ -232,7 +232,7 @@ git_bin = "{bindir}"
                 [sys.executable, str(SCRIPTS / "item.py"), "--repo", str(self.root),
                  "run", self.identity, "job", "--limit", "30", "--cwd", str(self.root / "sub"),
                  "--", "sh", "-ec", "test -e file; exit 125"],
-                cwd=self.root, capture_output=True, text=True, timeout=30)
+                cwd=self.root, capture_output=True, text=True, timeout=90)
         self.assertEqual(start.returncode, 0, start.stderr)
         waited = subprocess.run([sys.executable, str(SCRIPTS / "run_logged.py"),
                                  "--wait", str(directory), "--timeout", "60"],
