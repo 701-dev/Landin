@@ -1,10 +1,24 @@
 import compiler/landin/syntax
 
---  Both reset paths walk exactly the sections the script placed. The
+--  The reset paths walk exactly the sections the script placed. The
 --  ordinary data and RAM-code copies retain their own local labels.
 initialize: (c: context, stem: []u8, clear: bool, loop_id: []u8, done: []u8) -> none ! syntax.no_room =
     return when c.p.ram and not clear
-    if c.p.cpu >= hazard3 then
+    if is_xtensa(c.p.cpu) then
+        if not clear then
+            try wrap(c, "movi a2, ", stem, "_load\n")
+        end if
+        try wrap(c, "movi a3, ", stem, "_start\n")
+        try wrap(c, "movi a4, ", stem, "_end\n")
+        if clear then
+            try write(c, "movi a5, 0\n1: bgeu a3, a4, 2f\ns8i a5, a3, 0\n")
+        else
+            try write(c, "beq a2, a3, 2f\n1: bgeu a3, a4, 2f\nl8ui a5, a2, 0\ns8i a5, a3, 0\naddi a2, a2, 1\n")
+        end if
+        try write(c, "addi a3, a3, 1\nj 1b\n2:\n")
+        return
+    end if
+    if is_rv32(c.p.cpu) then
         if not clear then
             try wrap(c, "la a0, ", stem, "_load\n")
         end if
@@ -52,7 +66,9 @@ memory: (c: context) -> none ! syntax.no_room =
         try write(c, "_landin_firmware_image_copied:\n")
     end if
     try initialize(c, "_landin_firmware_data", false, "1", "2")
-    try initialize(c, "_landin_firmware_ramtext", false, "6", "7")
+    if not is_xtensa(p.cpu) then
+        try initialize(c, "_landin_firmware_ramtext", false, "6", "7")
+    end if
     try initialize(c, "_landin_firmware_bss", true, "3", "4")
     mut i: usize = 0
     while i < lenof p.regions do
@@ -94,7 +110,9 @@ cfi: (c: context, text: []u8) -> none ! syntax.no_room =
 end cfi
 
 public startup: (c: context) -> none ! syntax.no_room =
-    if c.p.cpu >= hazard3 then
+    if is_xtensa(c.p.cpu) then
+        try xtensa(c)
+    elsif is_rv32(c.p.cpu) then
         try riscv(c)
     else
         try cortex(c)

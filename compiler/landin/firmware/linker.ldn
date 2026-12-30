@@ -1,6 +1,6 @@
 import compiler/landin/syntax
 
---  RV32 ROMs load every PT_LOAD. Explicit segments keep ELF headers
+--  RV32 and Xtensa ROMs load every PT_LOAD. Explicit segments keep ELF headers
 --  out of the image. Cortex-M uses the linker's default segments.
 segment: (c: context, name: []u8) -> none ! syntax.no_room =
     if c.p.cpu >= hazard3 then
@@ -11,7 +11,9 @@ end segment
 
 regions: (c: context) -> none ! syntax.no_room =
     p: profile = c.p
-    if p.cpu >= hazard3 then
+    if is_xtensa(p.cpu) then
+        try write(c, "OUTPUT_FORMAT(\"elf32-xtensa-le\")\nOUTPUT_ARCH(xtensa)\nENTRY(_landin_firmware_entry)\n")
+    elsif is_rv32(p.cpu) then
         try write(c, "OUTPUT_FORMAT(\"elf32-littleriscv\")\nOUTPUT_ARCH(riscv)\nENTRY(_landin_firmware_entry)\n")
     else
         try write(c, "OUTPUT_FORMAT(\"elf32-littlearm\")\nOUTPUT_ARCH(arm)\nENTRY(_landin_firmware_reset)\n")
@@ -68,7 +70,7 @@ skip_zero: (c: context, i: usize) -> none ! syntax.no_room =
 end skip_zero
 
 load_from: (c: context) -> none ! syntax.no_room =
-    if not c.p.ram then
+    if not c.p.ram and not is_xtensa(c.p.cpu) then
         try write(c, " AT> ")
         try write(c, c.p.regions[image_region(c.p)].name)
     end if
@@ -95,7 +97,14 @@ boot_sections: (c: context) -> none ! syntax.no_room =
         try write(c, v)
         try write(c, "\n")
     end if
-    if p.cpu >= hazard3 then
+    if is_xtensa(p.cpu) then
+        try write(c, "  .isr_vector ")
+        try write(c, try num(c, vector_address(p)))
+        try wrap(c, " : { KEEP(*(.isr_vector)) } > ", v, " :image\n")
+        try wrap(c, "  .landin_entry : { KEEP(*(.text.landin_entry)) . = ALIGN(4); } > ", v, " :image\n")
+        return
+    end if
+    if is_rv32(p.cpu) then
         try write(c, "  .landin_entry ")
         try entry_address(c)
         try wrap(c, " : { KEEP(*(.text.landin_entry)) } > ", v, " :image\n  .isr_vector ")
@@ -117,8 +126,16 @@ boot_sections: (c: context) -> none ! syntax.no_room =
     end if
 end boot_sections
 
+--  Xtensa load segments end on word boundaries. BSS has no image.
+image_alignment: (c: context) -> none ! syntax.no_room =
+    if is_xtensa(c.p.cpu) then
+        try write(c, " . = ALIGN(4);\n")
+    end if
+end image_alignment
+
 ram_code: (c: context, with_text: bool) -> none ! syntax.no_room =
     try write(c, "  .ramtext : ALIGN(8) {\n    _landin_firmware_ramtext_start = .;\n    *(.ramtext.*)\n")
+    try image_alignment(c)
     try write(c, "    _landin_firmware_ramtext_end = .;\n  } > ")
     if with_text then
         try write(c, c.p.regions[c.p.text].name)
@@ -140,13 +157,21 @@ readonly: (c: context, name: []u8, index: usize, code: bool) -> none ! syntax.no
     if copy then
         try write(c, "\n   ")
     end if
-    try wrap(c, " *(.", name, " .")
-    try write(c, name)
-    try write(c, ".*")
-    if not code and c.p.cpu >= hazard3 then
-        try write(c, " .srodata .srodata.*")
+    if code and is_xtensa(c.p.cpu) then
+        --  Preserve input order so each literal pool stays in l32r range.
+        try write(c, " *(.literal .text .literal.* .text.*)")
+    else
+        try wrap(c, " *(.", name, " .")
+        try write(c, name)
+        try write(c, ".*")
+        if not code and is_rv32(c.p.cpu) then
+            try write(c, " .srodata .srodata.*")
+        end if
+        try write(c, ")")
     end if
-    try write(c, ")")
+    if is_xtensa(c.p.cpu) then
+        try write(c, " . = ALIGN(4);")
+    end if
     if copy then
         try wrap(c, "\n    _landin_firmware_", name, "_end = .;\n ")
     end if
@@ -180,10 +205,12 @@ ordinary: (c: context, together: bool) -> none ! syntax.no_room =
     try write(c, "  .data : ALIGN(8) {\n    _landin_firmware_data_start = .;")
     try skip_zero(c, p.data)
     try write(c, "\n    *(.data .data.*")
-    if p.cpu >= hazard3 then
+    if is_rv32(p.cpu) then
         try write(c, " .sdata .sdata.*")
     end if
-    try write(c, ")\n    _landin_firmware_data_end = .;\n  } > ")
+    try write(c, ")\n")
+    try image_alignment(c)
+    try write(c, "    _landin_firmware_data_end = .;\n  } > ")
     try write(c, p.regions[p.data].name)
     try load_from(c)
     try segment(c, "data")
@@ -195,11 +222,13 @@ ordinary: (c: context, together: bool) -> none ! syntax.no_room =
     try write(c, "  .bss (NOLOAD) : AT(ADDR(.bss)) ALIGN(8) {\n    _landin_firmware_bss_start = .;")
     try skip_zero(c, p.bss)
     if p.cpu >= hazard3 then
-        try write(c, "\n    KEEP(*(.bss.landin_firmware_trap))\n    *(.bss .bss.* .sbss .sbss.* COMMON)")
-    else
-        try write(c, "\n    *(.bss .bss.* COMMON)")
+        try write(c, "\n    KEEP(*(.bss.landin_firmware_trap))")
     end if
-    try write(c, "\n    _landin_firmware_bss_end = .;\n  } > ")
+    try write(c, "\n    *(.bss .bss.*")
+    if is_rv32(p.cpu) then
+        try write(c, " .sbss .sbss.*")
+    end if
+    try write(c, " COMMON)\n    _landin_firmware_bss_end = .;\n  } > ")
     try write(c, p.regions[p.bss].name)
     try segment(c, "bss")
     try write(c, "\n")
@@ -214,7 +243,11 @@ placed: (c: context, i: usize, section: []u8, stem: []u8) -> none ! syntax.no_ro
         try write(c, " : {")
         try skip_zero(c, i)
         try wrap(c, "\n    *(.landin_region.", r.name, ".text.* .landin_region.")
-        try wrap(c, r.name, ".rodata.*)\n  } > ", r.name)
+        try write(c, r.name)
+        try write(c, ".rodata.*)\n")
+        try image_alignment(c)
+        try write(c, "  } > ")
+        try write(c, r.name)
         try segment(c, group)
         try write(c, "\n")
         return
@@ -222,7 +255,11 @@ placed: (c: context, i: usize, section: []u8, stem: []u8) -> none ! syntax.no_ro
     try wrap(c, "_data : ALIGN(8) {\n    ", stem, "_data_start = .;")
     try skip_zero(c, i)
     try wrap(c, "\n    *(.landin_region.", r.name, ".data.*)\n    ")
-    try wrap(c, stem, "_data_end = .;\n  } > ", r.name)
+    try write(c, stem)
+    try write(c, "_data_end = .;\n")
+    try image_alignment(c)
+    try write(c, "  } > ")
+    try write(c, r.name)
     try load_from(c)
     try segment(c, try join(c, group, "_data", ""))
     try wrap(c, "\n  ", stem, "_data_load = LOADADDR(")
@@ -252,7 +289,7 @@ assertions: (c: context, stack_end: []u8, last: []u8) -> none ! syntax.no_room =
     if p.boot == boot2 then
         try write(c, "ASSERT(SIZEOF(.boot2) == 256, \"the second stage must be 256 bytes\")\n")
     end if
-    if p.cpu >= hazard3 then
+    if is_rv32(p.cpu) then
         try write(c, "ASSERT(ADDR(.landin_entry) == ")
         try entry_address(c)
         try write(c, " && SIZEOF(.landin_entry) == 4, \"the image must begin with the entry word\")\n")
@@ -265,7 +302,7 @@ assertions: (c: context, stack_end: []u8, last: []u8) -> none ! syntax.no_room =
         try hexadecimal(c, address)
     end if
     words: u64 = u64(lenof p.interrupts)
-    try wrap(c, "\")\nASSERT(SIZEOF(.isr_vector) == ", try num(c, words * 4), ", \"vectors must contain ")
+    try wrap(c, "\")\nASSERT(SIZEOF(.isr_vector) == ", try num(c, vector_bytes(p)), ", \"vectors must contain ")
     try wrap(c, try num(c, words), " words\")", "\n")
     if p.boot == image_block then
         try write(c, "ASSERT(SIZEOF(.embedded_block) == 20, \"the image block must be 20 bytes\")\n")
@@ -307,7 +344,9 @@ ordinary_end: (p: profile, together: bool) -> (s: []u8) =
     s = ""
     if p.stack == p.vectors then
         s = "ADDR(.isr_vector) + SIZEOF(.isr_vector)"
-        if p.boot == image_block then
+        if is_xtensa(p.cpu) then
+            s = "ADDR(.landin_entry) + SIZEOF(.landin_entry)"
+        elsif p.boot == image_block then
             s = "ADDR(.embedded_block) + SIZEOF(.embedded_block)"
         end if
         if copied(p, p.text) then

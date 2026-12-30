@@ -22,6 +22,8 @@ public hazard3: usize = 6
 public e31: usize = 7
 public c3: usize = 8
 public c5: usize = 9
+public lx6: usize = 10
+public lx7: usize = 11
 
 public vector_table: usize = 0
 public boot2: usize = 1
@@ -30,6 +32,7 @@ public esp: usize = 3
 
 public profile: type = struct
     cpu: usize
+    reference: bool
     boot: usize
     stage: bool
     vfp: bool
@@ -47,6 +50,14 @@ public profile: type = struct
     esp_memory: bool
 end profile
 
+is_xtensa: (cpu: usize) -> (yes: bool) =
+    yes = cpu == lx6 or cpu == lx7
+end is_xtensa
+
+is_rv32: (cpu: usize) -> (yes: bool) =
+    yes = cpu >= hazard3 and cpu <= c5
+end is_rv32
+
 public unavailable: atom
 
 public select_layout: (description: profile, ram: bool) -> (p: profile from description) ! unavailable =
@@ -55,7 +66,7 @@ public select_layout: (description: profile, ram: bool) -> (p: profile from desc
     p.ram = ram
     return when not ram
     mut code: usize = p.text
-    if not p.esp_memory then
+    if not p.esp_memory and not (p.reference and is_xtensa(p.cpu)) then
         if p.regions[p.data].executable then
             code = p.data
         elsif not p.regions[p.text].writable then
@@ -70,13 +81,16 @@ public select_layout: (description: profile, ram: bool) -> (p: profile from desc
     end if
     p.vectors = code
     p.text = code
-    p.rodata = code
+    --  Xtensa instruction SRAM cannot supply byte loads.
+    if not is_xtensa(p.cpu) then
+        p.rodata = code
+    end if
     p.stage = p.stage and p.boot <> boot2
     p.boot = vector_table
 end select_layout
 
 copied: (p: profile, i: usize) -> (yes: bool) =
-    yes = not p.ram and p.boot <> esp and i <> p.vectors and p.regions[i].writable
+    yes = not p.ram and p.boot <> esp and not is_xtensa(p.cpu) and i <> p.vectors and p.regions[i].writable
 end copied
 
 image_region: (p: profile) -> (i: usize) =
@@ -112,14 +126,23 @@ public capacity: (p: profile) -> (budget: limits) =
     budget = (code: p.regions[image_region(p)].length, static_ram: space, ram_image: total - p.reserved, top: top, bottom: top - p.reserved)
 end capacity
 
+vector_bytes: (p: profile) -> (n: u64) =
+    n = u64(lenof p.interrupts) * 4
+    if is_xtensa(p.cpu) then
+        n = 1024
+    end if
+end vector_bytes
+
 alignment: (p: profile) -> (n: u64) =
     n = 128
-    if p.cpu == c3 then
+    if is_xtensa(p.cpu) then
+        n = 1024
+    elsif p.cpu == c3 then
         n = 256
     elsif p.cpu >= hazard3 then
         n = 64
     end if
-    while n < u64(lenof p.interrupts) * 4 do
+    while n < vector_bytes(p) do
         n = n * 2
     end while
 end alignment
@@ -129,9 +152,9 @@ public vector_address: (p: profile) -> (value: u64) =
     if p.boot == boot2 then
         value = value + 256
     end if
-    if p.cpu >= hazard3 then
+    if is_rv32(p.cpu) then
         value = value + 4
-    elsif not p.ram then
+    elsif not p.ram and not is_xtensa(p.cpu) then
         return
     end if
     boundary: u64 = alignment(p)
