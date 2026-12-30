@@ -968,6 +968,13 @@ public origin_job: (t: table, r: item, inlined: usize) -> (job: usize) =
     end if
 end origin_job
 
+--  A measurement or slice operation keeps the syntax key of the
+--  measured type even after the originating view has been put away.
+public instruction_shape: (w: checking.table, t: table, r: item, v: instruction) -> (id: usize) =
+    site: usize = t.blocks[r.block_base + v.inside - 1].inlined
+    id = inst_view_key(w, t, origin_job(t, r, site), v.shape)
+end instruction_shape
+
 public origin_view: (w: checking.table, t: table, r: item, inlined: usize) -> (ok: bool) =
     job: usize = origin_job(t, r, inlined)
     ok = job <= w.count[checking.jobs]

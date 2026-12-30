@@ -49,11 +49,12 @@ end path
 
 measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     mut n: usize = 8
+    shape: usize = lowering.instruction_shape(c.h.w, c.h.t, c.plan.r, v)
     if v.op == 32 then
-        p: part = try path(c, v.shape, v.path)
+        p: part = try path(c, shape, v.path)
         n = p.offset
-    elsif v.shape <> 0 then
-        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+    elsif shape <> 0 then
+        size: optimization.byte_extent = try optimization.extent(c.h.w, shape)
         n = usize(size.size)
         if v.op == 31 then
             n = size.alignment
@@ -427,7 +428,8 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
 end storage
 
 slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    element: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+    shape: usize = lowering.instruction_shape(c.h.w, c.h.t, c.plan.r, v)
+    element: optimization.byte_extent = try optimization.extent(c.h.w, shape)
     if v.op == 8 then
         try binary(c, "movq", try imm(c, element.alignment), try val(c, id))
         return
