@@ -6388,7 +6388,7 @@ Ada remains in production.
 
 ### R37.365 — Independent negative checks and diagnostics
 
-Status: planned
+Status: active
 Depends on: R37.364
 
 Match Ada's refusals, warnings, source labels, notes and repairs for

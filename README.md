@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.365 — Independent negative checks and diagnostics (planned).**
+**Current roadmap work: R37.365 — Independent negative checks and diagnostics.**
 
 ## Questions, bugs and ideas
 
