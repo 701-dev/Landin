@@ -6467,7 +6467,7 @@ panic dispatch and frame clearing. The ABI comparison remains separate.
 
 ### R37.368 — Independent ABI execution and fixture parity
 
-Status: planned
+Status: active
 Depends on: R37.367
 
 Close the remaining ABI differences with the fixtures' C peers.
