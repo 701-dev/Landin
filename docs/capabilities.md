@@ -2557,7 +2557,13 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [stack depths](../compiler/landin/stack_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
-`refine` still uses Ada for these passes.
+The [independent driver](../compiler/landin/driver_cases.py) connects
+the Landin stages in a separate executable. Its Linux comparison runs
+`check`, `compile` and `run` on a file or entry module, including failed
+links, cancellation and cleanup. It compares Linux x86-64 and Arm64
+assembly and reports, and executes programs on x86-64. The trial uses
+fixed workspaces and covers a subset of command options and diagnostics.
+The installed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
 programs in accelerated VMs, where it also builds and tests `refine` on

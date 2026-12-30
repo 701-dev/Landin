@@ -270,7 +270,7 @@ The register is one file a row under `roadmap/register/`, and roadmap
 identities are cited in `ROADMAP.md` and the files under `roadmap/` and
 nowhere else.
 
-**Current roadmap work: R37.364 — Independent compiler driver.**
+**Next roadmap item: R37.37 — Project, editor and split commands (planned).**
 
 ## Versions
 

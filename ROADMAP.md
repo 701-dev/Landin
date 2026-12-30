@@ -6362,7 +6362,7 @@ preserve prior outputs. Ada remains in production.
 
 ### R37.364 — Independent compiler driver
 
-Status: active
+Status: complete
 Depends on: R37.363
 
 Port the core driver and connect the separate Landin stages in their
@@ -6373,6 +6373,13 @@ Exit evidence: run the independent fixtures against both drivers.
 Compare diagnostics, output streams, status, cancellation, child
 environments, file publication and cleanup under injected failures
 and on native hosts. Retain the paired inputs and products.
+
+Done: The [independent driver](roadmap/inputs/backends.md#independent-compiler-driver)
+runs the Landin stages for a source file or entry module. All 45
+pairs matched on two Linux x86-64 hosts, including failed tools,
+cancellation, aliases, cleanup and reports derived from the IR.
+A failed source map write now leaves both cursors intact for retry.
+The trial uses bounded workspaces. Ada remains in production.
 
 ### R37.37 — Project, editor and split commands
 

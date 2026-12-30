@@ -2686,3 +2686,58 @@ can still publish its stage report. A failure installing that report
 rolls back the other artifacts. The comparison also moves a source
 after reading it to check that its identity still protects it.
 Ada continues to drive production builds.
+
+## Independent compiler driver
+
+The [native entry](../../compiler/landin/native_driver/main.ldn)
+passes arguments, stream buffers, a filesystem, a process runner, a
+publication adapter and a meter to the [driver](../../compiler/landin/driver/arguments.ldn).
+The Ada compiler builds the executable. Once started, it reads Landin
+source and runs the Landin stages directly. Only the platform primitives
+used by the host probes need a C archive. The test runner builds that
+archive in the output directory.
+
+Run this comparison from the repository root in the development shell
+on Linux x86-64. The output directory must be new.
+
+```sh
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/driver_cases.py --refine "$refine" "$out/pairs"
+```
+
+The [runner](../../compiler/landin/driver_cases.py) also accepts
+`--build-only` or `--driver PATH` to reuse an executable. Each case
+keeps the expanded test inputs, original command arguments, both
+streams, exit status, reports and products. The two invocations use
+the same absolute working directory in turn so the debug information
+can match byte for byte. The runner retains the original timing files
+and replaces only processor time and peak memory in the comparison.
+It checks that private run directories and publication stages disappear.
+
+The 45 pairs matched on two Linux x86-64 hosts, one with the release
+Ada compiler and one with the debug compiler. Cases include a root
+and an imported module, a configuration override, response files,
+syntax and name errors, partial stage reports, static startup, program
+output, a trap, a C peer and dry runs. A substitute linker reads a
+marker from the environment, writes a partial image and either exits
+with status 17 or signals the driver. Both drivers preserved the prior
+image. Other cases alias a source or response file, collide two output
+paths or name a missing parent directory.
+
+The [stack projection](../../compiler/landin/stack_projection/render.ldn)
+walks the emitted program's IR. It uses the actual frame sizes and
+deepest outgoing arguments. The pairs include indirect calls, recursion,
+erased dispatch and a stack switch. Linux x86-64 and Arm64 assembly
+and reports are compared with optimization off, for size and for speed.
+The Arm64 comparisons check emitted bytes on x86-64. The
+[source map writer](../../compiler/landin/build_reports/map.ldn) now
+advances both output cursors only when the identity write succeeds.
+
+This is a bounded trial of `check`, `compile` and `run` for one source
+file or entry module. It uses fixed workspaces, including 257 source
+records, 32,768 syntax nodes and 512 IR items, on a private 512 MiB
+stack. The evidence covers the options and diagnostics in the paired
+cases. Other semantic errors can still use the diagnostic catalogue's
+summary, and the trial does not establish parity for the complete CLI,
+other native systems or firmware. The installed compiler remains Ada.
