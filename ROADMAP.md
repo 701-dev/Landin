@@ -6745,7 +6745,7 @@ examples in SR-4960 now match. Ada remains in production. Gate 52828740759 passe
 
 ### R37.372 — Projects and package resolution
 
-Status: planned
+Status: active
 Depends on: R37.371
 
 Port init, add, tree, fetch and build, including manifests, mapped roots,
