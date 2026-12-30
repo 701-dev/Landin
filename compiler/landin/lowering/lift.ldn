@@ -11,7 +11,8 @@ lift_stable: (w: checking.table, key: usize, is_array: bool) -> (yes: bool) =
     yes = k == syntax.k_name_reference or (not is_array and (k == syntax.k_integer_literal or k == syntax.k_float_literal))
 end lift_stable
 
---  The private driver supplies x86-64-v3, armv8-a or rv32imc.
+--  A lifted operation needs a register for the entire array and an
+--  instruction for the lane width. Otherwise keep the element loop.
 lift_vector: (b: builder, op: usize, kind: usize, length: u64) -> (yes: bool) =
     yes = false
     return when b.w.target.riscv <> 0 or length < 2 or length > 32 or sh_wide(kind) or kind == 16 or kind == 17
@@ -19,6 +20,11 @@ lift_vector: (b: builder, op: usize, kind: usize, length: u64) -> (yes: bool) =
     width: u64 = widths[kind - 6]
     return when length * width <> 16 and length * width <> 32
     return when b.w.target.arm and length * width <> 16
+    level: usize = b.w.target.x86_level
+    if level <> 0 then
+        return when level < 3 and length * width == 32
+        return when level < 2 and op == 41 and width == 4
+    end if
     if kind >= 18 then
         yes = op == add or op == subtract or op == multiply or op == 39 or op == negate or op == 74
     else
