@@ -37,6 +37,7 @@ lower: (host: context, r: request, cfg: modules.request,
     t: lowering.table = (sites: sites[0..<4096], bindings: bindings[0..<4096], carriers: used[0..<0], text_work: text_work[0..<65536], images: images[0..<lenof images], descriptors: descriptors[0..<4096], items: items[0..<2048], slots: slots[0..<lenof slots], blocks: blocks[0..<32768], values: values[0..<lenof values], operands: operands[0..<lenof operands], symbols: symbols[0..<32768], variant_aliases: variants[0..<32768], aliases: aliases[0..<32768], locals: locals[0..<32768], rests: rests[0..<lenof w.store.items], paths: paths[0..<16384], cleanups: cleanups[0..<4096], witnesses: witnesses[0..<257], live_jobs: live_jobs[0..<lenof live_jobs], assembly_parts: assembly[0..<1024], providers: providers[0..<lenof providers], used: used[0..<32])
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
+    try firmware_frames(r, w, host.errors)
     lowering.build(w, t) else (problem)
         try diagnose_checks(w, r, host.errors)
         fail problem

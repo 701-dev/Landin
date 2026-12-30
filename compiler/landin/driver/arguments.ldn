@@ -26,6 +26,7 @@ request: type = struct
     stage: []u8
     watch: timing
     firmware_entry: []u8
+    reservation: []mut usize
     stack: []u8
     args: [][]u8
     cpu: usize
@@ -109,8 +110,9 @@ parse: (host: context, args: [][]u8, expanded: responses.expansion, protected: p
     mut times: [257]stage_reports.times = zeroed
     mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
     watch: timing = (meter: host.meter, data: observations[0..<1])
+    mut reservation: [1]usize = [4096]
     mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], protected: protected,
-        mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", stack: "", build: "", stage: "", watch: watch,
+        mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
         args: [], cpu: 0, dry: false, panic: false, color: forced_color(args))
     mut command: []u8 = ""
     mut literal := false

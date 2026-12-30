@@ -30,7 +30,7 @@ check_boot: (c: directive_context, r: request, d: device, core: []u8) -> none ! 
         try end_problem(c, d.boot, false, "D587: add the stage to the description as a link(boot_stage) extern(naked) routine, at most 252 bytes once assembled, which the boot ROM enters at its first instruction")
     end if
     if modules.same(boot, "esp-app-image") then
-        if modules.same(r.plan.target, "cortex-m0") then
+        if d.core.id <> 0 and modules.same(r.plan.target, "cortex-m0") then
             try hosted.append(o, "error[L0576]: boot kind esp-app-image is read by a RISC-V or Xtensa core's boot ROM, and this description's core is a ")
             try hosted.append(o, core)
             try hosted.append(o, "; the core is at ")
