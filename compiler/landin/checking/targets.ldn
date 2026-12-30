@@ -69,7 +69,8 @@ target_stack: (w: table, key: usize, prepare: bool) -> (id: usize) ! syntax.no_r
         return
     end if
     first: usize = child(w, key, 2)
-    ref: row = w.rows[try expression(w, first, 0, key)]
+    ref_id := try expression(w, first, 0, key)
+    ref: row = w.rows[ref_id]
     mut ok: bool = ref.kind == pointer and ref.empty == 0 and w.rows[ref.element].kind == 16
     if prepare then
         ok = ref.kind == slice and w.rows[ref.element].kind == 6 and w.rows[ref.element].bits == 0
@@ -216,7 +217,8 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
         return
     end if
     first: usize = child(w, key, 2)
-    ref: row = w.rows[try expression(w, first, 0, key)]
+    ref_id := try expression(w, first, 0, key)
+    ref: row = w.rows[ref_id]
     return when ref.kind == 0
     scalar: usize = ref.element
     if ref.kind <> pointer or ref.empty <> 0 or ref.view <> 0 then
