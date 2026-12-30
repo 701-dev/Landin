@@ -195,12 +195,16 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
         end if
         i = f.next
     end while
+    --  All inout arguments are read at the same entry point. A
+    --  lock invalidates later uses of a derived binding, including
+    --  after the call. Views held by this call are checked separately.
+    entry := e
     i = ordered
     while i > 1 do
         f: fact = w.facts[i]
         p: syntax.node = node(w, f.tag)
         if p.convention == 1 then
-            try read_place(w, e, f.place)
+            try read_place(w, entry, f.place)
             e.state = try invalidate_payloads(w, e, f.place, f.field, true)
             e.state = try lock_place(w, e, f.place, key, f.tag, false)
             root: usize = place_root(w, f.place)
