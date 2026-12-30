@@ -3,6 +3,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/verifier
 
 expose: (h: hosted.context, item: usize) -> none =
     if item <> 0 and item <= h.t.used[0] then
@@ -47,8 +48,23 @@ public exposures: (h: hosted.context) -> none =
     end while
 end exposures
 
---  Scalar carriers can differ in signedness. Keep nominal, callable
---  and aggregate shapes distinct even when their storage sizes agree.
+--  Both plain escaping and escaping into another parameter set the
+--  signature's escaping bit. Hidden arguments have no such declaration.
+escapes: (w: checking.table, s: lowering.slot) -> (yes: bool) =
+    yes = false
+    return when s.declaration == 0
+    p := checking.node(w, checking.declared(w, s.declaration))
+    yes = p.kind == syntax.k_parameter and (p.escapes <> 0 or p.slots > 1)
+end escapes
+
+--  Distinct array expressions can have the same folded length and
+--  element shape. Read each descriptor in its own instantiation.
+same_shape: (h: hosted.context, a: lowering.item, b: lowering.item, x: usize, y: usize) -> (yes: bool) =
+    left := lowering.inst_view_key(h.w, h.t, a.job, x)
+    right := lowering.inst_view_key(h.w, h.t, b.job, y)
+    yes = left == right or (h.w.rows[left].kind == checking.fixed_array and verifier.matches_signature(h.w, left, right))
+end same_shape
+
 compatible: (h: hosted.context, a: lowering.item, b: lowering.item) -> (yes: bool) =
     yes = false
     return when a.parameters <> b.parameters or a.hidden <> b.hidden or a.c_abi <> b.c_abi or a.diverges <> b.diverges
@@ -60,13 +76,19 @@ compatible: (h: hosted.context, a: lowering.item, b: lowering.item) -> (yes: boo
         left = h.w.cells[left].target
         right = h.w.cells[right].target
     end while
-    return when not same_carrier(a.kind, b.kind) or (a.kind >= checking.nominal and a.shape <> b.shape)
+    return when not same_carrier(a.kind, b.kind) or (a.kind >= checking.nominal and not same_shape(h, a, b, a.shape, b.shape))
     mut i: usize = 1
     while i <= a.parameters do
         x: lowering.slot = t.slots[a.slot_base + lowering.parameter(t, a, i) - 1]
         y: lowering.slot = t.slots[b.slot_base + lowering.parameter(t, b, i) - 1]
         return when x.convention <> y.convention or x.address <> y.address or not same_carrier(x.kind, y.kind)
-        return when x.signature <> y.signature or ((x.kind >= checking.nominal or x.address <> 0) and x.shape <> y.shape)
+        return when escapes(h.w, x) <> escapes(h.w, y)
+        --  An inout parameter carries only an address. A value read
+        --  in place also uses an address but keeps its value shape.
+        if x.convention <> 1 then
+            return when x.signature <> y.signature
+            return when (x.kind >= checking.nominal or x.address <> 0) and not same_shape(h, a, b, x.shape, y.shape)
+        end if
         inc i
     end while
     yes = true
