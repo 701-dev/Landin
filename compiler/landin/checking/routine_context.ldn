@@ -41,22 +41,17 @@ partial_operand: (w: table, key: usize, peer: usize) -> (yes: bool) =
     yes = true
 end partial_operand
 
---  A conversion to a type parameter names the actual in its message.
---  Preserve it before the ordinary coalescer merges identical reports.
-public conversion_actual: (w: table, job: usize, head: usize) -> (id: usize) =
-    id = 0
-    return when job == 0 or head == 0
-    index := w.meanings[head - 1].bound
+--  Conversion diagnostics that name different actuals are ordered by
+--  the printed type name at the same application.
+conversion_name: (w: table, context: issue_context) -> (name: []u8 from w) =
+    name = []
+    return when context.job == 0 or context.primary == 0 or context.secondary == 0
+    return when w.store.items[context.primary - 1].kind <> syntax.k_call or context.actual <> u64(nominal)
+    index := w.meanings[context.secondary - 1].bound
     return when index == 0 or w.declarations[index - 1].sort <> 6
-    task := w.work[job]
-    for i in usize(0)..<task.arity do
-        c := w.cells[task.actuals + i]
-        if c.formal == declared(w, index) then
-            id = c.id
-            return
-        end if
-    end for
-end conversion_actual
+    owner := usize(context.expected)
+    if owner > 0 and owner <= lenof w.declarations then name = word(w, declared(w, owner)) end if
+end conversion_name
 
 specialize_routine_reports: (w: table) -> none =
     for i in usize(0)..<w.count[0] do
@@ -85,23 +80,16 @@ specialize_routine_reports: (w: table) -> none =
                 w.contexts[i].secondary = condition
             end if
         end if
-        if context.job == 0 then continue end if
-        actual := conversion_actual(w, context.job, key)
-        if actual <> 0 and w.rows[actual].kind == nominal and w.store.items[other - 1].kind == syntax.k_call then
-            w.contexts[i].actual = u64(actual)
-            --  At one site the message text orders the actual names.
-            mut j := i
-            while j > 0 do
-                prior := w.contexts[j - 1]
-                if prior.primary <> key or prior.secondary <> other or w.issues[j - 1].code <> 301 then break end if
-                previous := conversion_actual(w, prior.job, key)
-                if previous == 0 or w.rows[previous].owner == 0 or w.rows[actual].owner == 0 then break end if
-                if not modules.before(word(w, declared(w, w.rows[actual].owner)), word(w, declared(w, w.rows[previous].owner))) then break end if
-                w.contexts[j] = prior
-                dec j
-            end while
-            w.contexts[j] = context
-            w.contexts[j].actual = u64(actual)
-        end if
+        name := conversion_name(w, context)
+        if lenof name == 0 then continue end if
+        mut j := i
+        while j > 0 do
+            prior := w.contexts[j - 1]
+            if prior.primary <> key or prior.secondary <> other or w.issues[j - 1].code <> 301 then break end if
+            if not modules.before(name, conversion_name(w, prior)) then break end if
+            w.contexts[j] = prior
+            dec j
+        end while
+        w.contexts[j] = context
     end for
 end specialize_routine_reports
