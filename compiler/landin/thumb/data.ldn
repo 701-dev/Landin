@@ -31,5 +31,4 @@ public data: (h: hosted.context, work: []mut hosted.datum) -> none ! syntax.no_r
         fail syntax.no_room
     end
     fail syntax.no_room when thread
-    try hosted.append(h.o, "\t.section .note.GNU-stack,\"\",%progbits\n")
 end data

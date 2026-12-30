@@ -1,3 +1,4 @@
+import compiler/landin/checking
 import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -87,6 +88,10 @@ stack_checks: (c: context) -> (yes: bool) =
     if c.h.w.target.hosted <> 0 and lenof name >= 13 then
         return when modules.same(name[0..<13], "_landin_start")
     end if
+    --  Firmware interrupt entry clears the interrupted stack's limit.
+    w: checking.table = c.h.w
+    r: lowering.item = c.h.t.items[c.item - 1]
+    return when r.declaration <> 0 and w.store.items[checking.declared(w, r.declaration) - 1].machine == 1
     yes = c.prepared and c.item <> c.reports.handler
 end stack_checks
 

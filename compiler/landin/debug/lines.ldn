@@ -6,7 +6,9 @@ public preamble: (c: context) -> none ! syntax.no_room =
     h: hosted.context = c.h
     o: hosted.output = h.o
     prefix: []u8 = hosted.word(h, h.prefix)
-    if not h.coff then
+    if h.w.target.bits == 32 and h.w.target.riscv == 0 then
+        try hosted.append(o, "\t.cfi_sections .debug_frame\n")
+    elsif not h.coff then
         if h.mach then
             try hosted.append(o, "\t.section __DWARF,__debug_line,regular,debug\n")
         else

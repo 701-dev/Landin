@@ -51,7 +51,11 @@ section: (c: debug.context, name: []u8) -> none ! syntax.no_room =
     else
         try hosted.append(o, "\t.section .debug_")
         try hosted.append(o, name)
-        try put(o, ",\"\",@progbits")
+        if c.h.w.target.bits == 32 then
+            try put(o, ",\"\",%progbits")
+        else
+            try put(o, ",\"\",@progbits")
+        end if
     end if
     try local(c, name)
     try put(o, ":")
@@ -72,7 +76,11 @@ section_offset: (c: debug.context, name: []u8) -> none ! syntax.no_room =
 end section_offset
 
 address: (c: debug.context, kind: []u8, item: usize, index: usize) -> none ! syntax.no_room =
-    try hosted.append(c.h.o, "\t.quad ")
+    if c.h.w.target.bits == 32 then
+        try hosted.append(c.h.o, "\t.long ")
+    else
+        try hosted.append(c.h.o, "\t.quad ")
+    end if
     try debug.label(c.h.o, c.h, kind, item, index)
     try put(c.h.o, "")
 end address

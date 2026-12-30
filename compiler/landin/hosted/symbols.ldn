@@ -63,13 +63,14 @@ end save
 
 --  Explicit names can begin with the assembler's local prefix. Extend
 --  that prefix until no link name can capture a generated label.
-prefix_for: (c: context, dotted: bool, declared_names: bool) -> (prefix: usize) ! syntax.no_room =
+prefix_for: (c: context, dotted: bool, declared_names: bool, suffix: []u8) -> (prefix: usize) ! syntax.no_room =
     b: output = c.names.scratch
     b.used[0] = 0
     if dotted then
         try octet(b, 46)
     end if
     try octet(b, 76)
+    try append(b, suffix)
     mut i: usize = 0
     while i < c.t.used[0] do
         r: lowering.item = c.t.items[i]
@@ -93,8 +94,13 @@ end prefix_for
 --  prefix_for rewinds names.scratch. Cache this ID before emitting a
 --  routine whose operands or literal labels still refer to that buffer.
 public data_prefix: (c: context) -> (prefix: usize) ! syntax.no_room =
-    prefix = try prefix_for(c, false, true)
+    prefix = try prefix_for(c, false, true, "")
 end data_prefix
+
+public thumb_debug: (c: context) -> (result: context from c) ! syntax.no_room =
+    result = c
+    result.prefix = try prefix_for(c, true, true, "landin_")
+end thumb_debug
 
 source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! syntax.no_room =
     r: lowering.item = c.t.items[i]
@@ -205,7 +211,7 @@ public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, n
     c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: 0)
     fail syntax.no_room when lenof names.symbols < t.used[0] or lenof names.holders < lenof w.names.slots or lenof names.tried < lenof w.names.slots or lenof names.scratch.used == 0 or lenof o.used == 0
     fail syntax.no_room when lenof names.holders < lenof w.declarations or lenof names.tried < lenof w.rows or lenof names.tried < t.used[0]
-    prefix: usize = try prefix_for(c, not c.mach, thumb_target(c))
+    prefix: usize = try prefix_for(c, not c.mach, thumb_target(c), "")
     c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: prefix)
     mut i: usize = 0
     while i < lenof w.names.slots do

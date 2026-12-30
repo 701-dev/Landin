@@ -603,7 +603,7 @@ end soft_arithmetic
 
 --  Emit each required routine once, in ABI order. Both integer
 --  conversions to f32 enter the same routine at different labels.
-public pair_helpers: (h: hosted.context) -> none ! syntax.no_room =
+public pair_helpers: (h: hosted.context, symbols: bool) -> none ! syntax.no_room =
     return when h.w.target.bits <> 32
     mut used: [5]bool = zeroed
     mut i: usize = 0
@@ -629,7 +629,7 @@ public pair_helpers: (h: hosted.context) -> none ! syntax.no_room =
         if used[i] then
             h.names.scratch.used[0] = 0
             name: []u8 = try soft_name(h, i)
-            try soft_start(h.o, name)
+            try soft_start(h.o, name, symbols)
             if i == 0 then
                 try hosted.append(h.o, "\tlui t0, 0x80000\n\txor a1, a1, t0\n\ttail __addsf3\n")
             elsif i == 1 then
@@ -641,13 +641,16 @@ public pair_helpers: (h: hosted.context) -> none ! syntax.no_room =
             else
                 try single_from_pair(h.o, try soft_name(h, 5))
             end if
+            if symbols then
+                try hosted.append(h.o, "\t.cfi_endproc\n")
+            end if
             try soft_end(h.o, name)
         end if
         inc i
     end while
 end pair_helpers
 
-soft_start: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+soft_start: (o: hosted.output, name: []u8, symbols: bool) -> none ! syntax.no_room =
     try hosted.append(o, "\t.section .text.")
     try hosted.append(o, name)
     try hosted.append(o, ",\"ax\",@progbits\n")
@@ -655,6 +658,9 @@ soft_start: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
     try hosted.append(o, "\t.type ")
     try hosted.append(o, name)
     try hosted.append(o, ", @function\n")
+    if symbols then
+        try hosted.append(o, "\t.cfi_startproc\n")
+    end if
     try hosted.append(o, name)
     try hosted.append(o, ":\n")
 end soft_start

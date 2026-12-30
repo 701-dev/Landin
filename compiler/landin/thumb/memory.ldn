@@ -6,7 +6,17 @@ import compiler/landin/syntax
 --  It emits a register write's policy checks separately.
 memory_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     op: usize = usize(v.payload)
-    if op == 8 then
+    if op == 12 or op == 13 then
+        c.serial[2] = 1
+        try load(c, operand(c, id, 1), 0)
+        try load(c, operand(c, id, 2), 1)
+        if op == 12 then
+            try prepare(c, id)
+        else
+            try unary(c, "bl", try support_name(c.h, "stack_switch"))
+        end if
+        return
+    elsif op == 8 then
         return
     elsif op == 9 or op == 10 then
         try emit(c, "dmb sy")

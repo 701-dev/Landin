@@ -109,7 +109,10 @@ thread_local: (c: debug.context, item: usize) -> (yes: bool) =
 end thread_local
 
 datum_expression: (c: debug.context, o: hosted.output, item: usize) -> none ! syntax.no_room =
-    if not thread_local(c, item) then
+    if c.h.w.target.bits == 32 then
+        try hosted.append(o, "\t.byte 0x03\n\t.long ")
+        try put(o, hosted.name(c.h, item))
+    elsif not thread_local(c, item) then
         try hosted.append(o, "\t.byte 0x03\n\t.quad ")
         try put(o, hosted.name(c.h, item))
     elsif c.h.mach then
@@ -142,7 +145,7 @@ datum: (d: state, item: usize) -> none ! syntax.no_room =
     if tls then
         try u(o, 10)
     else
-        try u(o, 9)
+        try u(o, 1 + d.c.h.w.target.bits / 8)
     end if
     try datum_expression(d.c, o, item)
 end datum

@@ -13,7 +13,7 @@ abbreviation: (c: debug.context, code: usize, tag: usize, children: bool, fields
         try put(o, "\t.byte 0")
     end if
     --  GNU as for RISC-V accepts one operand per LEB directive.
-    if c.h.w.target.riscv <> 0 then
+    if c.h.w.target.riscv <> 0 or c.h.w.target.bits == 32 then
         mut start: usize = 0
         while start < lenof fields do
             mut last: usize = start
@@ -38,6 +38,24 @@ end abbreviation
 
 abbreviations: (c: debug.context) -> none ! syntax.no_room =
     try section(c, "abbrev")
+    if c.h.w.target.bits == 32 then
+        try put(c.h.o, "\t.uleb128 1,0x11,1")
+        try put(c.h.o, "\t.uleb128 0x25,0x08,0x13,0x05,0x03,0x08,0x1b,0x08,0x10,0x17,0,0")
+        try put(c.h.o, "\t.uleb128 2,0x2e,0")
+        try hosted.append(c.h.o, "\t.uleb128 0x03,0x08,0x11,0x01,0x12,0x01,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0,0")
+        mut i: usize = 0
+        while i < c.h.t.used[0] do
+            r: lowering.item = c.h.t.items[i]
+            if r.datum <> 0 and r.declaration <> 0 and r.foreign == 0 then
+                try put(c.h.o, "")
+                try data_abbreviations(c)
+                return
+            end if
+            inc i
+        end while
+        try put(c.h.o, ",0")
+        return
+    end if
     --  DWARF4 attribute/form pairs. Darwin also gives the CU a low PC.
     if c.h.mach then
         try abbreviation(c, 1, 17, true, "0x25,0x08,0x13,0x05,0x03,0x08,0x1b,0x08,0x10,0x17,0x11,0x01")
@@ -46,18 +64,24 @@ abbreviations: (c: debug.context) -> none ! syntax.no_room =
     end if
     try abbreviation(c, 2, 46, true, "0x03,0x08,0x11,0x01,0x12,0x01,0x40,0x18,0x3a,0x0f,0x3b,0x0f,0x39,0x0f")
     try abbreviation(c, 3, 5, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x02,0x17")
+    try data_abbreviations(c)
+end abbreviations
+
+data_abbreviations: (c: debug.context) -> none ! syntax.no_room =
     try abbreviation(c, 4, 36, false, "0x03,0x08,0x0b,0x0f,0x3e,0x0f")
     try abbreviation(c, 5, 15, false, "0x0b,0x0f,0x49,0x13")
     try abbreviation(c, 6, 19, true, "0x03,0x08,0x0b,0x0f")
     try abbreviation(c, 7, 13, false, "0x03,0x08,0x49,0x13,0x38,0x0f")
     try abbreviation(c, 8, 1, true, "0x49,0x13")
     try abbreviation(c, 9, 33, false, "0x37,0x0f")
-    try abbreviation(c, 10, 52, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x02,0x17")
-    try abbreviation(c, 11, 11, true, "0x55,0x17")
+    if c.h.w.target.bits <> 32 then
+        try abbreviation(c, 10, 52, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x02,0x17")
+        try abbreviation(c, 11, 11, true, "0x55,0x17")
+    end if
     try abbreviation(c, 12, 19, false, "0x03,0x08,0x3c,0x0c")
     try abbreviation(c, 13, 19, false, "0x03,0x08,0x0b,0x0f")
     try abbreviation(c, 14, 52, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x02,0x18")
-    if c.h.t.used[lowering.site_count] <> 0 then
+    if c.h.w.target.bits <> 32 and c.h.t.used[lowering.site_count] <> 0 then
         try abbreviation(c, 15, 46, true, "0x03,0x08,0x3a,0x0f,0x3b,0x0f,0x39,0x0f,0x20,0x0b")
         try abbreviation(c, 16, 5, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f")
         try abbreviation(c, 17, 52, false, "0x03,0x08,0x49,0x13,0x3a,0x0f,0x3b,0x0f,0x39,0x0f")
@@ -72,7 +96,7 @@ abbreviations: (c: debug.context) -> none ! syntax.no_room =
         try abbreviation(c, 24, 40, false, "0x03,0x08,0x1c,0x0f")
     end if
     try u(c.h.o, 0)
-end abbreviations
+end data_abbreviations
 
 has_atoms: (c: debug.context) -> (yes: bool) =
     yes = false
@@ -86,7 +110,7 @@ has_atoms: (c: debug.context) -> (yes: bool) =
     end while
 end has_atoms
 
-header: (c: debug.context) -> none ! syntax.no_room =
+header: (c: debug.context, directory: []u8) -> none ! syntax.no_room =
     o: hosted.output = c.h.o
     try section(c, "info")
     try hosted.append(o, "\t.long ")
@@ -100,12 +124,16 @@ header: (c: debug.context) -> none ! syntax.no_room =
         try local(c, "abbrev")
         try put(o, "")
     end if
-    try put(o, "\t.byte 8")
+    try amount(o, "\t.byte ", u64(c.h.w.target.bits / 8))
     try u(o, 1)
-    try string(o, "Landin refine")
+    if c.h.w.target.bits == 32 then
+        try string(o, "Landin refine (lines)")
+    else
+        try string(o, "Landin refine")
+    end if
     try put(o, "\t.short 0x0002")
     try string(o, debug.path(c, 1))
-    try string(o, "")
+    try string(o, directory)
     if c.h.mach then
         try hosted.append(o, "\t.long 0\n\t.quad ")
         try local(c, "text")
@@ -127,7 +155,7 @@ state: type = struct
     counts: []mut usize
 end state
 
-public sections: (c: debug.context) -> none ! syntax.no_room =
+public sections: (c: debug.context, directory: []u8) -> none ! syntax.no_room =
     mut types: [8192]description = zeroed
     mut locations: [20480]variable = zeroed
     mut ranges: [32768]region = zeroed
@@ -140,22 +168,29 @@ public sections: (c: debug.context) -> none ! syntax.no_room =
     fail syntax.no_room when lenof c.h.names.holders < lenof c.h.w.declarations
     fail syntax.no_room when lenof c.h.names.scratch.used == 0 or lenof c.h.o.used == 0
     defer lowering.inst_end(c.h.w, t)
+    lines: bool = c.h.w.target.bits == 32
+    if lines then
+        --  Keep the loadable section identities stable for linker veneers.
+        try section(c, "line")
+    end if
     try abbreviations(c)
-    try header(c)
+    try header(c, directory)
     mut i: usize = 0
     while i < t.used[0] do
         if t.items[i].datum == 0 then
             if t.items[i].foreign == 0 then
                 try routine(d, i + 1, false)
             end if
-        elsif t.items[i].declaration <> 0 then
+        elsif not lines and t.items[i].declaration <> 0 then
             try datum(d, i + 1)
         end if
         inc i
     end while
     i = 0
     while i < t.used[0] do
-        if wanted[i] then
+        if lines and t.items[i].datum <> 0 and t.items[i].declaration <> 0 and t.items[i].foreign == 0 then
+            try datum(d, i + 1)
+        elsif wanted[i] then
             try routine(d, i + 1, true)
         end if
         inc i
@@ -169,6 +204,7 @@ public sections: (c: debug.context) -> none ! syntax.no_room =
     try u(c.h.o, 0)
     try local(c, "info_end:")
     try put(c.h.o, "")
+    return when lines
     try section(c, "loc")
     try emit_locations(d)
     try section(c, "ranges")

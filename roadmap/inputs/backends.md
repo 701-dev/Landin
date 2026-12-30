@@ -2124,3 +2124,80 @@ flash and SRAM, overlap the stack, overflow SCRATCH_X by eight
 bytes, shorten the reserved stack, corrupt boot2 and move or
 change the architecture of either core's image block. The independent
 ROM checks covered 13 linked sections, including the refused images.
+
+## Firmware debugging and execution
+
+On Linux x86-64 use the development shell, a release build and the
+[pinned emulator tools](../../environments/cortex-m/README.md).
+Give each comparison a fresh output directory on an executable filesystem.
+
+```sh
+out=$(mktemp -d)
+LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+python3 compiler/landin/firmware_cases.py "$refine" "$out/placement"
+python3 compiler/landin/firmware_execution.py "$refine" "$out/run" \
+    --tools "$HOME/.cache/landin/cortex-m"
+```
+
+The [execution comparison](../../compiler/landin/firmware_execution.py)
+feeds the private compiler the application source. It checks the
+optimized IR before selecting instructions. The separate firmware
+writer takes description facts as in the placement comparison above.
+For the M7 description the reader gets a blank line in place of
+the import so the application's source coordinates stay fixed.
+Tags 64120 through 64106 select Thumb line information, and 64105
+through 64097 select RV32 line information. After the source request
+come the compilation directory and the ordered description file names.
+RV32 also takes the region lengths, including for the plain builds
+at 64096 through 64088. They bound the reach of local jumps.
+
+Each reader runs as a Linux x86-64 program, an arm64 program under
+QEMU and two Python translations. The four results must agree.
+The harness joins the preamble, reset and vector code, routines,
+helpers, data and debug sections. It checks all that text against Ada
+and supplies the Landin assembly and linker script to GCC. The driver
+still supplies the source identity, runs the tools and reports the
+result. Both builds use the same path. Compare the assembly, objects,
+ELF images, maps, scripts, symbol tables, stack reports and firmware
+figures byte for byte or, for the firmware figures, by JSON value.
+Check selected frame and stack sizes and the margin against the
+line build's stack report. Check limits against the linked symbols
+and firmware report in both builds.
+
+The matrix crosses five Thumb profiles and three RV32 levels with
+none, size and speed, boot and SRAM, and plain and line builds.
+The program calls a nine-argument C function that calls back into
+Landin. A supervisor call or machine timer interrupt increments the
+result. One version reads a slice inside a record, an atom and a
+floating-point value. A second version on M0, hard-float M7 and
+RV32IMAC prepares a stack and resumes the original stack from it.
+
+QEMU runs the M0 boot image on the micro:bit and its SRAM counterpart
+on the MPS2 M3, whose vector table can move. It runs the hard-float
+image on the MPS2 M7 and all three RV32 builds on SiFive E. The
+exercise uses instructions that machine implements. For SRAM the
+debugger acts as loader and installs the entry state. GDB checks the
+callback, interrupt cause and return, stack restoration, result and
+faulting PC in both modes. With lines it also checks the source rows,
+the call chain through C, the interrupt trampoline on RV32, and either
+the bindings or the unwind to `landin.stack_start` on the new stack.
+
+For Thumb the loaded bytes and layout must also agree with and without
+lines. RV32 can retain loads across debug labels and stores to frame
+slots, so the two modes can differ in size. Each mode must reproduce
+Ada's image and both must give the same observations. These emulator
+runs do not establish physical board behaviour.
+
+At `339a8dd01` all 132 linked pairs matched Ada. Of 96 debugger
+sessions, 48 ran from SRAM and 36 exercised the stack switch.
+The 42 Thumb comparisons between plain and line builds had identical
+loads. All 24 RV32 comparisons differed in loaded bytes. For example,
+the RV32IMAC boot build of the bindings program at `none` used 3,388
+bytes of code without lines and 3,492 with them. Both returned to
+the trap with the result 63. The fibre program produced 61.
+
+The placement comparison matched 55 linked pairs and 16 refusals.
+Four new controls across the two reference profiles cover the call
+to a panic handler on entry return, alignment, a shared read-only
+section retained by one of its contributors and a named BSS section.

@@ -2,9 +2,6 @@ import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
 
-branch_count: usize = 16
-barrier_count: usize = 17
-
 branch_site: type = struct
     first: usize
     limit: usize

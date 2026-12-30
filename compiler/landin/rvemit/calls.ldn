@@ -36,6 +36,9 @@ saves: (c: context, store: bool) -> none ! syntax.no_room =
             if c.p.pairs and c.frame.size - off <= 2047 then
                 if (c.masks[1] & (u64(1) << u64(i))) <> 0 then
                     try memory(c, store, 4, i, 2, try num(c, c.frame.size - off))
+                    if debug.enabled(c.d) then
+                        try debug.saved(c.h.o, try num(c, i), off, not store)
+                    end if
                 end if
             elsif i <> 26 or c.far then
                 try address(c, 5, off)
@@ -83,8 +86,8 @@ enter: (c: context) -> none ! syntax.no_room =
     try memory(c, true, c.word, 1, 2, try num(c, 16 - c.word))
     if debug.enabled(c.d) then
         try ins(c, ".cfi_def_cfa_offset 16")
-        try ins(c, ".cfi_offset x8, -16")
-        try ins(c, ".cfi_offset x1, -8")
+        try ins(c, try cat(c, ".cfi_offset x8, -", try num(c, 2 * c.word)))
+        try ins(c, try cat(c, ".cfi_offset x1, -", try num(c, c.word)))
     end if
     try three(c, "addi", 8, 2, "16")
     if debug.enabled(c.d) then

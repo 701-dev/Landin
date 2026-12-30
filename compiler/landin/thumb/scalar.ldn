@@ -214,12 +214,13 @@ indirect: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_r
         try index_indirect(c, id, v)
         return
     end if
+    if v.op >= 16 then
+        try address(c, 2, sym(c, usize(v.payload)))
+    end if
     if write then
         try load(c, operand(c, id, v.count), 0)
     end if
-    if v.op >= 16 then
-        try address(c, 2, sym(c, usize(v.payload)))
-    else
+    if v.op < 16 then
         try load(c, operand(c, id, 1), 2)
     end if
     bytes: usize = frames.target_size(c.plan, k)

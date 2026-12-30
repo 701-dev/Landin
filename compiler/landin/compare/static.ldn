@@ -105,6 +105,6 @@ debug_sections: (base: debug.context, stack: bool) -> none ! syntax.no_room =
     if d.h.coff then
         try codeview.sections(d)
     else
-        try dwarf.sections(d)
+        try dwarf.sections(d, "")
     end if
 end debug_sections

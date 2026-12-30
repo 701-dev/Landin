@@ -2396,7 +2396,8 @@ Add `--target=darwin-arm64` for native macOS output, then open
   llvm-mingw's LLDB for Windows reads, for the same stops, frames, locals
   and steps (D2287-D2292); and line and function debugging on Cortex-M0.
   Under `--debug=lines` a firmware image also names its module
-  bindings with their types, so GDB prints one as it is (D1291). FreeBSD's
+  bindings with their types (D1291). GDB can [read their values](target-cortex-m.md#cortex-source-debugging)
+  when the linked image keeps their storage. FreeBSD's
   LLDB sessions also run against Linux images with the
   development shell's LLDB, `compiler/tests/debugging/lldb_linux.py`, as
   feedback before the VM lanes run them.
@@ -2538,6 +2539,13 @@ sites and source rows. The comparison covers unwind directives, line
 tables, variable locations and inline scopes in DWARF or CodeView.
 Linux GDB sessions on both architectures check calls, traps, optimized
 locals and the value at a caller's reported spill offset.
+The [firmware comparison](../compiler/landin/firmware_execution.py) links
+the verified RV32 and Thumb selectors' assembly with a C peer in boot
+and SRAM layouts. GDB under QEMU checks source breakpoints, the return
+through C, module bindings, interrupts, a switch to a prepared stack
+and back, and the trap when the firmware entry returns. The separate
+[placement comparison](../compiler/landin/firmware_cases.py) covers the
+shipped device and emulator descriptions for these two targets.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

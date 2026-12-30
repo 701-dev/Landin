@@ -30,6 +30,12 @@ link(keep) go: () -> none =
     _ = compiler.stack_prepare(stack[0..<128], first, usize(addr stack[128]))
 end go
 """
+PANIC = """public panic_handler: (kind: panic.panic_kind, site: u32) -> noreturn =
+    loop do end loop
+end panic_handler"""
+SECTIONS = """link(section: ".rodata.pair", keep, align: 16) left: [4]u8 = [of 1]
+link(section: ".rodata.pair") right: [4]u8 = [of 2]
+link(section: ".bss.buffer", keep, align: 32) mut buffer: [8]u8 = zeroed"""
 
 
 def descriptions():
@@ -107,6 +113,12 @@ def program(path, p, extra=""):
         placement, = re.findall(r'region: "(\w+)"', extra)
         kind = 3 if "zeroed" in extra else 0
         items.append((index + 2, kind, placement, "", True, 0, cpu >= 6 and kind == 3))
+    elif extra == PANIC:
+        code.insert(0, "import core/panic")
+    elif extra == SECTIONS:
+        items.extend([(index + 2, 1, "", ".rodata.pair", True, 16, False),
+                      (index + 3, 1, "", ".rodata.pair", False, 0, False),
+                      (index + 4, 3, "", ".bss.buffer", True, 32, cpu >= 6)])
     code.append(extra)
     return "\n".join(code) + "\n", handlers, items
 
@@ -116,7 +128,7 @@ def string(value):
     return struct.pack(">H", len(data)) + data
 
 
-def request(p, ram, handlers, items, debug=False, prepared=False, archives=False):
+def request(p, ram, handlers, items, debug=False, prepared=False, archives=False, panic=False):
     names = [r[0] for r in p["regions"]]
 
     def region(name):
@@ -137,7 +149,8 @@ def request(p, ram, handlers, items, debug=False, prepared=False, archives=False
         data += struct.pack(">HBB", index, kind, region(placement)) + string(section)
         data += struct.pack(">BHB", keep, align, push)
     data += string("start") + string(".Llandin_stack_limit" if prepared else "")
-    return data + string("") + struct.pack(">H", 0)
+    # In this closure core/panic supplies the first four atoms through unreachable.
+    return data + string("panic_handler" if panic else "") + struct.pack(">H", 4 if panic else 0)
 
 
 def same(label, a, b):
@@ -160,6 +173,15 @@ def substitute(directory, args):
     if "-c" in args:
         path = Path(args[args.index("-c") + 1])
         asm = path.read_bytes()
+        if (directory / "selected.s").exists():
+            # Only the driver appends the source-map identity.
+            body, marker, identity = asm.partition(b"# Landin caller files ")
+            selected = (directory / "selected.s").read_bytes()
+            same("whole firmware assembly", body, selected)
+            built = selected + marker + identity
+            path.write_bytes(built)
+            (directory / "assembled.s").write_bytes(built)
+            return
         rv = b".section .text.landin_entry," in asm
         start = asm.index(b".section .text.landin_entry," if rv else b"\t.section .isr_vector,")
         stop = asm.index(b"\n\n", start) + 1
@@ -177,23 +199,29 @@ def substitute(directory, args):
             built = built[:begin] + padding + built[end:]
         # Match a section by its item identity or explicit source name,
         # independent of its region, flags, alignment and section type.
+        contributors = {}
         for section in sections:
             name = section.split(b" ", 1)[1].split(b",")[0]
             key = re.search(rb"\.landin_(?:routine_|datum_)?(\d+)$", name)
             suffix = rb"[^,\n]*\.landin_(?:routine_|datum_)?" + key[1] if key else re.escape(name)
             pattern = rb"^\t\.(?:push)?section " + suffix + rb",[^\n]*\n"
-            if b"\t.balign " in section:
-                pattern += rb"\t\.balign \d+\n"
             # Cortex-M selects a zero datum twice. RV32 pushes its
             # BSS section after selecting an ordinary datum section.
             if section.startswith(b"\t.pushsection "):
                 pattern = pattern.replace(b"(?:push)?", b"push")
             matches = list(re.finditer(pattern, built, re.M))
+            if name == b".rodata.pair":
+                index = contributors.get(name, 0)
+                contributors[name] = index + 1
+                matches = matches[index:index + 1]
             if not matches:
                 raise ValueError(f"missing section {name!r}")
             for match in reversed(matches):
-                same("item section", match[0], section)
-                built = built[:match.start()] + section + built[match.end():]
+                end = match.end()
+                if b"\t.balign " in section:
+                    end = built.index(b"\n", end) + 1
+                same("item section", built[match.start():end], section)
+                built = built[:match.start()] + section + built[end:]
         if (directory / "irq.s").exists():
             expected = irq_body(built)
             handler = (directory / "irq.s").read_bytes()
@@ -222,7 +250,8 @@ def invoke(directory, gcc, args):
 def build(directory, refine, command, source, gcc, candidate, custom, refusal):
     (directory / "app").mkdir(parents=True)
     if "linker.library" in source:
-        (directory / "libpeer.a").write_bytes(b"!<arch>\n")
+        if not (directory / "libpeer.a").exists():
+            (directory / "libpeer.a").write_bytes(b"!<arch>\n")
         command = [*command, "-L."]
     (directory / "app/main.ldn").write_text(source)
     if candidate:
@@ -274,7 +303,8 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="",
             refusal="", custom=None, level=None, bad_rom=False):
     p = description(path)
     source, handlers, items = program(path, p, extra)
-    data = request(p, ram, handlers, items, debug, extra == PREPARE, "linker.library" in extra)
+    data = request(p, ram, handlers, items, debug, extra == PREPARE, "linker.library" in extra,
+                   panic=extra == PANIC)
     ada, landin = (output / side / key for side in ("ada", "landin"))
     landin.mkdir(parents=True)
     (landin / "input").write_bytes(data)
@@ -324,12 +354,20 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="",
     if refusal:
         print(key, "refused", refusal, flush=True)
         return
-    for artifact in ("core.elf.s", "core.elf.o", "core.elf", "core.elf.map", "symbols", "stack.json",
-                     "core.elf.bin", "core.elf.ld"):
-        if artifact == "core.elf.ld" and custom is not None:
-            continue
-        if artifact == "core.elf.bin" and (p["boot"] != 3 or ram):
-            continue
+    extra = []
+    if custom is None:
+        extra.append("core.elf.ld")
+    if p["boot"] == 3 and not ram:
+        extra.append("core.elf.bin")
+    check_link(key, ada, landin, run.stdout.split(b"\0", 1)[0], debug, extra)
+
+
+def check_link(key, ada, landin, limits, debug, extra):
+    """Check the linked products and the writer's independent capacity figures."""
+    files = ["core.elf.s", "core.elf.o", "core.elf", "core.elf.map", "symbols", "stack.json"]
+    if debug:
+        files.append("core.elf.sources.json")
+    for artifact in files + extra:
         same(key + "/" + artifact, (ada / artifact).read_bytes(), (landin / artifact).read_bytes())
     report = json.loads((ada / "build.json").read_text())["firmware"]
     if report != json.loads((landin / "build.json").read_text())["firmware"]:
@@ -339,7 +377,7 @@ def compare(output, refine, programs, key, path, ram, *, debug=False, extra="",
     expected = [report[k] for k in ("code_limit", "static_ram_limit", "ram_layout_limit")]
     expected += [symbols["_landin_firmware_stack_top"], symbols["_landin_firmware_stack_bottom"],
                  report["vector_address"]]
-    actual = list(map(int, run.stdout.split(b"\0", 1)[0].split()))
+    actual = list(map(int, limits.split()))
     if actual != expected:
         raise ValueError(f"{key} limits {actual} != {expected}")
     print(key, "code", report["code_used"], "static", report["static_ram_used"], "limits", actual, flush=True)
@@ -396,6 +434,8 @@ def controls(output, refine, programs, profiles):
     for name, level in (("cortex_m", "armv7-m"), ("riscv", "rv32imac_zbb_zbkb")):
         check(level, name, level=level)
         check(name + "-prepared", name, extra=PREPARE)
+        check(name + "-panic", name, extra=PANIC, debug=True)
+        check(name + "-sections", name, extra=SECTIONS)
         check(name + "-archives", name, extra='linker.library("peer")')
         check(name + "-stack", name, extra="link(keep) mut image: [12289]u8 = zeroed",
               refusal="reserved 4 KiB stack")

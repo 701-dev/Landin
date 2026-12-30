@@ -252,6 +252,9 @@ invoke: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
     stack: usize = usize(p.bank.stack_bytes)
     bytes: usize = stack + p.staging
     result: abi.target_part = c.parts[0]
+    if c.p.prepared and bytes > cortex.unchecked_bytes then
+        try check_limit(c, bytes)
+    end if
     try reserve(c, bytes)
     if p.hidden and result.indirect and p.staging > 0 then
         try load(c, cortex.source(c.p, id, p, 0), 0)

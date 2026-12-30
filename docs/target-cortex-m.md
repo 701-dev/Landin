@@ -103,19 +103,19 @@ terminal:
 gdb-multiarch firmware.elf -ex 'target remote :1234' -ex 'break _landin_firmware_returned' -ex continue
 ```
 
-At the stop, `print NAME` reads a module binding by its name and as its
-type when the image was compiled with `--debug=lines` (D1291); an image
-without debugging information carries symbols and no types, and there the
-binding is read with a cast, `print (unsigned) NAME`.
+At the stop, `print NAME` reads a module binding that has storage in
+the image. With `--debug=lines` GDB knows its source type (D1291).
+Without debugging information the image carries symbols alone, so
+supply the type with a cast, for example `print (unsigned) NAME` for
+a `u32`.
 `break _landin_firmware_unhandled` instead catches a trap or an unhandled
 interrupt. The gate runs its own pinned QEMU the same way; its lanes are
 [the emulator evidence](../environments/cortex-m/README.md).
 
-Only a binding with storage can be read this way. The example's `uart`
-is an immutable constant the compiler folds into its uses, and GDB prints
-a wrong number for it; a binding the program writes, such as a `mut
-total: u32` that `start` sets to the sum, prints `385`. [Cortex source
-debugging](#cortex-source-debugging) gives the whole debugging contract.
+The compiler folds the example's `uart` constant into its uses, so GDB
+prints the wrong number for it. If you have `start` write the sum to
+`mut total: u32`, GDB prints `385` for `total`. See [how to check for
+storage](#cortex-source-debugging).
 
 ## Packaging it for a board
 
@@ -615,13 +615,21 @@ separate.
 
 `--debug=full` remains refused on Cortex. `lines` advertises no source locals,
 arguments or optimized-value locations: it describes no routine's slots and
-emits no location list. A module binding is the exception, since it lives
-at one symbol for the whole run: `print NAME`, `ptype NAME` and
-`print NAME.field` read it by its source name, a struct, an array and an
-atom-set value as their types. A source line removed by optimization
-has no guaranteed stopping address; emitted generic specializations retain
-the template's source name/coordinates, and a source breakpoint can select
-multiple instances. Hosted targets retain their existing `full` contract and
+emits no location list. For a module binding that the linked image keeps
+in storage, `print NAME` and `print NAME.field` read the value using
+its source type. This works for structs, arrays and atom sets.
+
+Check for a defined object in `arm-eabi-readelf -Ws firmware.elf` before
+trusting the value of a constant. The type can survive in DWARF even
+when the compiler folded every use and the linker discarded the object.
+In the serial example, `info address uart` then says static storage at
+address zero. GDB 16.3 reads the initial stack pointer there and
+`print/x uart` gives `0x20004000`. The source constant is `0x40002000`.
+Neither a successful `ptype` nor that address proves the object exists.
+
+A source line removed by optimization has no guaranteed stopping address.
+Emitted generic specializations retain the template's source name
+and coordinates. A source breakpoint can select multiple instances. Hosted targets retain their existing `full` contract and
 refuse `lines`, rather than silently substituting a different interface.
 
 Ordinary routine CFI describes callee saves and the changing CFA through
