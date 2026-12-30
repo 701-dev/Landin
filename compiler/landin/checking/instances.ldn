@@ -106,6 +106,17 @@ stable: (w: table, key: usize) -> (id: usize) ! syntax.no_room =
     id = try persist(w, r)
 end stable
 
+--  An inlined slot can name a saved array row while its element still
+--  names a type written inside the template. Keep that element available
+--  for stride queries after the instance's rows have been put away.
+array_element: (w: table, key: usize) -> (id: usize) ! syntax.no_room =
+    id = key
+    task: instance = w.work[w.count[active_view]]
+    if task.saved <> 0 and key >= task.first and key <= task.routine then
+        id = try stable(w, key)
+    end if
+end array_element
+
 static_part: (k: usize) -> (yes: bool) =
     yes = k == syntax.k_type_formal or k == syntax.k_fixed_formal
 end static_part

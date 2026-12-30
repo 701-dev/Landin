@@ -226,7 +226,7 @@ array_value: (w: table, key: usize, want: usize, owner: usize, parameter: bool) 
     end if
     mut r: row = w.rows[key]
     r.kind = fixed_array
-    r.element = element
+    r.element = try array_element(w, element)
     r.length = count
     w.rows[key] = r
     id = key

@@ -545,6 +545,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             id = 0
         else
             r.length = u64(n.magnitude)
+            r.element = try array_element(w, r.element)
         end if
     elsif k == syntax.k_function_type or k == syntax.k_function_declaration then
         r.kind = callable
