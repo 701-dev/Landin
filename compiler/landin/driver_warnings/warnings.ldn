@@ -54,7 +54,7 @@ visit: (w: checking.table, task: checking.instance, key: usize, parent: usize, m
     return when key == 0 or (key <= lenof w.configuration and w.configuration[key - 1].inactive <> 0)
     k := w.store.items[key - 1].kind
     at := view(task, key)
-    if k == syntax.k_binding or k == syntax.k_recovery_clause or k == syntax.k_function_declaration then
+    if k == syntax.k_binding or k == syntax.k_recovery_clause then
         index := w.meanings[key - 1].declared
         if index <> 0 and marks[index - 1] == 0 then marks[index - 1] = checked end if
     end if
@@ -130,13 +130,13 @@ end emit
 --  Call only after successful checking. The marks belong to this pass,
 --  so the checked program stays available to lowering and reports.
 public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room =
-    mut marks: [262144]u8 = zeroed
+    mut marks: [32768]u8 = zeroed
+    mut replaced: [32768]usize = zeroed
     fail syntax.no_room when lenof w.declarations > lenof marks
     for task in w.work[1..<w.count[checking.jobs] + 1] do
         routine := task.routine
         if routine <> 0 and w.store.items[routine - 1].kind == syntax.k_function_declaration then
-            index := w.meanings[routine - 1].declared
-            if index <> 0 then marks[index - 1] = checked end if
+            replaced_results(w, task, replaced)
             visit(w, task, checking.child(w, routine, 3), routine, marks)
         end if
     end for
@@ -146,7 +146,7 @@ public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room
 
     --  Resolution visits the initializer before declaring its name.
     --  Restore source order when an initializer declares locals too.
-    mut used: [262144]u8 = zeroed
+    mut used: [32768]u8 = zeroed
     mut order: [8192]advice = zeroed
     mut controls: [4096]scanner.fault = zeroed
     for source in usize(1)..lenof w.slots do
@@ -154,7 +154,7 @@ public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room
         references(w, t, used)
         mut count: usize = 0
         for key in t.start + 1..t.start + t.nodes do
-            try collect(w, key, marks, used, order, count)
+            try collect(w, key, marks, used, replaced, order, count)
         end for
         snap := (sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source) else begin fail syntax.no_room end)
         total := scanner.controls(snap.text, controls) else begin fail syntax.no_room end
