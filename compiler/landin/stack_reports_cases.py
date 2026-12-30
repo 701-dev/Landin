@@ -147,9 +147,10 @@ def driver(refine, out, source, target, refused=False):
     link = ["--link=libc"] if target.startswith("linux") else []
     if target.endswith("x86-64"):
         link.append("--level=x86-64-v1")
+    emit = "exe" if target.startswith("wasm32") else "asm"
     run = subprocess.run([*lane_refine.command(refine, "compile"), "--library=" + str(ROOT),
                           "--target=" + target, *link, "--optimize=none", "--specialize=off",
-                          "--emit=asm", "--stack-report=stack.json", "--build-report=build.json",
+                          "--emit=" + emit, "--stack-report=stack.json", "--build-report=build.json",
                           "main.ldn", "-o", "out.s"], cwd=out, capture_output=True, timeout=30)
     if refused:
         require(run.returncode and b"error[L0508]" in run.stderr, (target, run.stderr))
@@ -184,7 +185,7 @@ def routine(args, name):
 
 def parity(refine, out, program):
     targets = ("linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64", "freebsd-x86-64",
-               "freebsd-arm64", "windows-x86-64", "windows-arm64", "cortex-m0", "rv32", "xtensa")
+               "freebsd-arm64", "cortex-m0", "rv32", "xtensa")
     for target in targets:
         args, expected = driver(refine, out, VALUE, target)
         leaf, apply, main = (routine(args, s) for s in ("leaf", "apply", "main"))
@@ -208,6 +209,12 @@ def parity(refine, out, program):
     ratio.update(helpers=1)
     routine(args, "main").update(code=[dict(op="direct", callee=ratio["item"])])
     compare(program, args, expected)
+    for target in ("windows-x86-64", "windows-arm64"):
+        # Windows always imports platform/windows. Compare its machine
+        # and trap facts without projecting that separate runtime here.
+        args, expected = driver(refine, out, VALUE, target)
+        args["items"] = []
+        require(probe(program, **args).splitlines()[:2] == expected.splitlines()[:2], target)
     print(f"Stack reports: {len(targets) + 2} byte comparisons on {len(targets)} targets")
 
 
