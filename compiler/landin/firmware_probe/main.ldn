@@ -3,6 +3,7 @@
 import compiler/landin/firmware
 import compiler/landin/hosted
 import compiler/landin/syntax
+import compiler/landin/xtensa
 
 extern(c) getchar: () -> (value: i32)
 extern(c) putchar: (value: i32) -> (written: i32)
@@ -110,7 +111,9 @@ run: () -> (ok: i32) ! syntax.no_room | invalid | firmware.unavailable =
         handlers[i] = value
         inc i
     end while
-    p: firmware.profile = (cpu: cpu, boot: boot, stage: stage, vfp: vfp, cache: cache, vectors: vectors, text: text, rodata: rodata, data: data, bss: bss, stack: stack, reserved: reserved, interrupts: slots[0..<total], regions: regions[0..<count], ram: false, esp_memory: false)
+    --  The Xtensa vector-table cases are the two reference profiles.
+    reference: bool = (cpu == firmware.lx6 or cpu == firmware.lx7) and boot == firmware.vector_table
+    p: firmware.profile = (cpu: cpu, reference: reference, boot: boot, stage: stage, vfp: vfp, cache: cache, vectors: vectors, text: text, rodata: rodata, data: data, bss: bss, stack: stack, reserved: reserved, interrupts: slots[0..<total], regions: regions[0..<count], ram: false, esp_memory: false)
     n: usize = try word()
     fail invalid when n > lenof items
     i = 0
@@ -142,6 +145,10 @@ run: () -> (ok: i32) ! syntax.no_room | invalid | firmware.unavailable =
     try firmware.stage_start(c)
     try hosted.append(o, "\x00")
     try firmware.stage_end(c)
+    if (cpu == firmware.lx6 or cpu == firmware.lx7) and lenof cell > 0 then
+        try hosted.append(o, "\x00")
+        try xtensa.stacks(o, "landin.", ".L")
+    end if
     i = 0
     while i < n do
         try hosted.append(o, "\x00")

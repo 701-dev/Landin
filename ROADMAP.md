@@ -6390,7 +6390,7 @@ production. Physical board evidence belongs to the batch.
 
 ### R37.34 — Xtensa and ESP images
 
-Status: planned
+Status: complete
 Depends on: R37.336
 
 Port Xtensa emission and ESP image construction. Preserve application
@@ -6399,6 +6399,14 @@ images, startup, interrupt handlers, warm loading and debug information.
 Exit evidence: compare Xtensa assembly, image bytes, symbols, stack and
 size limits with Ada. Run both Xtensa emulator lanes and compare boot,
 warm and timing behaviour on the ESP boards, including ROM refusal.
+
+Done: Landin matched Ada on 40 [Xtensa links](roadmap/inputs/backends.md#xtensa-and-esp-images)
+and eight ESP boot images. Both emulator lanes passed. We fixed
+unsupported frame directives, missing instruction SRAM in the RAM
+check, unsigned immediate spelling and relative helper paths. The
+boot diagnostic and D681 now name both ESP families (SR-4246).
+Ada remains in production. The batch checks physical boot, warm
+entry, timing and ROM refusal.
 
 ### R37.35 — WebAssembly emission and execution
 

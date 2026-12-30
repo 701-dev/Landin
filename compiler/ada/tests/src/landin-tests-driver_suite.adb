@@ -9133,6 +9133,8 @@ package body Landin.Tests.Driver_Suite is
             Landin.Testing.Check
               (Item, Result.Status = Landin.Driver.Status_Success
                and then Contains (Host.Written ("profile.json"), Core)
+               and then Contains (Host.Written ("profile.json"),
+                 """ram_layout_limit"":45056")
                and then Contains (Host.Written ("profile.ld"), Origin)
                and then Contains (Host.Written ("profile.ld"),
                  ".rodata : { *(.rodata .rodata.*) . = ALIGN(4); }"
@@ -9159,12 +9161,16 @@ package body Landin.Tests.Driver_Suite is
             Result : constant Landin.Driver.Outcome :=
               Landin.Driver.Execute
                 (["--target=xtensa", "--firmware-entry=start", "--emit=asm",
-                  "-o", "dispatch.s", "main.ldn"], Host, Tools);
+                  "--debug=lines", "-o", "dispatch.s", "main.ldn"],
+                 Host, Tools);
          begin
             Landin.Testing.Check
               (Item, Result.Status = Landin.Driver.Status_Success
                and then Contains (Host.Written ("dispatch.s"),
                                   "call8 zero_irq")
+               and then Contains (Host.Written ("dispatch.s"), ".loc ")
+               and then Contains (Host.Written ("dispatch.s"), ".debug_info")
+               and then not Contains (Host.Written ("dispatch.s"), ".cfi_")
                --  D1358: one that takes no slot is entered by nothing,
                --  so the image does not hold it.
                and then not Contains (Host.Written ("dispatch.s"),

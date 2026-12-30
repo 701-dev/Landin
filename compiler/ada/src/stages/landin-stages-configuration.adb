@@ -2609,22 +2609,25 @@ package body Landin.Stages.Configuration is
             Complete := False;
          end if;
          Built.Has_Stage := Stage_Site /= No_Site;
-         --  D681: a boot kind is read by one family's ROMs: RP2040's
-         --  second stage is Thumb code, and an ESP32's application image
-         --  is RISC-V's here.  RP2350's block names either.
+         --  Name the families from the kind the description selected.
          if not Firmware.Boots (Built.Core, Built.Boot) then
             Complete := False;
             Report_At
               (Bad.Boot_Kind_Family, Boot_Site,
                "boot kind " & Firmware.Spelling (Built.Boot) & " is read by "
-               & (if Built.Core not in Firmware.Arm_Core
-                  then "an Arm core's boot ROM"
-                  else "a RISC-V core's boot ROM")
+               & (case Built.Boot is
+                     when Firmware.ESP_App_Image =>
+                       "a RISC-V or Xtensa core's boot ROM",
+                     when Firmware.RP2350_Image_Block =>
+                       "an Arm or RISC-V core's boot ROM",
+                     when others => "an Arm core's boot ROM")
                & ", and this description's core is "
                & Firmware.A_Core (Built.Core),
                "D681: " & Firmware.Spelling (Built.Boot) & " is "
-               & (if Built.Core not in Firmware.Arm_Core
-                  then "RP2040's" else "an ESP32's")
+               & (case Built.Boot is
+                     when Firmware.ESP_App_Image => "an ESP32's",
+                     when Firmware.RP2350_Image_Block => "RP2350's",
+                     when others => "RP2040's")
                & "; write compiler.boot(""vector-table""), or the kind the"
                & " core's boot ROM reads",
                Related => Core_Site, Because => "the core");

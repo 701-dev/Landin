@@ -20,7 +20,8 @@ package Landin.Backend.Dwarf is
       Site : Landin.Provenance.Origin) return String;
    function Preamble
      (Info : Landin.Debugging.Information; Prefix : String;
-      Mach_O : Boolean := False; Arm : Boolean := False) return String;
+      Mach_O : Boolean := False; Arm : Boolean := False;
+      CFI : Boolean := True) return String;
    --  Lines, subprogram identity and, D1291, each module binding with
    --  its type at its symbol: no local, parameter or location list.
    --  Frame instructions remain the concrete emitter's authority.

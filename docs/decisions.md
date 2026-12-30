@@ -1078,7 +1078,7 @@ contract an optimization has to keep.
 | [D637](decisions/D637.md) | An `rp2350-image-block` image is its vector table, then one IMAGE_DEF block linked to itself |
 | [D638](decisions/D638.md) | refine reads the assembled block back before linking, and the report records it |
 | [D680](decisions/D680.md) | An RV32 image's traps follow its core's interrupt model |
-| [D681](decisions/D681.md) | A boot kind is read by one family's boot ROM, or by both |
+| [D681](decisions/D681.md) | A core can select the boot kinds its family supports |
 | [D682](decisions/D682.md) | An RV32 `rp2350-image-block` image begins with its entry word |
 | [D683](decisions/D683.md) | `esp-app-image` is a RAM-only image the ROM loads, its chip the description's |
 | [D684](decisions/D684.md) | An RV32 description's stage runs from the entry word, before reset |

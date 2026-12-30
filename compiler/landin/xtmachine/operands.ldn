@@ -1,0 +1,184 @@
+import compiler/landin/modules
+
+trim: (text: []u8) -> (s: []u8 from text) =
+    mut i: usize = 0
+    mut n: usize = lenof text
+    while i < n and (text[i] == 32 or text[i] == 9) do
+        inc i
+    end while
+    while n > i and (text[n - 1] == 32 or text[n - 1] == 9) do
+        dec n
+    end while
+    s = text[i..<n]
+end trim
+
+instruction: type = struct
+    op: []u8
+    a: []u8
+    b: []u8
+    d: []u8
+    count: usize
+end instruction
+
+parse: (text: []u8) -> (r: instruction from text) ! invalid =
+    mut i: usize = 0
+    while i < lenof text and text[i] <> 32 do
+        inc i
+    end while
+    op: []u8 = text[0..<i]
+    mut a: []u8 = ""
+    mut b: []u8 = ""
+    mut d: []u8 = ""
+    mut count: usize = 0
+    while i < lenof text and text[0] <> 46 do
+        inc i
+        first: usize = i
+        while i < lenof text and text[i] <> 44 do
+            inc i
+        end while
+        arg: []u8 = trim(text[first..<i])
+        fail invalid when lenof arg == 0 or count == 4
+        inc count
+        if count == 1 then
+            a = arg
+        elsif count == 2 then
+            b = arg
+        elsif count == 3 then
+            d = arg
+        end if
+    end while
+    r = (op: op, a: a, b: b, d: d, count: count)
+end parse
+
+numeric: (s: []u8) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    if lenof s > 0 and s[0] == 45 then
+        inc i
+    end if
+    return when i == lenof s
+    while i < lenof s do
+        return when s[i] < 48 or s[i] > 57
+        inc i
+    end while
+    yes = true
+end numeric
+
+integer: (s: []u8) -> (value: i128) ! invalid =
+    fail invalid when not numeric(s) or lenof s > 20
+    mut i: usize = 0
+    if s[0] == 45 then
+        inc i
+    end if
+    value = 0
+    while i < lenof s do
+        value = value * 10 + i128(s[i] - 48)
+        inc i
+    end while
+    if s[0] == 45 then
+        value = -value
+    end if
+end integer
+
+word_number: (s: []u8) -> (n: usize) ! invalid =
+    if modules.same(s, "zero") then
+        n = 0
+    elsif modules.same(s, "ra") then
+        n = 1
+    elsif modules.same(s, "sp") then
+        n = 2
+    else
+        fail invalid when lenof s < 2 or (s[0] <> 120 and s[0] <> 118)
+        limit: usize = lenof s
+        value: i128 = try integer(s[1..<limit])
+        fail invalid when value < 0 or value > 2147483615
+        n = usize(value)
+        if s[0] == 118 then
+            n = n + 32
+        end if
+    end if
+end word_number
+
+open_at: (s: []u8) -> (i: usize) ! invalid =
+    i = 0
+    while i < lenof s and s[i] <> 40 do
+        inc i
+    end while
+    fail invalid when i + 2 >= lenof s or s[lenof s - 1] <> 41
+end open_at
+
+--  Three derived words have no assigned register or spill slot.
+zero_word: usize = 16
+stack_word: usize = 17
+frame_word: usize = 18
+
+public word_offset: (word: usize, compact: bool) -> (offset: u64) ! invalid =
+    if not compact and word <= 31 then
+        offset = u64(word) * 4
+    elsif compact and word >= 10 and word <= 17 then
+        offset = u64(word - 10) * 4
+    elsif compact and word >= 19 and word <= 25 then
+        offset = 32 + u64(word - 19) * 4
+    elsif compact and word >= 27 and word <= 31 then
+        offset = 60 + u64(word - 27) * 4
+    else
+        fail invalid
+    end if
+end word_offset
+
+bank_place: (mode: usize, word: usize) -> (p: binding) ! invalid =
+    p = zeroed
+    if word == 0 then
+        p.reg = zero_word
+    elsif word == 2 then
+        p.reg = stack_word
+    elsif mode <> full and word == 8 then
+        p.reg = frame_word
+    elsif mode == scratch and word >= 5 and word <= 7 then
+        p.reg = word - 3
+    elsif mode == scratch and word == 9 then
+        p.reg = 5
+    elsif mode == scratch and word == 18 then
+        p.reg = 6
+    else
+        p.width = 4
+        p.offset = try word_offset(word, mode == scratch)
+    end if
+end bank_place
+
+physical: (reg: usize) -> (yes: bool) =
+    yes = (reg >= 2 and reg <= 6) or (reg >= 10 and reg <= 15)
+end physical
+
+place: (mode: usize, s: step, slot: usize, text: []u8) -> (p: binding) ! invalid =
+    word: usize = try word_number(text)
+    if (mode <> placed and word < 32) or word == 0 or word == 2 or word == 8 then
+        p = try bank_place(mode, word)
+        return
+    end if
+    mut i: usize = 0
+    while i < lenof s.places do
+        v: binding = s.places[i]
+        if (mode == placed and v.slot == slot) or (mode <> placed and v.word == word) then
+            fail invalid when mode <> placed and (v.reg <> 0 or v.width == 0)
+            p = v
+            return
+        end if
+        inc i
+    end while
+    fail invalid
+end place
+
+discarded: (p: binding) -> (yes: bool) =
+    yes = p.reg == 0 and p.width == 0
+end discarded
+
+target: (mode: usize, p: binding) -> (reg: usize) =
+    reg = 10
+    if mode == placed then
+        reg = 8
+    end if
+    if physical(p.reg) then
+        reg = p.reg
+    end if
+end target

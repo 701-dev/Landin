@@ -91,11 +91,12 @@ package body Landin.Backend.Dwarf is
 
    function Preamble
      (Info : Landin.Debugging.Information; Prefix : String;
-      Mach_O : Boolean := False; Arm : Boolean := False) return String
+      Mach_O : Boolean := False; Arm : Boolean := False;
+      CFI : Boolean := True) return String
    is
       Result : US.Unbounded_String;
    begin
-      if not Mach_O then
+      if CFI and then not Mach_O then
          US.Append (Result, HT & ".cfi_sections .debug_frame" & LF);
       end if;
       if not Arm then

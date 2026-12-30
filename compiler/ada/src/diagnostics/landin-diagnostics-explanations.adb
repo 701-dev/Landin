@@ -1730,14 +1730,12 @@ package body Landin.Diagnostics.Explanations is
                & "d stack for windowed ROM calls, while static storage rem"
                & "ains uninitialized.",
             when Catalogue.Boot_Kind_Family =>
-               "A device description selects a boot image kind its core'"
-               & "s family does not boot (D681). An `rp2040-boot2` image b"
-               & "egins with a second stage of Thumb code that RP2040's bo"
-               & "ot ROM enters, so it is an Arm core's; an `esp-app-image"
-               & "` is what an ESP32-C3's or ESP32-C5's ROM loads, so it i"
-               & "s a RISC-V core's. `vector-table` and `rp2350-image-bloc"
-               & "k` serve both families. Write the kind the core's boot R"
-               & "OM reads.",
+               "The core cannot boot the image kind selected by the desc"
+               & "ription (D681). Only Arm cores accept `rp2040-boot2`, wh"
+               & "ose second stage runs Thumb code. RISC-V and Xtensa core"
+               & "s accept `esp-app-image`. Arm and RISC-V cores accept `r"
+               & "p2350-image-block`. All three families accept `vector-ta"
+               & "ble`. Choose the kind the device's boot ROM reads.",
             when Catalogue.ESP_Image_Facts =>
                "A device description's boot kind and its ESP chip facts "
                & "disagree (D683). An `esp-app-image` names the chip it is"

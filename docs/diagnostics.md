@@ -2987,12 +2987,11 @@ linker.place("stack", "SRAM", 16 * 1024)
 
 ### L0576
 
-A device description selects a boot image kind its core's family does not
-boot (D681). An `rp2040-boot2` image begins with a second stage of Thumb
-code that RP2040's boot ROM enters, so it is an Arm core's; an
-`esp-app-image` is what an ESP32-C3's or ESP32-C5's ROM loads, so it is a
-RISC-V core's. `vector-table` and `rp2350-image-block` serve both families.
-Write the kind the core's boot ROM reads.
+The core cannot boot the image kind selected by the description (D681).
+Only Arm cores accept `rp2040-boot2`, whose second stage runs Thumb code.
+RISC-V and Xtensa cores accept `esp-app-image`. Arm and RISC-V cores
+accept `rp2350-image-block`. All three families accept `vector-table`.
+Choose the kind the device's boot ROM reads.
 
 ```landin
 -- refine: --target=cortex-m0

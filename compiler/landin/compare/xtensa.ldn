@@ -1,0 +1,75 @@
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/dwarf
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/xtensa
+
+--  The driver inserts the description's startup at the zero byte.
+show_xtensa: (w: checking.table, t: lowering.table, units: []modules.unit, header: usize) -> none ! syntax.no_room | bad_input =
+    defer lowering.inst_end(w, t)
+    mut bytes: [4194304]u8 = zeroed
+    mut scratch: [131072]u8 = zeroed
+    mut counts: [2]usize = zeroed
+    mut symbols: [512]hosted.symbol = zeroed
+    mut holders: [8192]usize = zeroed
+    mut tried: [8192]usize = zeroed
+    temp: hosted.output = (bytes: scratch[0..<131072], used: counts[1..<2])
+    names: hosted.namespace = (symbols: symbols[0..<512], holders: holders[0..<8192], tried: tried[0..<8192], scratch: temp)
+    o: hosted.output = (bytes: bytes[0..<4194304], used: counts[0..<1])
+    h := hosted.allocate(w, t, units, names, o) else begin
+        fail bad_input
+    end
+    counts[0] = 0
+    hosted.rank_atoms(h)
+    try hosted.append(o, "\t.text\n\t.text\n")
+    mut layouts: [1]frames.frame = zeroed
+    mut d: debug.context = debug.disabled(h)
+    mut directory: [65535]u8 = zeroed
+    mut last: usize = 0
+    if header <= 64084 then
+        d = (h: h, homes: [], layouts: layouts[0..<1], gaps: [], trapped: [], scopes: [], stack: false)
+        try debug.preamble(d)
+        last = try description_files(d, directory)
+    end if
+    try hosted.append(o, "\x00")
+    mut serial: [1]usize = zeroed
+    mut i: usize = 0
+    while i < t.used[0] do
+        r: lowering.item = t.items[i]
+        inc i
+        if r.blocks > 0 and r.datum == 0 then
+            frame: usize = try xtensa.routine(d, i, serial[0..<1])
+            mut stack: usize = 0
+            if frame <> 0 then
+                stack = frame + 16
+            end if
+            number(84)
+            number(i)
+            number(frame / 65536)
+            number(frame % 65536)
+            number(stack / 65536)
+            number(stack % 65536)
+            number(1024)
+            _ = putchar(10)
+        end if
+    end while
+    mut work: [512]hosted.datum = zeroed
+    thread := hosted.append_data(h, work) else begin
+        fail bad_input
+    end
+    try hosted.finish_data(h, thread)
+    if debug.enabled(d) then
+        try dwarf.sections(d, directory[0..<last])
+    end if
+    try hosted.append(o, "\t.section .note.GNU-stack,\"\",@progbits\n")
+    _ = putchar(10)
+    i = 0
+    while i < counts[0] do
+        _ = putchar(i32(bytes[i]))
+        inc i
+    end while
+end show_xtensa

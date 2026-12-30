@@ -1,0 +1,151 @@
+--  D685. The validated description supplies physical regions and the
+--  ROM's chip and revision fields. Only the probe deals with files.
+import core/bits
+import core/mem
+import core/text
+
+public region: type = struct
+    origin: u64
+    length: u64
+end region
+
+public profile: type = struct
+    machine: u16
+    chip: u16
+    minimum: u16
+    maximum: u16
+    offset: u64
+    regions: []region
+end profile
+
+public wrong_format: atom
+public outside_sections: atom
+public outside_memory: atom
+public no_load: atom
+public too_many: atom
+public missing_entry: atom
+public wrong_entry: atom
+public load_error: type = wrong_format | mem.out_of_bounds | outside_sections
+    | outside_memory | no_load | too_many | missing_entry | wrong_entry
+
+segment: type = struct
+    address: u32
+    first: usize
+    size: usize
+end segment
+
+loaded: type = struct
+    entry: u32
+    count: usize
+    parts: [16]segment
+end loaded
+
+half: (data: []u8, index: usize) -> (n: u16) ! mem.out_of_bounds =
+    mut at := index
+    n = try bits.read_u16(data, at, bits.little)
+end half
+
+word: (data: []u8, index: usize) -> (n: u32) ! mem.out_of_bounds =
+    mut at := index
+    n = try bits.read_u32(data, at, bits.little)
+end word
+
+--  Check whole tables before indexing individual records. Take offsets
+--  relative to the selected table so a bad index cannot wrap into it.
+span: (data: []u8, first: u32, length: usize)
+      -> (part: []u8 from data) ! mem.out_of_bounds =
+    mut at := usize(first)
+    fail mem.out_of_bounds when at > lenof data
+    part = try bits.take(data, at, length)
+end span
+
+in_region: (p: profile, part: segment) -> (yes: bool) =
+    yes = true
+    for r in p.regions do
+        return when u64(part.address) >= r.origin and
+          u64(part.address) + u64(part.size) <= r.origin + r.length
+    end for
+    yes = false
+end in_region
+
+--  A linker may map the ELF headers too. The first and last bytes of
+--  each load must belong to allocated sections with bytes in the file.
+check_edges: (sections: []u8, stride: usize, part: segment)
+             -> none ! mem.out_of_bounds | outside_sections =
+    mut starts := false
+    mut ends := false
+    mut at: usize = 0
+    while at < lenof sections do
+        flags := try word(sections, at + 8)
+        kind := try word(sections, at + 4)
+        size := try word(sections, at + 20)
+        if (flags & 2) <> 0 and kind <> 8 and size > 0 then
+            first := try word(sections, at + 16)
+            starts = starts or usize(first) == part.first
+            ends = ends or u64(first) + u64(size) == u64(part.first + part.size)
+            return when starts and ends
+        end if
+        at += stride
+    end while
+    fail outside_sections
+end check_edges
+
+check_entry: (elf: []u8, sections: []u8, stride: usize, entry: u32)
+             -> none ! mem.out_of_bounds | missing_entry | wrong_entry =
+    named: []u8 = "_landin_firmware_entry\x00"
+    mut at: usize = 0
+    while at < lenof sections do
+        if try word(sections, at + 4) == 2 then
+            table := try span(elf, try word(sections, at + 16), usize(try word(sections, at + 20)))
+            link := usize(try word(sections, at + 24))
+            fail mem.out_of_bounds when link >= lenof sections / stride
+            strings := try span(elf, try word(sections, link * stride + 16),
+                                usize(try word(sections, link * stride + 20)))
+            mut symbol: usize = 16
+            while symbol + 16 <= lenof table do
+                name := usize(try word(table, symbol))
+                fail mem.out_of_bounds when name >= lenof strings
+                if lenof strings - name >= lenof named and
+                  text.equal_bytes(strings[name..<name + lenof named], named) then
+                    fail wrong_entry when try word(table, symbol + 4) <> entry
+                    return
+                end if
+                symbol += 16
+            end while
+        end if
+        at += stride
+    end while
+    fail missing_entry
+end check_entry
+
+load: (elf: []u8, p: profile) -> (found: loaded) ! load_error =
+    fail wrong_format when lenof elf < 52 or not text.equal_bytes(elf[0..<6], "\x7fELF\x01\x01")
+    fail wrong_format when try half(elf, 16) <> 2 or try half(elf, 18) <> p.machine or
+      try half(elf, 42) <> 32
+    --  The bootstrap driver indexes file bytes with GNAT Natural. Keep
+    --  that bound so a padded segment length still fits its 32-bit field.
+    fail mem.out_of_bounds when lenof elf > 0x7fffffff
+    found = zeroed
+    found.entry = try word(elf, 24)
+    headers := try span(elf, try word(elf, 28), 32 * usize(try half(elf, 44)))
+    stride := usize(try half(elf, 46))
+    fail mem.out_of_bounds when stride < 40
+    sections := try span(elf, try word(elf, 32), stride * usize(try half(elf, 48)))
+    mut at: usize = 0
+    while at < lenof headers do
+        size := usize(try word(headers, at + 16))
+        if try word(headers, at) == 1 and size > 0 then
+            first := usize(try word(headers, at + 4))
+            fail mem.out_of_bounds when first > lenof elf or size > lenof elf - first
+            part: segment = (address: try word(headers, at + 12), first: first, size: size)
+            try check_edges(sections, stride, part)
+            fail outside_memory when not in_region(p, part)
+            fail too_many when found.count == lenof found.parts
+            found.parts[found.count] = part
+            inc found.count
+        end if
+        at += 32
+    end while
+    fail no_load when found.count == 0
+    try check_entry(elf, sections, stride, found.entry)
+end load

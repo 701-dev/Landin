@@ -17,7 +17,8 @@ the assembly. The [x86-64](#hosted-x86-64-routine-emission),
 [arm64](#hosted-arm64-routine-emission) and
 [RV64](#linux-rv64-programs) writers emit complete units for
 comparison. The [firmware writer](#firmware-startup-and-placement)
-emits startup code and linker scripts for Cortex-M and RV32.
+emits startup code and linker scripts for Cortex-M, RV32 and
+[Xtensa](#xtensa-and-esp-images).
 The production optimizer and emitters remain in Ada.
 
 ## Comparison boundaries
@@ -2201,3 +2202,75 @@ The placement comparison matched 55 linked pairs and 16 refusals.
 Four new controls across the two reference profiles cover the call
 to a panic handler on entry return, alignment, a shared read-only
 section retained by one of its contributors and a named BSS section.
+
+## Xtensa and ESP images
+
+Use a fresh output directory and the same locked installation as the
+[Xtensa emulator lanes](../../environments/xtensa/README.md). Run from
+the repository root in the pinned Linux x86-64 environment after
+building the debug compiler.
+
+```sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr xtensa_reference.adb
+python3 compiler/landin/xtmachine_cases.py --reference "$out/ada/xtensa_reference" \
+  --refine "$refine" --output "$out/machine"
+python3 compiler/landin/xtensa_cases.py "$refine" "$out/images" --tools "$TOOLS"
+python3 scripts/compare_images.py "$out/images/ada" "$out/images/landin"
+python3 compiler/landin/esp_cases.py "$refine" "$out/devices"
+```
+
+The machine comparison gives Ada and Landin the same logical words,
+labels and home widths. Both compute the frame inputs and select native
+instructions. It also exercises the full register bank directly.
+The 26 cases cover cycles in argument and result transfers, values live
+across a call, narrow spills, distant addresses, fallback, comparisons
+folded into branches and the limits for short jumps. Native x86-64
+and arm64 readers and their two Python translations must all agree.
+
+The linked comparison starts with source. Landin emits checked and
+wrapping word arithmetic, calls, branches, module data, line information
+and the device's naked preparation stage. The profile supplies region
+and interrupt facts separately. Landin emits the window vectors, reset,
+dispatch, trap storage and linker script. The driver adapter checks
+every byte of the replacement inputs before passing them to GCC.
+Both builds use the Ada driver for linking, caller identity, contract
+checks and reports. The selector independently reports frame and stack
+bytes. The firmware writer computes capacities, stack addresses and the
+vector base. Compare all of them with the linked symbols and reports.
+
+The two reference maps and two device maps each run in boot and RAM
+layouts at all three optimization objectives. The reference program
+raises software interrupt seven through a windowed peer. Its handler
+acknowledges the interrupt and increments 42 to 52. A second program
+uses six register arguments and takes a different branch on each chip.
+Its wrapping sum crosses the unsigned word boundary. A third computes
+a signed product, quotient and remainder with negative operands.
+Check the result, trap count and stack guard with QEMU. Four further
+links retain Ada's stack intrinsic lowering and replace startup, the
+window save and restore helpers and the linker script. Arbitrary IR
+operations and inline assembly operands outside this comparison still
+rely on the production backend.
+
+The ESP comparison builds an application image from each boot ELF on
+both reader architectures, compares the bytes and report with Ada and
+reads the result back. Controls change the header, load addresses,
+payload, padding, checksum and digest. The warm loader's offline check
+accepts each device's RAM ELF only on its own map. The physical checks
+of boot, warm entry, timing and ROM refusal belong to the batch.
+
+All 40 pairs had identical assembly, linker scripts, ELFs, symbols
+and stack reports. The eight application images matched too. The
+ordinary boot images measured 4,560 bytes on ESP32 and 6,240 on
+ESP32-S3. The prepared versions measured 5,488 and 7,184 bytes.
+Both reference RAM layouts allowed 32,768 bytes of instruction SRAM
+and 12,288 bytes of data SRAM. All 26 reference executions preserved
+the stack guard with no trap. Twelve returned 52 after the interrupt
+and the other fourteen returned 42.
+
+The separate locked emulator lanes ran the production compiler on
+the simulator memory map. Each chip accounted for 6,217 cases across
+three shards, with 5,870 executions, 305 source refusals, 32 target
+restrictions and ten image limits. All 17 control images on each
+chip matched those from the starting compiler.

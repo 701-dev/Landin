@@ -55,6 +55,13 @@ public rv_memory: (facts: target, kind: usize, rmw: bool) -> (yes: bool) =
     yes = facts.riscv == 0 or facts.bits == 64 or (kind <> 9 and (not rmw or facts.riscv <> 7))
 end rv_memory
 
+public xtensa: (names: scanning.table) -> (facts: target) ! scanning.full =
+    facts = try rv32(names)
+    facts.riscv = 0
+    facts.arch = try scanning.intern(names, "xtensa")
+    facts.abi = try scanning.intern(names, "c_xtensa_windowed_ilp32")
+end xtensa
+
 public cortex_m: (names: scanning.table) -> (facts: target) ! scanning.full =
     facts = try rv32(names)
     facts.riscv = 0

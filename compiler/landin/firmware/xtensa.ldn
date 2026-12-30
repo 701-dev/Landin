@@ -1,0 +1,294 @@
+import compiler/landin/syntax
+
+--  CALL4, CALL8 and CALL12 each have a pair of 64-byte vectors. The
+--  first four words use the next stack pointer's base save area. The
+--  rest need the preceding frame's recorded stack pointer.
+window_word: (c: context, op: []u8, reg: u64, base: []u8, offset: u64) -> none ! syntax.no_room =
+    try wrap(c, op, try num(c, reg), ", ")
+    try wrap(c, base, ", -", try num(c, offset))
+    try write(c, "\n")
+end window_word
+
+window_pair: (c: context, words: u64) -> none ! syntax.no_room =
+    sp: []u8 = try join(c, "a", try num(c, words + 1), "")
+    scratch: []u8 = try join(c, "a", try num(c, words - 1), "")
+    offset: u64 = (words - 4) * 32
+    try wrap(c, ".org ", try num(c, offset), "\n")
+    try wrap(c, "_landin_firmware_window_overflow", try num(c, words), ":\n")
+    try window_word(c, "s32e a", 0, sp, 16)
+    if words > 4 then
+        try write(c, "l32e a0, a1, -12\n")
+    end if
+    mut reg: u64 = 1
+    while reg < 4 do
+        try window_word(c, "s32e a", reg, sp, 16 - reg * 4)
+        inc reg
+    end while
+    while reg < words do
+        try window_word(c, "s32e a", reg, "a0", (words - reg + 4) * 4)
+        inc reg
+    end while
+    try wrap(c, "rfwo\n.org ", try num(c, offset + 64), "\n")
+    try wrap(c, "_landin_firmware_window_underflow", try num(c, words), ":\n")
+    reg = 0
+    while reg < 3 do
+        try window_word(c, "l32e a", reg, sp, 16 - reg * 4)
+        inc reg
+    end while
+    if words > 4 then
+        try wrap(c, "l32e ", scratch, ", a1, -12\n")
+    end if
+    try window_word(c, "l32e a", 3, sp, 4)
+    reg = 4
+    while reg < words do
+        try window_word(c, "l32e a", reg, scratch, (words - reg + 4) * 4)
+        inc reg
+    end while
+    try write(c, "rfwu\n")
+end window_pair
+
+xtensa_vectors: (c: context) -> none ! syntax.no_room =
+    try write(c, ".section .isr_vector,\"ax\",@progbits\n.balign 1024\n")
+    try write(c, ".global _landin_firmware_vectors\n_landin_firmware_vectors:\n")
+    try window_pair(c, 4)
+    try window_pair(c, 8)
+    try window_pair(c, 12)
+    mut level: u64 = 2
+    while level <= 7 do
+        try wrap(c, ".org ", try num(c, 0x180 + (level - 2) * 64), "\n")
+        if level <= 3 then
+            try write(c, "wsr a0, EXCSAVE1\nj _landin_firmware_interrupt_")
+        else
+            try write(c, "j _landin_firmware_high_interrupt_")
+        end if
+        try write(c, try num(c, level))
+        try write(c, "\n")
+        inc level
+    end while
+    --  Kernel and user exceptions both handle level one. Double
+    --  exceptions vector to 0x3c0, leaving a gap after the user vector.
+    try write(c, ".org 768\nwsr a0, EXCSAVE1\nj _landin_firmware_interrupt_1\n")
+    try write(c, ".org 832\nwsr a0, EXCSAVE1\nj _landin_firmware_interrupt_1\n")
+    try write(c, ".org 960\nwsr a0, EXCSAVE1\nj _landin_firmware_double_exception\n.org 1024\n")
+end xtensa_vectors
+
+reset_windows: (c: context) -> none ! syntax.no_room =
+    try write(c, "movi a0, 0x3f\nwsr a0, PS\nrsync\n")
+    try write(c, "movi a0, 0\nwsr a0, WINDOWBASE\nmovi a0, 1\nwsr a0, WINDOWSTART\nrsync\n")
+    try write(c, "movi a0, 0\nwsr a0, INTENABLE\nwsr a0, LCOUNT\n")
+end reset_windows
+
+spill_stack: (c: context) -> none ! syntax.no_room =
+    try write(c, "movi a1, _landin_firmware_stack_top\naddi a1, a1, -32\n")
+    try write(c, "movi a2, _landin_firmware_stack_top\ns32e a2, a1, -12\n")
+end spill_stack
+
+xtensa_reset: (c: context) -> none ! syntax.no_room =
+    try write(c, ".section .text.landin_entry,\"ax\",@progbits\n.balign 4\n")
+    try write(c, ".global _landin_firmware_entry\n_landin_firmware_entry:\n")
+    if c.p.stage then
+        --  Keep the entry free of literal pools. A naked stage may make
+        --  windowed ROM calls before static storage has been initialized.
+        try write(c, "j _landin_firmware_stage_prelude\n")
+        try write(c, ".section .text.landin_stage_prelude,\"ax\",@progbits\n.balign 4\n")
+        try write(c, ".global _landin_firmware_stage_prelude\n_landin_firmware_stage_prelude:\n")
+        try reset_windows(c)
+        try write(c, "movi a2, _landin_firmware_vectors\nwsr a2, VECBASE\n")
+        try spill_stack(c)
+        try write(c, "movi a2, 0x4002f\nwsr a2, PS\nrsync\nj _landin_firmware_reset_stage\n")
+    else
+        try write(c, "j _landin_firmware_reset\n")
+    end if
+    try write(c, ".section .text.landin_firmware_reset,\"ax\",@progbits\n.balign 4\n")
+    try write(c, ".global _landin_firmware_reset\n_landin_firmware_reset:\n")
+    --  The Xtensa assembler rejects CFI directives, even in a debug image.
+    try reset_windows(c)
+    --  Both configurations' libgcc helpers use the floating-point bank.
+    try write(c, "wsr a0, SCOMPARE1\nmovi a0, 1\nwsr a0, CPENABLE\nrsync\n")
+    try write(c, "movi a0, 0\nwur a0, FCR\nwur a0, FSR\n")
+    try spill_stack(c)
+    try write(c, "movi a2, _landin_firmware_vectors\nwsr a2, VECBASE\nrsync\n")
+    try memory(c)
+    if lenof c.limit_cell > 0 then
+        try wrap(c, "movi a2, ", c.limit_cell, "\nmovi a3, _landin_firmware_stack_bottom\ns32i a3, a2, 0\n")
+    end if
+    try write(c, ".global _landin_firmware_instruction_visibility\n_landin_firmware_instruction_visibility:\n")
+    try wrap(c, "memw\nisync\nmovi a2, 0x40020\nwsr a2, PS\nrsync\ncall8 ", c.entry, "\n")
+    if lenof c.panic > 0 then
+        try wrap(c, "movi a10, ", try num(c, u64(c.unreachable)), "\nmovi a11, 0\ncall8 ")
+        try write(c, c.panic)
+        try write(c, "\n")
+    end if
+    try write(c, "j _landin_firmware_stopped\n")
+end xtensa_reset
+
+--  With EXCM set and WOE clear, four rotations cover all 64 physical
+--  registers without a spill. Save each group's a0 before borrowing it
+--  as the context pointer. The first group's a0 came from the vector.
+address_group: (c: context, group: u64, restore: bool) -> none ! syntax.no_room =
+    mut op: []u8 = "s32i a"
+    if restore then
+        op = "l32i a"
+        try write(c, "rsr a0, EXCSAVE1\n")
+    elsif group > 0 then
+        try write(c, "wsr a0, EXCSAVE2\nrsr a0, EXCSAVE1\n")
+    end if
+    mut reg: u64 = 1
+    while reg < 16 do
+        try wrap(c, op, try num(c, reg), ", a0, ")
+        try write(c, try num(c, group * 64 + reg * 4))
+        try write(c, "\n")
+        inc reg
+    end while
+    if restore then
+        try wrap(c, "l32i a0, a0, ", try num(c, group * 64), "\n")
+    elsif group == 0 then
+        try write(c, "rsr a1, EXCSAVE1\ns32i a1, a0, 0\n")
+        return
+    else
+        try wrap(c, "rsr a1, EXCSAVE2\ns32i a1, a0, ", try num(c, group * 64), "\n")
+    end if
+    try write(c, "rotw 4\n")
+end address_group
+
+save_windows: (c: context, level: u64) -> none ! syntax.no_room =
+    n: []u8 = try num(c, level)
+    try wrap(c, "_landin_firmware_interrupt_", n, ":\n")
+    if level == 1 then
+        try write(c, "rsr a0, PS\n")
+    else
+        try wrap(c, "rsr a0, EPS", n, "\n")
+    end if
+    try write(c, "wsr a0, EXCSAVE2\nmovi a0, 0x3f\nwsr a0, PS\nrsync\n")
+    try write(c, "movi a0, _landin_firmware_interrupt_context\n")
+    try address_group(c, 0, false)
+    try write(c, "rsr a1, EXCSAVE2\n")
+    if level == 1 then
+        try write(c, "movi a2, -17\nand a1, a1, a2\n")
+    end if
+    try wrap(c, "s32i a1, a0, 256\nrsr a1, EPC", n, "\ns32i a1, a0, 260\n")
+    try write(c, "rsr a1, WINDOWBASE\ns32i a1, a0, 264\nrsr a1, WINDOWSTART\ns32i a1, a0, 268\n")
+    try write(c, "wsr a0, EXCSAVE1\nrotw 4\n")
+    mut group: u64 = 1
+    while group < 4 do
+        try address_group(c, group, false)
+        inc group
+    end while
+    try wrap(c, "rsr a0, EXCSAVE1\nmovi a2, ", n, "\nj _landin_firmware_interrupt_saved\n")
+end save_windows
+
+fp_bank: (c: context, op: []u8) -> none ! syntax.no_room =
+    mut reg: u64 = 0
+    while reg < 16 do
+        try wrap(c, op, try num(c, reg), ", a0, ")
+        try write(c, try num(c, 304 + reg * 4))
+        try write(c, "\n")
+        inc reg
+    end while
+end fp_bank
+
+xtensa_dispatch: (c: context) -> none ! syntax.no_room =
+    try write(c, "_landin_firmware_interrupt_saved:\nrsr a1, SAR\ns32i a1, a0, 272\n")
+    try write(c, "rsr a1, LBEG\ns32i a1, a0, 276\nrsr a1, LEND\ns32i a1, a0, 280\n")
+    try write(c, "rsr a1, LCOUNT\ns32i a1, a0, 284\ns32i a2, a0, 288\n")
+    try fp_bank(c, "ssi f")
+    try write(c, "rur a1, FCR\ns32i a1, a0, 368\nrur a1, FSR\ns32i a1, a0, 372\n")
+    try write(c, "bnei a2, 1, 1f\nrsr a3, EXCCAUSE\nbnei a3, 4, _landin_firmware_unhandled\n1:\n")
+    try write(c, "movi a3, 0\nwsr a3, WINDOWBASE\nmovi a3, 1\nwsr a3, WINDOWSTART\nrsync\n")
+    try write(c, "rsr a8, EXCSAVE1\nl32i a1, a8, 4\nmov a3, a1\naddi a1, a1, -32\ns32e a3, a1, -12\n")
+    try write(c, "movi a3, 0\nwsr a3, LCOUNT\nmovi a3, 0x4002f\nwsr a3, PS\nrsync\n")
+    try write(c, "l32i a3, a8, 288\nrsr a2, INTERRUPT\nrsr a4, INTENABLE\nand a2, a2, a4\n")
+    --  The selected LX6 and LX7 have the same interrupt masks for
+    --  levels one through three, the levels masked by EXCM.
+    masks: [3]u64 = [0x000637ff, 0x00380000, 0x28c08800]
+    mut i: usize = 0
+    while i < lenof masks do
+        try wrap(c, "bnei a3, ", try num(c, u64(i + 1)), ", 1f\nmovi a4, ")
+        try hexadecimal(c, masks[i])
+        try write(c, "\nand a2, a2, a4\nj 2f\n1:\n")
+        inc i
+    end while
+    --  A handler can clobber a2. Reload the original pending set even
+    --  when a lower-numbered handler has already returned.
+    try write(c, "2:\ns32i a2, a8, 296\n")
+    i = 0
+    while i < 32 do
+        try write(c, "movi a8, _landin_firmware_interrupt_context\nl32i a2, a8, 296\n")
+        mut symbol: []u8 = ""
+        if i < lenof c.handlers then
+            symbol = c.handlers[i].symbol
+        end if
+        if lenof symbol > 0 then
+            try wrap(c, "bbci a2, ", try num(c, u64(i)), ", 1f\n")
+            try wrap(c, "call8 ", symbol, "\n1:\n")
+        else
+            try wrap(c, "bbsi a2, ", try num(c, u64(i)), ", _landin_firmware_unhandled\n")
+        end if
+        inc i
+    end while
+end xtensa_dispatch
+
+restore_windows: (c: context) -> none ! syntax.no_room =
+    try write(c, "movi a0, 0x3f\nwsr a0, PS\nrsync\nmovi a0, _landin_firmware_interrupt_context\n")
+    try write(c, "l32i a1, a0, 256\nwsr a1, EPS2\nl32i a1, a0, 260\nwsr a1, EPC2\n")
+    try write(c, "l32i a1, a0, 272\nwsr a1, SAR\nl32i a1, a0, 276\nwsr a1, LBEG\n")
+    try write(c, "l32i a1, a0, 280\nwsr a1, LEND\nl32i a1, a0, 284\nwsr a1, LCOUNT\n")
+    try fp_bank(c, "lsi f")
+    try write(c, "l32i a1, a0, 368\nwur a1, FCR\nl32i a1, a0, 372\nwur a1, FSR\n")
+    try write(c, "l32i a1, a0, 268\nwsr a1, WINDOWSTART\nwsr a0, EXCSAVE1\n")
+    try write(c, "l32i a1, a0, 264\nwsr a1, WINDOWBASE\nrsync\n")
+    mut group: u64 = 0
+    while group < 4 do
+        try address_group(c, group, true)
+        inc group
+    end while
+    try write(c, "rfi 2\n")
+end restore_windows
+
+xtensa_traps: (c: context) -> none ! syntax.no_room =
+    try write(c, ".global _landin_firmware_unhandled\n_landin_firmware_unhandled:\n")
+    try write(c, "movi a0, _landin_firmware_trap_cause\nrsr a1, EXCCAUSE\ns32i a1, a0, 0\n")
+    try write(c, "movi a2, _landin_firmware_interrupt_context\nl32i a1, a2, 260\ns32i a1, a0, 4\n")
+    try write(c, "rsr a1, EXCVADDR\ns32i a1, a0, 8\nl32i a1, a2, 4\ns32i a1, a0, 12\n")
+    try write(c, "l32i a1, a0, 16\naddi a1, a1, 1\ns32i a1, a0, 16\nj _landin_firmware_stopped\n")
+    --  A double exception records its PC in DEPC. Neither this path nor
+    --  the higher levels can borrow the ordinary handler's saved state.
+    try write(c, "_landin_firmware_double_exception:\nmovi a0, _landin_firmware_trap_cause\n")
+    try write(c, "rsr a2, EXCCAUSE\ns32i a2, a0, 0\nrsr a2, DEPC\ns32i a2, a0, 4\n")
+    try write(c, "rsr a2, EXCVADDR\ns32i a2, a0, 8\ns32i a1, a0, 12\n")
+    try write(c, "l32i a2, a0, 16\naddi a2, a2, 1\ns32i a2, a0, 16\nj _landin_firmware_stopped\n")
+    mut level: u64 = 4
+    while level <= 7 do
+        try wrap(c, "_landin_firmware_high_interrupt_", try num(c, level), ":\n")
+        try write(c, "movi a0, 0x3f\nwsr a0, PS\nrsync\nmovi a0, _landin_firmware_trap_cause\nmovi a2, ")
+        try hexadecimal(c, 0x80000000 + level)
+        try wrap(c, "\ns32i a2, a0, 0\nrsr a2, EPC", try num(c, level), "\ns32i a2, a0, 4\n")
+        try write(c, "rsr a2, INTERRUPT\ns32i a2, a0, 8\ns32i a1, a0, 12\n")
+        try write(c, "movi a2, 1\ns32i a2, a0, 16\nj _landin_firmware_stopped\n")
+        inc level
+    end while
+    try write(c, ".global _landin_firmware_stopped\n_landin_firmware_stopped: j _landin_firmware_stopped\n")
+    try write(c, ".section .bss.landin_firmware_trap,\"aw\",@nobits\n.balign 4\n")
+    cells: [5][]u8 = ["cause", "pc", "value", "sp", "count"]
+    mut i: usize = 0
+    while i < lenof cells do
+        name: []u8 = try join(c, "_landin_firmware_trap_", cells[i], "")
+        try wrap(c, ".global ", name, "\n")
+        try wrap(c, name, ": .zero 4", "\n")
+        inc i
+    end while
+    try write(c, ".balign 16\n_landin_firmware_interrupt_context: .zero 400\n")
+end xtensa_traps
+
+xtensa: (c: context) -> none ! syntax.no_room =
+    try xtensa_vectors(c)
+    try xtensa_reset(c)
+    mut level: u64 = 1
+    while level <= 3 do
+        try save_windows(c, level)
+        inc level
+    end while
+    try xtensa_dispatch(c)
+    try restore_windows(c)
+    try xtensa_traps(c)
+end xtensa

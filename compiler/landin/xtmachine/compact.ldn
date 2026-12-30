@@ -1,0 +1,89 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  One-based line numbers leave zero for a vacant hash slot. Retain
+--  offsets into the original routine so shortening cannot move labels.
+public position: type = struct
+    first: usize
+    limit: usize
+    row: usize
+end position
+
+lookup: (text: []u8, labels: []position, key: []u8) -> (slot: usize) =
+    mut hash: u64 = 0
+    mut i: usize = 0
+    while i < lenof key do
+        hash = (hash * 33 + u64(key[i])) % 4294967296
+        inc i
+    end while
+    slot = usize(hash % u64(lenof labels))
+    i = 0
+    while i < lenof labels do
+        p: position = labels[slot]
+        return when p.row == 0 or modules.same(text[p.first..<p.limit], key)
+        slot = (slot + 1) % lenof labels
+        inc i
+    end while
+    slot = lenof labels
+end lookup
+
+--  Only the fallback's movi/jx pair qualifies. Sixteen bytes per
+--  original source line bound instructions, literals and alignment.
+public compact_jumps: (text: []u8, o: hosted.output, labels: []mut position) -> none ! syntax.no_room | invalid =
+    fail syntax.no_room when lenof labels == 0
+    mut i: usize = 0
+    while i < lenof labels do
+        labels[i].row = 0
+        inc i
+    end while
+    mut first: usize = 0
+    mut row: usize = 1
+    i = 0
+    while i < lenof text do
+        if text[i] == 10 then
+            if i > first and text[i - 1] == 58 then
+                limit: usize = i - 1
+                slot: usize = lookup(text, labels, text[first..<limit])
+                fail syntax.no_room when slot == lenof labels
+                p: position = (first: first, limit: limit, row: row)
+                labels[slot] = p
+            end if
+            inc row
+            first = i + 1
+        end if
+        inc i
+    end while
+    fail invalid when first <> lenof text
+    prefix: []u8 = "\tmovi a10, "
+    suffix: []u8 = "\tjx a10\n"
+    row = 1
+    first = 0
+    while first < lenof text do
+        i = first
+        while text[i] <> 10 do
+            inc i
+        end while
+        start_key: usize = first + lenof prefix
+        next: usize = i + 1
+        limit: usize = next + lenof suffix
+        mut shorten: bool = false
+        if i > start_key and limit <= lenof text and modules.same(text[first..<start_key], prefix) and modules.same(text[next..<limit], suffix) then
+            slot: usize = lookup(text, labels, text[start_key..<i])
+            if slot < lenof labels and labels[slot].row <> 0 then
+                distance: i128 = (i128(labels[slot].row) - i128(row)) * 16
+                shorten = distance >= -131000 and distance <= 131000
+            end if
+        end if
+        if shorten then
+            try hosted.append(o, "\tj ")
+            try hosted.append(o, text[start_key..<next])
+            first = limit
+            inc row
+        else
+            try hosted.append(o, text[first..<next])
+            first = next
+        end if
+        inc row
+    end while
+end compact_jumps

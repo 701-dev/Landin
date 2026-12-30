@@ -1,0 +1,65 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+
+one: (c: context, s: step, text: []u8) -> none ! invalid | syntax.no_room =
+    return when lenof text == 0
+    r: instruction = try parse(text)
+    op: []u8 = r.op
+    fail invalid when s.folded <> 0 and not modules.among(op, "mul divu remu add")
+    fail invalid when lenof s.compared <> 0 and not modules.among(op, "beqz bnez")
+    if text[0] == 46 then
+        return when modules.among(op, ".option .attribute") or (lenof op >= 4 and modules.same(op[0..<4], ".cfi"))
+        try raw(c.o, text)
+    elsif modules.among(op, "lw lbu lb lhu lh sw sb sh") then
+        try memory(c, s, r)
+    elsif modules.among(op, "beq bne blt bge bltu bgeu beqz bnez bltz bgez blez bgtz") then
+        fail invalid when r.count <> 2 and r.count <> 3
+        try branch(c, s, r)
+    elsif modules.same(op, "j") then
+        try jump(c, r.a)
+    elsif modules.same(op, "jr") and c.mode <> placed then
+        _ = try source(c, try place(c.mode, s, 1, r.a), 10)
+        try raw(c.o, "jx a10")
+    elsif modules.among(op, "call jalr") then
+        try call(c, s, r)
+    elsif modules.same(op, "landin.entry") then
+        try window(c, s, true, true)
+    elsif modules.same(op, "landin.leave") then
+        try window(c, s, false, true)
+        try raw(c.o, "retw")
+    elsif modules.among(op, "fence fence.tso") then
+        try raw(c.o, "memw")
+    elsif modules.same(op, "unimp") then
+        try raw(c.o, "ill")
+    elsif modules.same(op, "nop") then
+        try raw(c.o, "nop")
+    else
+        try calculate(c, s, r)
+    end if
+end one
+
+--  Selection follows placement. Supply one live step at a time with
+--  the chosen use and definition locations. For a folded operation,
+--  folded names the surviving argument and amount the shift or addend.
+--  For a fused branch, compared holds the original comparison.
+public select_word: (c: context, text: []u8, s: step) -> none ! invalid | syntax.no_room =
+    fail invalid when c.mode > placed or lenof c.serial == 0
+    fail invalid when c.mode <> placed and (s.folded <> 0 or lenof s.compared <> 0)
+    fail invalid when s.folded <> 0 and lenof s.compared <> 0
+    mut i: usize = 0
+    while i < lenof s.places do
+        p: binding = s.places[i]
+        fail invalid when p.slot > 4 or (p.reg <> 0 and not physical(p.reg))
+        fail invalid when p.reg == 0 and p.width <> 0 and p.width <> 1 and p.width <> 2 and p.width <> 4
+        inc i
+    end while
+    i = 0
+    while i < lenof text do
+        first: usize = i
+        while i < lenof text and text[i] <> 10 do
+            inc i
+        end while
+        try one(c, s, trim(text[first..<i]))
+        inc i
+    end while
+end select_word

@@ -187,6 +187,7 @@ asm_lines: (data: []u8, naked: bool, rv: bool, arm: bool) -> (ok: bool) =
             end if
             inside = asm_word(c)
             return when number and c == 95
+            return when n == lenof clean
             clean[n] = c
             inc n
         end while
@@ -505,8 +506,13 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
         return
     end if
     fail syntax.no_room when n.slots - 2 > 256
-    mut data: [4096]u8 = zeroed
-    count: usize = asm_decode(w, child(w, key, 2), data)
+    --  A naked reset stage can include the device ROM checks in one block.
+    mut data: [65536]u8 = zeroed
+    mut capacity: usize = 4096
+    if naked then
+        capacity = lenof data
+    end if
+    count: usize = asm_decode(w, child(w, key, 2), data[0..<capacity])
     if n.recovery <> 0 or count == 0 or not asm_lines(data[0..<count], naked, rv, w.target.arm) then
         mut prefer_float: bool = false
         if rv and w.target.bits == 32 then

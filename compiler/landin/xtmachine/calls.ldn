@@ -1,0 +1,159 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  Copy the window's registers simultaneously. Acyclic moves go in
+--  operand order. Save one destination in a8 to open a cycle.
+parallel: (o: hosted.output, dest: []usize, src: []mut usize) -> none ! syntax.no_room =
+    mut pending: usize = 0
+    mut i: usize = 0
+    while i < lenof src do
+        if src[i] == dest[i] then
+            src[i] = 0
+        else
+            inc pending
+        end if
+        inc i
+    end while
+    while pending > 0 do
+        before: usize = pending
+        i = 0
+        while i < lenof src do
+            if src[i] <> 0 then
+                mut j: usize = 0
+                while j < lenof src and src[j] <> dest[i] do
+                    inc j
+                end while
+                if j == lenof src then
+                    try move(o, dest[i], src[i])
+                    src[i] = 0
+                    dec pending
+                end if
+            end if
+            inc i
+        end while
+        if before == pending then
+            i = 0
+            while src[i] == 0 do
+                inc i
+            end while
+            try move(o, 8, dest[i])
+            mut j: usize = 0
+            while j < lenof src do
+                if src[j] == dest[i] then
+                    src[j] = 8
+                end if
+                inc j
+            end while
+        end if
+    end while
+end parallel
+
+--  The fifth result travels as x31, in a14 at the call site and
+--  a6 in the callee. The two windows differ by eight registers.
+carrier: (word: usize, local_window: bool) -> (reg: usize) =
+    reg = word
+    if word == 31 then
+        reg = 14
+    end if
+    if local_window then
+        reg = reg - 8
+    end if
+end carrier
+
+--  Uses move to the ABI registers before loads from homes. Definitions
+--  spill before any register moves overwrite the window's results.
+transfer: (c: context, s: step, definitions: bool, local_window: bool) -> none ! invalid | syntax.no_room =
+    mut dest: [8]usize = zeroed
+    mut src: [8]usize = zeroed
+    mut n: usize = 0
+    mut slot: usize = 0
+    if definitions then
+        slot = 4
+    end if
+    mut i: usize = 0
+    while i < lenof s.places do
+        p: binding = s.places[i]
+        if p.slot == slot then
+            fail invalid when (p.word < 10 or p.word > 15) and p.word <> 31
+            reg: usize = carrier(p.word, local_window)
+            if not (definitions and local_window and p.word == 15) then
+                if p.reg <> 0 then
+                    fail invalid when n == lenof dest
+                    if definitions then
+                        dest[n] = p.reg
+                        src[n] = reg
+                    else
+                        dest[n] = reg
+                        src[n] = p.reg
+                    end if
+                    inc n
+                elsif definitions and not discarded(p) then
+                    try home(c, true, p, reg)
+                end if
+            end if
+        end if
+        inc i
+    end while
+    try parallel(c.o, dest[0..<n], src[0..<n])
+    i = 0
+    while i < lenof s.places do
+        p: binding = s.places[i]
+        if not definitions and p.slot == 0 and p.reg == 0 and p.width <> 0 then
+            try home(c, false, p, carrier(p.word, local_window))
+        elsif definitions and local_window and p.slot == 4 and p.word == 15 and p.reg <> 0 then
+            --  The prologue saved incoming a7 at the first home.
+            try immediate(c.o, "l32i", p.reg, 7, 0)
+        end if
+        inc i
+    end while
+end transfer
+
+fallback_window: (c: context, definitions: bool, local_window: bool) -> none ! invalid | syntax.no_room =
+    mut i: usize = 0
+    mut count: usize = 5
+    if not definitions and not local_window then
+        count = 6
+    end if
+    while i < count do
+        mut word: usize = i + 10
+        if i == 4 and definitions <> local_window then
+            word = 31
+        end if
+        try home(c, definitions, try bank_place(c.mode, word), carrier(word, local_window))
+        inc i
+    end while
+end fallback_window
+
+window: (c: context, s: step, definitions: bool, local_window: bool) -> none ! invalid | syntax.no_room =
+    if c.mode == placed then
+        try transfer(c, s, definitions, local_window)
+    else
+        try fallback_window(c, definitions, local_window)
+    end if
+end window
+
+call: (c: context, s: step, r: instruction) -> none ! invalid | syntax.no_room =
+    indirect: bool = modules.same(r.op, "jalr")
+    mut reg: usize = 9
+    if indirect then
+        split: usize = try open_at(r.b)
+        first: usize = split + 1
+        limit: usize = lenof r.b - 1
+        p: binding = try place(c.mode, s, 2, r.b[first..<limit])
+        if c.mode == placed and p.reg >= 10 and p.reg <= 15 then
+            try move(c.o, 9, p.reg)
+        else
+            reg = try source(c, p, 9)
+        end if
+    end if
+    try window(c, s, false, false)
+    if indirect then
+        try start(c.o, "callx8", reg)
+    else
+        try hosted.append(c.o, "\tcall8 ")
+        try hosted.append(c.o, r.a)
+    end if
+    try hosted.append(c.o, "\n")
+    try window(c, s, true, false)
+end call

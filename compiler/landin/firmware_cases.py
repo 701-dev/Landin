@@ -20,9 +20,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 LANES = ROOT / "environments/cortex-m/lanes"
 CPUS = ("cortex-m0", "cortex-m0plus", "cortex-m3", "cortex-m4", "cortex-m7",
-        "cortex-m33", "hazard3", "sifive-e31", "esp-rv32imc", "esp-rv32imac-clic")
+        "cortex-m33", "hazard3", "sifive-e31", "esp-rv32imc", "esp-rv32imac-clic",
+        "xtensa-lx6", "xtensa-lx7")
 LEVELS = ("armv6-m", "armv6-m", "armv7-m", "armv7e-m", "armv7e-m", "armv8-m.main",
-          "rv32imac", "rv32imac", "rv32imc", "rv32imac")
+          "rv32imac", "rv32imac", "rv32imc", "rv32imac", "xtensa-esp32", "xtensa-esp32s3")
 BOOTS = ("vector-table", "rp2040-boot2", "rp2350-image-block", "esp-app-image")
 PREPARE = """mut stack: [256]u8 = zeroed
 first: (argument: usize) -> noreturn = loop do end loop end first
@@ -182,8 +183,12 @@ def substitute(directory, args):
             path.write_bytes(built)
             (directory / "assembled.s").write_bytes(built)
             return
-        rv = b".section .text.landin_entry," in asm
-        start = asm.index(b".section .text.landin_entry," if rv else b"\t.section .isr_vector,")
+        if startup.startswith(b".section .isr_vector,"):
+            start = asm.index(b".section .isr_vector,")
+        elif b".section .text.landin_entry," in asm:
+            start = asm.index(b".section .text.landin_entry,")
+        else:
+            start = asm.index(b"\t.section .isr_vector,")
         stop = asm.index(b"\n\n", start) + 1
         same("startup", asm[start:stop], startup)
         built = asm[:start] + startup + asm[stop:]
@@ -222,6 +227,12 @@ def substitute(directory, args):
                     end = built.index(b"\n", end) + 1
                 same("item section", built[match.start():end], section)
                 built = built[:match.start()] + section + built[end:]
+        if (directory / "stacks.s").exists():
+            expected = (directory / "stacks.s").read_bytes()
+            begin = built.index(b"\t.section .text.landin_stack,")
+            end = built.index(b"\t.popsection\n", begin) + len(b"\t.popsection\n")
+            same("Xtensa stack helpers", built[begin:end], expected)
+            built = built[:begin] + expected + built[end:]
         if (directory / "irq.s").exists():
             expected = irq_body(built)
             handler = (directory / "irq.s").read_bytes()
@@ -280,6 +291,9 @@ def build(directory, refine, command, source, gcc, candidate, custom, refusal):
 
 
 def gcc_tool(command, tool):
+    if "--target=xtensa" in command:
+        level, = [a.split("=")[1] for a in command if a.startswith("--level=")]
+        return shutil.which(level + "-elf-" + tool)
     prefix = "riscv64-elf-" if "--target=rv32" in command else "arm-eabi-"
     return shutil.which(prefix + tool)
 

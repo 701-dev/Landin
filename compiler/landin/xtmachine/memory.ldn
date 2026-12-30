@@ -1,0 +1,169 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+in_reach: (disp: i128, width: usize) -> (yes: bool) =
+    yes = disp >= 0 and disp <= 255 * i128(width) and disp % i128(width) == 0
+end in_reach
+
+access_op: (store: bool, width: usize) -> (op: []u8) =
+    if store then
+        op = "s32i"
+        if width == 1 then
+            op = "s8i"
+        elsif width == 2 then
+            op = "s16i"
+        end if
+    else
+        op = "l32i"
+        if width == 1 then
+            op = "l8ui"
+        elsif width == 2 then
+            op = "l16ui"
+        end if
+    end if
+end access_op
+
+home: (c: context, store: bool, p: binding, reg: usize) -> none ! syntax.no_room =
+    op: []u8 = access_op(store, p.width)
+    if in_reach(i128(p.offset), p.width) then
+        try immediate(c.o, op, reg, 7, i128(p.offset))
+    else
+        mut address: usize = reg
+        if store then
+            if c.mode == placed then
+                address = 9
+                if reg == 9 then
+                    address = 8
+                end if
+            else
+                address = 11
+                if reg == 11 then
+                    address = 9
+                end if
+            end if
+        end if
+        try constant_into(c.o, address, i128(p.offset))
+        try three(c.o, "add", address, address, 7)
+        try immediate(c.o, op, reg, address, 0)
+    end if
+end home
+
+--  Fallback instructions normally require the value in a particular
+--  transient. Placed instructions may use a register directly.
+source: (c: context, p: binding, temp: usize) -> (reg: usize) ! invalid | syntax.no_room =
+    reg = temp
+    if physical(p.reg) then
+        if c.mode == placed then
+            reg = p.reg
+        else
+            try move(c.o, temp, p.reg)
+        end if
+    elsif p.reg == zero_word then
+        try constant_into(c.o, temp, 0)
+    elsif p.reg == stack_word then
+        if c.mode == placed then
+            reg = 1
+        else
+            try move(c.o, temp, 1)
+        end if
+    elsif p.reg == frame_word then
+        fail invalid when c.mode <> placed and c.frame == 0
+        if c.mode == placed and c.frame <= 127 then
+            try immediate(c.o, "addi", temp, 7, i128(c.frame))
+        else
+            try constant_into(c.o, temp, i128(c.frame))
+            try three(c.o, "add", temp, 7, temp)
+        end if
+    else
+        fail invalid when discarded(p)
+        try home(c, false, p, temp)
+    end if
+end source
+
+settle: (c: context, p: binding, value: usize) -> none ! invalid | syntax.no_room =
+    if physical(p.reg) then
+        try move(c.o, p.reg, value)
+    elsif p.reg == 0 and p.width <> 0 then
+        try home(c, true, p, value)
+    elsif c.mode <> placed and p.reg == stack_word then
+        --  Restore the backchain below the new outgoing area.
+        try move(c.o, 1, value)
+        _ = try source(c, try bank_place(c.mode, 8), 11)
+        try raw(c.o, "s32e a11, a1, -12")
+    elsif c.mode <> placed and p.reg == frame_word then
+        fail invalid
+    end if
+end settle
+
+memory: (c: context, s: step, r: instruction) -> none ! invalid | syntax.no_room =
+    split: usize = try open_at(r.b)
+    offset: []u8 = r.b[0..<split]
+    first: usize = split + 1
+    limit: usize = lenof r.b - 1
+    base: []u8 = r.b[first..<limit]
+    p: binding = try place(c.mode, s, 2, base)
+    v: binding = try place(c.mode, s, 1, r.a)
+    store: bool = r.op[0] == 115
+    mut width: usize = 1
+    if modules.among(r.op, "lw sw") then
+        width = 4
+    elsif modules.among(r.op, "lh lhu sh") then
+        width = 2
+    end if
+    mut op: []u8 = access_op(store, width)
+    if modules.same(r.op, "lh") then
+        op = "l16si"
+    end if
+    mut disp: i128 = 0
+    if split > 0 then
+        disp = try integer(offset)
+    end if
+    mut value: usize = target(c.mode, v)
+    mut address: usize = 7
+    if c.mode == placed then
+        --  Finish the address before a store reloads its value into a8.
+        if p.reg == frame_word then
+            disp = disp + i128(c.frame)
+        else
+            address = try source(c, p, 9)
+        end if
+        if not in_reach(disp, width) then
+            if address == 9 then
+                try constant_into(c.o, 8, disp)
+                try raw(c.o, "add a9, a9, a8")
+            else
+                try constant_into(c.o, 9, disp)
+                try three(c.o, "add", 9, 9, address)
+            end if
+            address = 9
+            disp = 0
+        end if
+        if store then
+            value = try source(c, v, 8)
+        end if
+    elsif c.frame <> 0 and modules.same(base, "x8") and in_reach(i128(c.frame) + disp, width) then
+        disp = disp + i128(c.frame)
+        if store and not physical(v.reg) then
+            value = try source(c, v, 8)
+        end if
+    else
+        address = try source(c, p, 9)
+        value = 10
+        if store then
+            value = try source(c, v, 8)
+        end if
+        if split > 0 and not modules.same(offset, "0") then
+            try literal(c.o, 11, offset)
+            try raw(c.o, "add a9, a9, a11")
+        end if
+        disp = 0
+    end if
+    try immediate(c.o, op, value, address, disp)
+    if not store then
+        if modules.same(r.op, "lb") then
+            try immediate(c.o, "sext", value, value, 7)
+        end if
+        try settle(c, v, value)
+    end if
+end memory

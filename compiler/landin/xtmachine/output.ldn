@@ -1,0 +1,118 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+public invalid: atom
+
+--  Full keeps the original logical bank. Scratch keeps five words
+--  in a2-a6 and derives the CFA from a7. Placed uses the caller's
+--  assignment for each operand and reserves only a8 and a9 for selection.
+public full: usize = 0
+public scratch: usize = 1
+public placed: usize = 2
+
+public context: type = struct
+    o: hosted.output
+    serial: []mut usize
+    mode: usize
+    frame: u64
+    far: bool
+end context
+
+--  One explicit argument (slot 1..3), implicit use (0) or implicit
+--  definition (4). Implicit operands carry the logical word number.
+--  A zero register denotes a home, or a discarded result if width is
+--  also zero. The fallback selector needs only the homes of vN (32+N).
+public binding: type = struct
+    slot: usize
+    word: usize
+    reg: usize
+    width: usize
+    offset: u64
+end binding
+
+public step: type = struct
+    places: []binding
+    folded: usize
+    amount: i128
+    compared: []u8
+end step
+
+raw: (o: hosted.output, text: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\t")
+    try hosted.append(o, text)
+    try hosted.append(o, "\n")
+end raw
+
+name: (o: hosted.output, reg: usize) -> none ! syntax.no_room =
+    try hosted.append(o, "a")
+    try hosted.decimal(o, u128(reg))
+end name
+
+start: (o: hosted.output, op: []u8, reg: usize) -> none ! syntax.no_room =
+    try hosted.append(o, "\t")
+    try hosted.append(o, op)
+    try hosted.append(o, " ")
+    try name(o, reg)
+end start
+
+next_reg: (o: hosted.output, reg: usize) -> none ! syntax.no_room =
+    try hosted.append(o, ", ")
+    try name(o, reg)
+end next_reg
+
+number: (o: hosted.output, n: i128) -> none ! syntax.no_room =
+    try hosted.append(o, ", ")
+    if n < 0 then
+        try hosted.append(o, "-")
+        try hosted.decimal(o, u128(-n))
+    else
+        try hosted.decimal(o, u128(n))
+    end if
+end number
+
+pair: (o: hosted.output, op: []u8, dest: usize, src: usize) -> none ! syntax.no_room =
+    try start(o, op, dest)
+    try next_reg(o, src)
+    try hosted.append(o, "\n")
+end pair
+
+move: (o: hosted.output, dest: usize, src: usize) -> none ! syntax.no_room =
+    if dest <> src then
+        try pair(o, "mov", dest, src)
+    end if
+end move
+
+three: (o: hosted.output, op: []u8, dest: usize, left: usize, right: usize) -> none ! syntax.no_room =
+    try start(o, op, dest)
+    try next_reg(o, left)
+    try next_reg(o, right)
+    try hosted.append(o, "\n")
+end three
+
+literal: (o: hosted.output, dest: usize, value: []u8) -> none ! syntax.no_room =
+    try start(o, "movi", dest)
+    try hosted.append(o, ", ")
+    try hosted.append(o, value)
+    try hosted.append(o, "\n")
+end literal
+
+constant_into: (o: hosted.output, dest: usize, value: i128) -> none ! syntax.no_room =
+    try start(o, "movi", dest)
+    try number(o, value)
+    try hosted.append(o, "\n")
+end constant_into
+
+immediate: (o: hosted.output, op: []u8, dest: usize, src: usize, value: i128) -> none ! syntax.no_room =
+    try start(o, op, dest)
+    try next_reg(o, src)
+    try number(o, value)
+    try hosted.append(o, "\n")
+end immediate
+
+extract: (o: hosted.output, dest: usize, src: usize, first: i128, bits: i128) -> none ! syntax.no_room =
+    try start(o, "extui", dest)
+    try next_reg(o, src)
+    try number(o, first)
+    try number(o, bits)
+    try hosted.append(o, "\n")
+end extract

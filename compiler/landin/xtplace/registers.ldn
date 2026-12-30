@@ -1,0 +1,220 @@
+import compiler/landin/modules
+
+has_home: (r: routine, id: usize) -> (yes: bool) =
+    if id >= 32 then
+        yes = id - 32 < lenof r.widths and r.widths[id - 32] <> 0
+    else
+        yes = (id >= 10 and id <= 17) or (id >= 19 and id <= 25) or (id >= 27 and id <= 31)
+    end if
+end has_home
+
+partner: (w: storage, id: usize, other: usize) -> none =
+    if w.nodes[id].partner_a == 0 then
+        w.nodes[id].partner_a = other
+    elsif w.nodes[id].partner_b == 0 then
+        w.nodes[id].partner_b = other
+    end if
+end partner
+
+--  Keep the first hint and first two copy partners in source order,
+--  including copies dropped after the webs were built.
+preferences: (r: routine, w: storage) -> none =
+    mut i: usize = 0
+    while i < r.used[1] do
+        s: instruction = w.steps[i]
+        if s.kind == call or s.kind == enter or s.kind == leave then
+            mut j: usize = s.first
+            while j < s.limit do
+                a: operand = w.args[j]
+                if (a.slot == 0 or a.slot == 4) and w.nodes[a.node].hint == 0 then
+                    mut reg: usize = a.word
+                    if reg == 31 then
+                        reg = 14
+                    end if
+                    if s.kind <> call then
+                        reg = reg - 8
+                    end if
+                    if reg <> 7 then
+                        w.nodes[a.node].hint = reg
+                    end if
+                end if
+                inc j
+            end while
+        elsif s.split == s.first + 1 and s.limit == s.split + 1 and modules.among(opcode(text(r, i)), "mv sext.w") then
+            a: usize = w.args[s.first].node
+            b: usize = w.args[s.split].node
+            partner(w, a, b)
+            partner(w, b, a)
+        end if
+        inc i
+    end while
+end preferences
+
+--  Bucket by first position and prepend in descending node order.
+--  This gives the same (first, node) order even for simultaneous
+--  definitions, without a comparison sort.
+order: (r: routine, w: storage, n: counts) -> none ! unplaced =
+    mut i: usize = 0
+    while i < 2 * r.used[1] do
+        w.heads[i] = 0
+        inc i
+    end while
+    i = n.nodes
+    while i > 0 do
+        v: node = w.nodes[i]
+        if v.parent == i then
+            if v.forced then
+                fail unplaced when not has_home(r, v.number)
+            elsif v.reads > 0 then
+                low: usize = v.first / 2 + 1
+                limit: usize = v.last / 2
+                if low < limit then
+                    w.nodes[i].crosses = w.steps[limit].calls > w.steps[low].calls
+                end if
+                w.nodes[i].link = w.heads[v.first]
+                w.heads[v.first] = i
+            end if
+        end if
+        dec i
+    end while
+end order
+
+allowed: (reg: usize, crosses: bool) -> (yes: bool) =
+    yes = (reg >= 2 and reg <= 6) or (not crosses and reg >= 10 and reg <= 15)
+end allowed
+
+--  A short, contained copy can borrow the original register. No
+--  definition of its owner may overwrite it during that interval.
+share: (r: routine, w: storage, id: usize) -> (yes: bool) =
+    yes = false
+    v: node = w.nodes[id]
+    return when v.defs <> 1
+    s: instruction = w.steps[v.defined_at]
+    return when s.split <> s.first + 1 or not modules.among(opcode(text(r, v.defined_at)), "mv sext.w")
+    mut held: usize = w.args[s.first].node
+    if w.nodes[held].owner <> 0 then
+        held = w.nodes[held].owner
+    end if
+    h: node = w.nodes[held]
+    return when held == id or not allowed(h.reg, v.crosses)
+    return when h.first > v.first or v.last > h.last or v.last - v.first > 4000
+    mut i: usize = v.first / 2
+    while i <= v.last / 2 do
+        p: instruction = w.steps[i]
+        mut j: usize = p.split
+        while j < p.limit do
+            return when w.args[j].node == held
+            inc j
+        end while
+        inc i
+    end while
+    w.nodes[id].reg = h.reg
+    w.nodes[id].owner = held
+    w.nodes[held].shared = true
+    yes = true
+end share
+
+available: (w: storage, v: node, busy: []bool) -> (reg: usize) =
+    reg = w.nodes[v.partner_a].reg
+    return when allowed(reg, v.crosses) and not busy[reg]
+    reg = w.nodes[v.partner_b].reg
+    return when allowed(reg, v.crosses) and not busy[reg]
+    reg = v.hint
+    return when allowed(reg, v.crosses) and not busy[reg]
+    if not v.crosses then
+        reg = 10
+        while reg <= 15 do
+            return when not busy[reg]
+            inc reg
+        end while
+    end if
+    reg = 2
+    while reg <= 6 do
+        return when not busy[reg]
+        inc reg
+    end while
+    reg = 0
+end available
+
+cheaper: (a: node, b: node) -> (yes: bool) =
+    yes = u64(a.weight) * u64(b.last - b.first + 1) < u64(b.weight) * u64(a.last - a.first + 1)
+end cheaper
+
+--  Choose the lowest weighted use density. A scratch web without
+--  a normal home takes precedence over any eligible victim. If none
+--  exists even that web can spill to a dedicated low frame slot.
+victim: (r: routine, w: storage, v: node, active: []usize) -> (at: usize) =
+    at = lenof active
+    mut i: usize = 0
+    while i < lenof active do
+        h: node = w.nodes[active[i]]
+        if allowed(h.reg, v.crosses) and not h.shared and has_home(r, h.number) then
+            if at == lenof active then
+                if not has_home(r, v.number) or cheaper(h, v) then
+                    at = i
+                end if
+            elsif cheaper(h, w.nodes[active[at]]) then
+                at = i
+            end if
+        end if
+        inc i
+    end while
+end victim
+
+allocate: (r: routine, w: storage, n: counts) -> (registers: usize) ! unplaced =
+    preferences(r, w)
+    try order(r, w, n)
+    mut active: [11]usize = zeroed
+    mut busy: [16]bool = zeroed
+    mut used: [16]bool = zeroed
+    registers = 0
+    mut count: usize = 0
+    mut pos: usize = 0
+    while pos < 2 * r.used[1] do
+        mut id: usize = w.heads[pos]
+        while id <> 0 do
+            v: node = w.nodes[id]
+            mut i: usize = 0
+            mut kept: usize = 0
+            while i < count do
+                held: usize = active[i]
+                if w.nodes[held].last < pos then
+                    busy[w.nodes[held].reg] = false
+                else
+                    active[kept] = held
+                    inc kept
+                end if
+                inc i
+            end while
+            count = kept
+            if not share(r, w, id) then
+                mut reg: usize = available(w, v, busy[0..<16])
+                if reg == 0 then
+                    mut j: usize = victim(r, w, v, active[0..<count])
+                    if j < count then
+                        old: usize = active[j]
+                        reg = w.nodes[old].reg
+                        w.nodes[old].reg = 0
+                        dec count
+                        while j < count do
+                            active[j] = active[j + 1]
+                            inc j
+                        end while
+                    end if
+                end if
+                if reg <> 0 then
+                    w.nodes[id].reg = reg
+                    busy[reg] = true
+                    if not used[reg] then
+                        inc registers
+                        used[reg] = true
+                    end if
+                    active[count] = id
+                    inc count
+                end if
+            end if
+            id = v.link
+        end while
+        inc pos
+    end while
+end allocate

@@ -3,7 +3,7 @@ import compiler/landin/syntax
 scalar_start: (c: context, width: u64) -> none ! syntax.no_room =
     if width == 1 then
         try append(c.o, "\t.byte ")
-    elsif width == 2 and (c.arm or c.w.target.riscv <> 0) then
+    elsif width == 2 and (c.arm or riscv_or_xtensa(c)) then
         try append(c.o, "\t.short ")
     elsif width == 2 then
         try append(c.o, "\t.word ")

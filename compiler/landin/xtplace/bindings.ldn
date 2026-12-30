@@ -1,0 +1,94 @@
+import compiler/landin/syntax
+
+--  Explicit slots are one-based. Calls and window transfers use
+--  slot zero for implicit reads and four for implicit writes.
+public binding: type = struct
+    slot: usize
+    word: usize
+    reg: usize
+    width: usize
+    offset: u64
+end binding
+
+public step: type = struct
+    skip: bool
+    count: usize
+    folded: usize
+    amount: i128
+    compared: usize
+end step
+
+location: (r: routine, w: storage, a: operand) -> (b: binding) =
+    v: node = w.nodes[a.node]
+    b = zeroed
+    b.slot = a.slot
+    b.word = a.word
+    b.reg = v.reg
+    if v.reg <> 0 then
+        b.width = 4
+    elsif v.reads > 0 or v.forced then
+        b.width = width(r, a.word)
+        b.offset = u64(w.words[a.word].offset)
+    end if
+end location
+
+--  The compact selector knows the fixed bank. Pass the home of
+--  each referenced vN, including those inside memory operands.
+compact: (r: routine, w: storage, s: []u8, out: []mut binding) -> (count: usize) ! syntax.no_room =
+    count = 0
+    f: fields = split(s)
+    mut slot: usize = 1
+    while slot <= 3 do
+        return when slot > f.count
+        mut a: []u8 = f.a
+        if slot == 2 then
+            a = f.b
+        elsif slot == 3 then
+            a = f.d
+        end if
+        name: []u8 = base(a) else a
+        id: usize = number(name) else 0
+        if id >= 32 and has_home(r, id) then
+            fail syntax.no_room when count >= lenof out
+            bytes: usize = width(r, id)
+            b: binding = (slot: slot, word: id, reg: 0, width: bytes, offset: u64(w.words[id].offset))
+            out[count] = b
+            inc count
+        end if
+        inc slot
+    end while
+end compact
+
+--  Iterate the buffered lines in order. Copy raw lines as-is and
+--  select each non-skipped logical line with out[0..<count]. A
+--  nonzero compared is the original comparison's line index plus one.
+public bindings: (r: routine, w: storage, p: plan, i: usize, out: []mut binding) -> (s: step) ! syntax.no_room =
+    s = zeroed
+    return when not r.lines[i].logical
+    if not p.placed then
+        s.count = try compact(r, w, text(r, i), out)
+        return
+    end if
+    item: instruction = w.steps[i]
+    s.skip = item.dead or item.tested
+    return when s.skip
+    s.folded = item.folded
+    s.amount = item.amount
+    s.compared = item.tests
+    mut j: usize = item.first
+    mut limit: usize = item.limit
+    if s.compared <> 0 then
+        cmp: instruction = w.steps[s.compared - 1]
+        j = cmp.first
+        limit = cmp.split
+    end if
+    while j < limit do
+        a: operand = w.args[j]
+        if s.folded == 0 or a.slot == s.folded or j >= item.split then
+            fail syntax.no_room when s.count >= lenof out
+            out[s.count] = location(r, w, a)
+            inc s.count
+        end if
+        inc j
+    end while
+end bindings

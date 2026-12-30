@@ -1,0 +1,154 @@
+import core/bits
+import core/mem
+import core/sha2
+import core/text
+
+header_bytes: usize = 24
+seed: u8 = 0xef
+
+padded: (size: usize) -> (n: usize) =
+    n = (size + 3) / 4 * 4
+end padded
+
+digest: (data: []u8, into: []mut u8) -> none =
+    mut state := sha2.new_256()
+    sha2.update_256(state, data)
+    sha2.finalize_256(state, into)
+end digest
+
+--  The members of the build report's esp_image object, in driver order.
+report: (inout out: text.builder, p: profile, found: loaded, image: []u8)
+        -> none ! mem.out_of_memory =
+    try text.append(out, "\"offset\":")
+    try text.append_u64(out, p.offset)
+    try text.append(out, ",\"entry\":")
+    try text.append_u32(out, found.entry)
+    try text.append(out, ",\"chip\":")
+    try text.append_u16(out, p.chip)
+    try text.append(out, ",\"min_revision\":")
+    try text.append_u16(out, p.minimum)
+    try text.append(out, ",\"max_revision\":")
+    try text.append_u16(out, p.maximum)
+    try text.append(out, ",\"segments\":[")
+    for i in usize(0)..<found.count do
+        if i > 0 then
+            try text.append_byte(out, 44)
+        end if
+        try text.append(out, "{\"address\":")
+        try text.append_u32(out, found.parts[i].address)
+        try text.append(out, ",\"bytes\":")
+        try text.append_usize(out, padded(found.parts[i].size))
+        try text.append_byte(out, 125)
+    end for
+    try text.append(out, "],\"checksum\":")
+    try text.append_u8(out, image[lenof image - 33])
+    try text.append(out, ",\"sha256\":\"")
+    hex: []u8 = "0123456789abcdef"
+    for b in image[lenof image - 32..<lenof image] do
+        try text.append_byte(out, hex[usize(b / 16)])
+        try text.append_byte(out, hex[usize(b % 16)])
+    end for
+    try text.append(out, "\",\"bytes\":")
+    try text.append_usize(out, lenof image)
+end report
+
+--  Use disjoint caller storage for the ELF, image and report. Publish
+--  the first n bytes and the report only on success.
+public make: (elf: []u8, p: profile, image: []mut u8, inout fields: text.builder)
+             -> (n: usize) ! load_error | mem.out_of_memory =
+    found := try load(elf, p)
+    fail mem.out_of_memory when lenof image < header_bytes
+    for i in usize(0)..<header_bytes do
+        image[i] = 0
+    end for
+    image[0] = 0xe9
+    image[1] = u8(found.count)
+    image[2] = 2
+    image[3] = 0x20
+    n = 4
+    try bits.write_u32(image, n, found.entry, bits.little)
+    image[8] = 0xee
+    n = 12
+    try bits.write_u16(image, n, p.chip, bits.little)
+    n = 15
+    try bits.write_u16(image, n, p.minimum, bits.little)
+    try bits.write_u16(image, n, p.maximum, bits.little)
+    image[23] = 1
+    n = header_bytes
+    mut sum := seed
+    for i in usize(0)..<found.count do
+        part := found.parts[i]
+        try bits.write_u32(image, n, part.address, bits.little)
+        try bits.write_u32(image, n, u32(padded(part.size)), bits.little)
+        fail mem.out_of_memory when padded(part.size) > lenof image - n
+        for b in elf[part.first..<part.first + part.size] do
+            image[n] = b
+            sum = sum ^ b
+            inc n
+        end for
+        while n % 4 <> 0 do
+            image[n] = 0
+            inc n
+        end while
+    end for
+    fail mem.out_of_memory when lenof image - n < 16 - n % 16 + 32
+    while n % 16 <> 15 do
+        image[n] = 0
+        inc n
+    end while
+    image[n] = sum
+    inc n
+    digest(image[0..<n], image[n..<n + 32])
+    n += 32
+    try report(fields, p, found, image[0..<n])
+end make
+
+public bad_header: atom
+public bad_segment: atom
+public bad_data: atom
+public bad_padding: atom
+public bad_checksum: atom
+public bad_hash: atom
+public read_error: type = load_error | bad_header | bad_segment | bad_data
+    | bad_padding | bad_checksum | bad_hash
+
+--  Parse the published bytes independently, including the reserved fields
+--  and both sorts of zero padding. The checksum covers only segment data.
+public read_back: (image: []u8, elf: []u8, p: profile) -> none ! read_error =
+    found := try load(elf, p)
+    fail bad_header when lenof image < header_bytes or image[0] <> 0xe9 or
+      usize(image[1]) <> found.count or image[2] <> 2 or image[3] <> 0x20 or
+      try word(image, 4) <> found.entry
+    fail bad_header when try word(image, 8) <> 0xee or try half(image, 12) <> p.chip or
+      image[14] <> 0 or try half(image, 15) <> p.minimum or
+      try half(image, 17) <> p.maximum or try word(image, 19) <> 0 or image[23] <> 1
+    mut at := header_bytes
+    mut sum := seed
+    for i in usize(0)..<found.count do
+        part := found.parts[i]
+        fail bad_segment when lenof image - at < 8
+        address := try bits.read_u32(image, at, bits.little)
+        size := usize(try bits.read_u32(image, at, bits.little))
+        fail bad_segment when address <> part.address or size <> padded(part.size) or
+          size > lenof image - at
+        for b, j in image[at..<at + size] do
+            if j < part.size then
+                fail bad_data when b <> elf[part.first + j]
+            else
+                fail bad_padding when b <> 0
+            end if
+            sum = sum ^ b
+        end for
+        at += size
+    end for
+    while at % 16 <> 15 do
+        fail bad_padding when at >= lenof image or image[at] <> 0
+        inc at
+    end while
+    fail bad_checksum when at >= lenof image or image[at] <> sum
+    inc at
+    fail bad_hash when lenof image - at <> 32
+    mut hash: [32]u8 = zeroed
+    digest(image[0..<at], hash)
+    fail bad_hash when not text.equal_bytes(hash, image[at..<lenof image])
+end read_back

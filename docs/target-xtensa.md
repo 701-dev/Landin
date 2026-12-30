@@ -47,8 +47,9 @@ variadic C routine needs a fixed-arity C wrapper.
 Interrupt handlers run with ordinary interrupts masked, and nested
 handlers are not claimed.
 
-For debugging, `--debug=lines` writes line tables; `--debug=none` is the
-default.
+Debugging defaults to `--debug=none`. Use `--debug=lines` for DWARF
+source lines. The Xtensa assembler rejects call frame directives,
+so the compiler emits no unwind table.
 
 The link needs Espressif's GCC for the chip: unless `--toolchain` names
 one, `xtensa-esp32-elf-gcc` at `xtensa-esp32` and `xtensa-esp32s3-elf-gcc`

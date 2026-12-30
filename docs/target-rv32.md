@@ -294,8 +294,7 @@ places RISC-V's IMAGE_DEF, image type 0x1101, directly after the table
 (D682), and the driver reads it from the EM_RISCV object. `esp-app-image`
 is a boot kind of the RISC-V and Xtensa families and never an Arm core's:
 the ESP32-C3 and ESP32-C5 descriptions select it for RV32, as the ESP32
-and ESP32-S3 ones do for Xtensa (D681, which names only the RISC-V
-cores). On RV32 its description's `compiler.esp_image(chip,
+and ESP32-S3 ones do for Xtensa (D681). On RV32 its description's `compiler.esp_image(chip,
 min_revision, max_revision, flash_offset)` gives the chip's facts (D683),
 an entry-word stage runs before reset (D684), and after the link of a
 boot layout, the default, the driver writes `OUT.bin`, the ROM's image
