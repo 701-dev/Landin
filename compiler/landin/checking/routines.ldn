@@ -205,6 +205,11 @@ condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsup
     return when key == 0
     if w.store.items[key - 1].kind == syntax.k_binding then
         try check_binding(w, key)
+        id := w.rows[key].identity
+        init := child(w, key, 2)
+        if id <> 0 and init <> 0 and w.rows[key].invalid == 0 and w.rows[id].kind <> 20 then
+            try report_values(w, 301, init, owner, false, false, u64(w.rows[id].kind), 20)
+        end if
     else
         mut want: usize = 0
         k: usize = w.store.items[key - 1].kind
@@ -864,6 +869,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
             inc key
         end while
     end if
+    specialize_routine_reports(w)
     coalesce(w)
     order_ties(w)
 end program
