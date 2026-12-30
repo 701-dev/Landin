@@ -56,11 +56,16 @@ word_kind: (kind: usize) -> (yes: bool) =
     yes = kind == 8 or kind == 13 or kind == 16 or kind == 17
 end word_kind
 
-instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction, next_id: usize, serial: []mut usize, fused: []mut usize) -> none ! syntax.no_room =
     h: hosted.context = d.h
     r: lowering.item = h.t.items[item - 1]
     o: hosted.output = h.o
     op: usize = v.op
+    return when fused[0] == id
+    if op >= 53 and op <= 58 then
+        try comparison(h, item, id, v, next_id, serial, fused)
+        return
+    end if
     fail syntax.no_room when v.kind <> 1 and not word_kind(v.kind)
     signed: bool = v.kind == 13 or v.kind == 17
     args: []usize = h.t.operands[v.start..<v.start + v.count]
@@ -87,12 +92,15 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction)
         end if
         try hosted.append(o, "lw x5, 0(x6)\n")
     elsif op >= 38 and op <= 50 then
+        inc serial[0]
         try word(o, "mv x5, v", args[0], "")
         try word(o, "mv x6, v", args[1], "")
         if op >= 42 and op <= 45 then
             try sum(h, item, v)
+        elsif op == 46 or op == 47 then
+            try shift(h, item, v, signed, serial[0])
         elsif op >= 48 then
-            names: [3][]u8 = ["and", "or", "xor"]
+            names: [3][]u8 = ["and", "xor", "or"]
             try line(o, names[op - 48], " x5, x5, x6", "")
         elsif op == 38 or op == 41 then
             if op == 38 and v.loose == 0 then
@@ -239,6 +247,7 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
         inc i
         try word(o, "mv v", r.values + lowering.parameter(h.t, r, i), ", x6")
     end while
+    mut fused: [1]usize = zeroed
     mut b: usize = 0
     while b < r.blocks do
         part: lowering.block = h.t.blocks[r.block_base + b]
@@ -250,7 +259,11 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
             v: lowering.instruction = h.t.values[r.value_base + id - 1]
             try debug.mark(d, o, "value", item, id)
             try debug.row(d, o, item, id)
-            try instruction(d, item, id, v)
+            mut next_id: usize = 0
+            if i + 1 < part.count then
+                next_id = id + 1
+            end if
+            try instruction(d, item, id, v, next_id, serial, fused[0..<1])
             try debug.mark(d, o, "after", item, id)
             inc i
         end while
@@ -258,6 +271,8 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     try label(h, item, 1, "_trap:")
     try hosted.append(o, "unimp\n")
     try debug.mark(d, o, "end", item, 0)
+    --  Reserve the two stack-check labels before machine selection.
+    serial[0] = serial[0] + 2
     selected := select_body(o, mark, r.values + r.slots, serial) else begin
         fail syntax.no_room
     end
