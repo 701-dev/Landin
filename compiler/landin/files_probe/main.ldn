@@ -155,11 +155,20 @@ native_checks: (h: any files.filesystem) -> none ! bad =
     _ = call(h, files.same_file, "d/file", "d/hard", 0)
     _ = call(h, files.replace, "d/sym", "final", 0)
     one(h, files.snapshot, "d/file\x00suffix")
+    _ = call(h, files.move, "d/file\x00suffix", "d/new", 0)
+    _ = call(h, files.move, "d/file", "d/new\x00suffix", 0)
+    one(h, files.observe, "")
     one(h, files.lock, "absent/out")
+    _ = call(h, files.write, "absent/out", "lost", 0)
     mut buf: [8192]u8 = zeroed
     made := h.request(files.private_directory, "probe", "", 0, buf)
     fail bad when made.status <> files.ok or made.size == 0
     one(h, files.remove_tree, buf[0..<made.size])
+    exact := h.request(files.private_directory, "probe", "", 0, buf[0..<made.size])
+    fail bad when exact.status <> files.ok or exact.size <> made.size
+    one(h, files.remove_tree, buf[0..<exact.size])
+    tiny := h.request(files.private_directory, "probe", "", 0, buf[0..<1])
+    fail bad when tiny.status == files.ok or tiny.size <> 0
     short := h.request(files.list, "many", "", 0, buf[0..<1])
     fail bad when short.status <> files.exhausted or short.size <> 0
     mut other: [8192]u8 = zeroed

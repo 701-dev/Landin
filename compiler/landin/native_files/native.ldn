@@ -182,8 +182,18 @@ write: (op: files.operation, p: ptr u8, data: ptr u8, n: usize,
             mode: [3]u8 = [119, 98, 0]
             stream := fopen(p, addr mode[0])
             if stream == 0 then
+                reason := last_error()
+                size := libc.strlen(p)
                 r.status = files.refused
-                string(r, into, last_error())
+                if size > lenof into or lenof into - size < 2 then
+                    r.status = files.exhausted
+                    return
+                end if
+                files.put(r, into, view(usize(p), size))
+                into[size] = 58
+                into[size + 1] = 32
+                string(r, into[size + 2..<lenof into], reason)
+                if r.status <> files.exhausted then r.size = r.size + size + 2 end if
                 return
             end if
             done := fwrite(data, 1, n, stream)
@@ -234,11 +244,15 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
     mut second: [8192]u8 = zeroed
     mut temp: [8192]u8 = zeroed
     two := op == files.same_file or op == files.overlap or op == files.shortage
-    if not name(path, first) or (two and (lenof path == 0 or lenof other == 0))
-      or ((two or op == files.rename or op == files.move) and not name(other, second)) then
+    needs_other := two or op == files.rename or op == files.move
+    valid_other := not needs_other or name(other, second)
+    if not name(path, first) or (two and (lenof path == 0 or lenof other == 0)) or not valid_other then
         r.flag = op == files.overlap
-        if op == files.snapshot or op == files.open_update or op == files.list
-          or op == files.every or op == files.remove or op == files.remove_tree then
+        if lenof path >= lenof first or (needs_other and lenof other >= lenof second) then
+            if not two then r.status = files.refused end if
+        elsif op == files.snapshot or op == files.open_update or op == files.list
+          or op == files.every or op == files.remove or op == files.remove_tree
+          or (op == files.move and valid_other) then
             r.status = files.missing
         elsif not two then
             r.status = files.refused
@@ -324,9 +338,10 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
             string(r, into, usize(addr temp[0]))
         end if
     elsif op == files.private_directory then
-        if lenof into < 4096 then
-            r.status = files.exhausted
-        elsif landin_private_directory(p, addr temp[0], 4096) == 0 then
+        --  Let the primitive discard its private tree if the name
+        --  would not fit. Its capacity includes the terminating NUL.
+        room: usize = if lenof into < 4096 then lenof into + 1 else 4096 end if
+        if landin_private_directory(p, addr temp[0], room) == 0 then
             string(r, into, usize(addr temp[0]))
         else r.status = files.refused end if
     elsif op == files.new_directory then

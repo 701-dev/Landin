@@ -178,14 +178,23 @@ procedure Files_Reference is
       Host.Replace_File ("d/sym", "final", Write, Why);
       Written;
       Load (Host.all, "d/file" & ASCII.NUL & "suffix");
+      Host.Move_File ("d/file" & ASCII.NUL & "suffix", "d/new", Move);
+      Show (P.Move_Status'Pos (Move));
+      Host.Move_File ("d/file", "d/new" & ASCII.NUL & "suffix", Move);
+      Show (P.Move_Status'Pos (Move));
+      Observe ("");
       Host.Lock_Output ("absent/out", Other);
       Show ((if Other < 0 then 2 else 0));
-      Host.Make_Private_Directory ("probe", Content, Write);
-      if Write /= P.Write_Ok then
-         raise Program_Error;
-      end if;
-      Host.Remove_Tree (U.To_String (Content), Remove);
-      Show ((if Remove = P.Removed then 0 else 2));
+      Host.Write_File ("absent/out", "lost", Write, Why);
+      Written;
+      for Attempt in 1 .. 2 loop
+         Host.Make_Private_Directory ("probe", Content, Write);
+         if Write /= P.Write_Ok then
+            raise Program_Error;
+         end if;
+         Host.Remove_Tree (U.To_String (Content), Remove);
+         Show ((if Remove = P.Removed then 0 else 2));
+      end loop;
       Host.Create_New_File ("d/empty", "", Write, Present, Why);
       Written;
       Load (Host.all, "d/empty");
