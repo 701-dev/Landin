@@ -1,0 +1,381 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+
+--  Assembly reports retain a reason and one value: a decoded text
+--  offset, a type kind, or the remaining register count. Zero is the
+--  misplaced operand diagnosed by the ordinary call checker.
+public asm_no_registers: usize = 1
+public asm_recovery: usize = 2
+public asm_arguments: usize = 3
+public asm_literal: usize = 4
+public asm_ascii: usize = 5
+public asm_length: usize = 6
+public asm_empty: usize = 7
+public asm_directive: usize = 8
+public asm_slash: usize = 9
+public asm_star: usize = 10
+public asm_hash: usize = 11
+public asm_semicolon: usize = 12
+public asm_percent: usize = 13
+public asm_digits: usize = 14
+public asm_label: usize = 15
+public asm_naked_label: usize = 16
+public asm_symbol: usize = 17
+public asm_transfer: usize = 18
+public asm_naked_instruction: usize = 19
+public asm_thumb2: usize = 20
+public asm_float_instruction: usize = 21
+public asm_mask: usize = 22
+public asm_barrier: usize = 23
+public asm_system_register: usize = 24
+public asm_cortex_reserved: usize = 25
+public asm_naked_operands: usize = 26
+public asm_duplicate_name: usize = 27
+public asm_discard: usize = 28
+public asm_unknown_register: usize = 29
+public asm_reserved_register: usize = 30
+public asm_duplicate_register: usize = 31
+public asm_formal: usize = 32
+public asm_non_scalar: usize = 33
+public asm_distinct: usize = 34
+public asm_bank: usize = 35
+public asm_width: usize = 36
+public asm_braces: usize = 37
+public asm_unknown_slot: usize = 38
+public asm_reserved_word: usize = 39
+public asm_preserved_word: usize = 40
+public asm_unused_slot: usize = 41
+public asm_general_limit: usize = 42
+public asm_float_limit: usize = 43
+public asm_no_float: usize = 44
+
+asm_issue: (w: table, site: usize, call: usize, reason: usize, detail: usize) -> none ! syntax.no_room =
+    try report_values(w, 330, site, call, false, false, u64(reason), u64(detail))
+end asm_issue
+
+asm_space: (c: u8) -> (yes: bool) =
+    yes = c == 32 or c == 9
+end asm_space
+
+asm_digit: (c: u8) -> (yes: bool) =
+    yes = c >= 48 and c <= 57
+end asm_digit
+
+public asm_word: (c: u8) -> (yes: bool) =
+    yes = asm_digit(c) or c == 95 or (c >= 97 and c <= 122) or (c >= 65 and c <= 90)
+end asm_word
+
+asm_hex: (c: u8) -> (v: usize) =
+    v = 16
+    if asm_digit(c) then
+        v = usize(c) - 48
+    elsif c >= 65 and c <= 70 then
+        v = usize(c) - 55
+    elsif c >= 97 and c <= 102 then
+        v = usize(c) - 87
+    end if
+end asm_hex
+
+--  Decode the scanner-validated token. Only printable ASCII, HT and
+--  LF can survive Text_Error, even in comments. An invalid byte returns a count above capacity.
+public asm_decode: (w: table, key: usize, data: []mut u8) -> (count: usize) =
+    n: syntax.node = node(w, key)
+    count = lenof data + 1
+    raw: bool = n.kind == syntax.k_raw_literal
+    return when not raw and n.kind <> syntax.k_text_literal
+    start: usize = w.slots[w.rows[key].source - 1].text_at
+    first: usize = start + n.anchor
+    mut limit: usize = start + n.after
+    mut i: usize = first + 1
+    mut indent: usize = 0
+    mut trim: bool = false
+    if raw then
+        while i < limit and w.bytes[i] == 34 do
+            inc i
+        end while
+        return when limit - i < i - first
+        limit = limit - (i - first)
+        mut line: usize = limit
+        while line > i and asm_space(w.bytes[line - 1]) do
+            dec line
+        end while
+        if line > i and w.bytes[line - 1] == 10 then
+            trim = true
+            indent = limit - line
+        end if
+    else
+        dec limit
+    end if
+    mut used: usize = 0
+    mut leading: bool = false
+    while i < limit do
+        if trim and leading then
+            mut j: usize = i
+            while j < limit and asm_space(w.bytes[j]) do
+                inc j
+            end while
+            if j == limit then
+                break
+            elsif w.bytes[j] == 10 then
+                i = j
+            else
+                return when j - i < indent
+                i = i + indent
+            end if
+        end if
+        mut c: u8 = w.bytes[i]
+        inc i
+        if not raw and c == 92 then
+            return when i >= limit
+            c = w.bytes[i]
+            inc i
+            if c == 110 then
+                c = 10
+            elsif c == 116 then
+                c = 9
+            elsif c == 120 then
+                return when limit - i < 2
+                v: usize = asm_hex(w.bytes[i]) * 16 + asm_hex(w.bytes[i + 1])
+                return when v > 126
+                c = u8(v)
+                i = i + 2
+            elsif c == 117 then
+                return when i >= limit or w.bytes[i] <> 123
+                inc i
+                mut scalar: usize = 0
+                while i < limit and w.bytes[i] <> 125 do
+                    scalar = scalar * 16 + asm_hex(w.bytes[i])
+                    return when scalar > 126
+                    inc i
+                end while
+                return when i == limit
+                inc i
+                c = u8(scalar)
+            else
+                return when c <> 92 and c <> 34 and c <> 39
+            end if
+        end if
+        return when (c < 32 and c <> 9 and c <> 10) or c > 126 or used == lenof data
+        data[used] = c
+        inc used
+        leading = c == 10
+    end while
+    count = used
+end asm_decode
+
+asm_begins: (name: []u8, choices: []u8) -> (yes: bool) =
+    yes = true
+    mut i: usize = 0
+    while i < lenof choices do
+        first: usize = i
+        while i < lenof choices and choices[i] <> 32 do
+            inc i
+        end while
+        n: usize = i - first
+        return when n <= lenof name and modules.same(name[0..<n], choices[first..<i])
+        inc i
+    end while
+    yes = false
+end asm_begins
+
+asm_transfers: (line: []u8, facts: modules.target) -> (yes: bool) =
+    yes = false
+    mut i: usize = 0
+    while i < lenof line do
+        while i < lenof line and asm_space(line[i]) do
+            inc i
+        end while
+        return when i == lenof line
+        start: usize = i
+        while i < lenof line and not asm_space(line[i]) do
+            inc i
+        end while
+        name: []u8 = line[start..<i]
+        if facts.arm then
+            yes = modules.among(name, "b bl blr br ret cbz cbnz tbz tbnz eret braa brab braaz brabz blraa blrab blraaz blrabz retaa retab eretaa eretab")
+            if not yes then
+                yes = asm_begins(name, "b.")
+            end if
+            return
+        elsif facts.riscv <> 0 then
+            yes = asm_begins(name, "b j c.b c.j")
+            return when yes
+            yes = modules.among(name, "call tail ret ebreak sret mret uret dret c.ebreak") or modules.same(name, if facts.bits == 64 then "wfi" else "ecall" end if)
+            return
+        end if
+        prefix: bool = modules.among(name, "rep repe repz repne repnz lock data16 data32 addr16 addr32 notrack bnd xacquire xrelease cs ds es fs gs ss wait fwait")
+        rex: bool = asm_begins(name, "rex")
+        if not prefix and not rex and name[0] <> 123 then
+            yes = asm_begins(name, "j call ret iret loop sysret sysexit lret ljmp lcall xbegin xabort")
+            return
+        end if
+    end while
+end asm_transfers
+
+--  Keep the original text for matching template names. The three
+--  comment conventions apply before either instruction or slot checks.
+asm_comment: (data: []u8, i: usize, facts: modules.target) -> (yes: bool) =
+    if not facts.arm then
+        yes = data[i] == 35
+    elsif facts.bits == 32 then
+        yes = data[i] == 64
+    else
+        yes = data[i] == 47 and i + 1 < lenof data and data[i + 1] == 47
+    end if
+end asm_comment
+
+asm_trim: (data: []u8) -> (text: []u8 from data) =
+    mut first: usize = 0
+    mut limit := lenof data
+    while first < limit and asm_space(data[first]) do inc first end while
+    while first < limit and asm_space(data[limit - 1]) do dec limit end while
+    text = data[first..<limit]
+end asm_trim
+
+cortex_reserved: (word: []u8) -> (yes: bool) =
+    yes = modules.among(word, "r8 r9 r10 r11 r12 r13 r14 r15 v1 v2 v3 v4 v5 v6 v7 v8 sp lr pc fp ip sl sb msp psp control")
+end cortex_reserved
+
+--  On armv6-m admit only the known mnemonics. On Thumb-2 the
+--  assembler checks the selected level, but the control rule remains.
+cortex_instruction: (name: []u8, tail: []u8, naked: bool, thumb2: bool) -> (reason: usize) =
+    base := name[0..<mem.find(name, 46)]
+    restricted := modules.among(name, "b beq bne bcs bcc bhs blo bmi bpl bvs bvc bhi bls bge blt bgt ble bl blx bx push pop udf ldm ldmia stm stmia")
+    transfer := modules.among(base, "b beq bne bcs bcc bhs blo bmi bpl bvs bvc bhi bls bge blt bgt ble bal bnv bl blx bx bxj cbz cbnz tbb tbh pop push rfe srs eret udf bkpt")
+    reason = asm_naked_instruction
+    return when not naked and (transfer or asm_begins(base, "it") or (not thumb2 and restricted))
+    if not thumb2 and not restricted then
+        ordinary := modules.among(name, "nop wfi wfe sev yield cpsid cpsie dmb dsb isb mrs msr mov movs ldr ldrb ldrh ldrsb ldrsh str strb strh adds subs ands orrs eors bics mvns lsls lsrs asrs rors adcs sbcs muls rsbs cmp cmn tst rev rev16 revsh sxtb sxth uxtb uxth svc")
+        if not ordinary then
+            reason = if lenof base > 1 and base[0] == 118 then asm_float_instruction else asm_thumb2 end if
+            return
+        end if
+    end if
+    comma := mem.find(tail, 44)
+    if modules.among(base, "cpsid cpsie") then
+        reason = asm_mask
+        return when not modules.same(tail, "i") and not (thumb2 and modules.same(tail, "f"))
+    elsif modules.among(base, "dmb dsb isb") then
+        reason = asm_barrier
+        return when lenof tail <> 0 and not modules.same(tail, "sy")
+    elsif modules.among(base, "mrs msr") and comma < lenof tail then
+        read := modules.same(base, "mrs")
+        reg := asm_trim(if read then tail[comma + 1..<lenof tail] else tail[0..<comma] end if)
+        readable := modules.among(reg, "apsr ipsr epsr iapsr eapsr iepsr xpsr primask") or (thumb2 and modules.among(reg, "basepri faultmask"))
+        writable := modules.among(reg, "apsr_nzcvq primask") or (thumb2 and modules.among(reg, "basepri basepri_max faultmask"))
+        reason = asm_system_register
+        return when not ((read and readable) or (not read and writable) or (naked and modules.among(reg, "msp psp control")))
+    end if
+    reason = 0
+    return when naked
+    mut i: usize = 0
+    while i < lenof tail do
+        if tail[i] == 123 and i + 1 < lenof tail and tail[i + 1] == 123 then
+            i = i + 2
+        elsif tail[i] == 123 then
+            --  A slot stands for an allocatable register, regardless of its name.
+            i = i + mem.find(tail[i..<lenof tail], 125)
+            if i < lenof tail then inc i end if
+        elsif asm_word(tail[i]) and not asm_digit(tail[i]) then
+            first := i
+            while i < lenof tail and asm_word(tail[i]) do inc i end while
+            if cortex_reserved(tail[first..<i]) then
+                reason = asm_cortex_reserved
+                return
+            end if
+        else
+            inc i
+        end if
+    end while
+end cortex_instruction
+
+asm_fault: type = struct
+    reason: usize
+    offset: usize
+end asm_fault
+
+asm_lines: (data: []u8, naked: bool, facts: modules.target) -> (fault: asm_fault) =
+    fault = zeroed
+    cortex := facts.arm and facts.bits == 32
+    mut clean: [4096]u8 = zeroed
+    mut seen: bool = false
+    mut i: usize = 0
+    while i < lenof data do
+        line := i
+        mut n: usize = 0
+        mut foreign: usize = 0
+        mut digits: usize = 0
+        mut first: usize = 0
+        while i < lenof data and data[i] <> 10 and not asm_comment(data, i, facts) do
+            mut c := data[i]
+            inc i
+            if c == 47 and i < lenof data and data[i] == 42 then
+                foreign = asm_star
+            elsif c == 47 and i < lenof data and data[i] == 47 and foreign <> asm_star then
+                foreign = asm_slash
+            elsif c == 59 and (foreign == 0 or foreign == asm_percent) then
+                foreign = asm_semicolon
+            elsif facts.arm and not cortex and c == 37 and i < lenof data and data[i] == 37 and foreign == 0 then
+                foreign = asm_percent
+            end if
+            if c >= 65 and c <= 90 then c = c + 32 end if
+            if n == 0 or not asm_word(clean[n - 1]) then first = n end if
+            if c == 95 and first < n and asm_digit(clean[first]) and digits == 0 then digits = first + 1 end if
+            fault.reason = asm_length
+            return when n == lenof clean
+            clean[n] = c
+            inc n
+        end while
+        while i < lenof data and data[i] <> 10 do inc i end while
+        inc i
+        mut start: usize = 0
+        while start < n do
+            while start < n and asm_space(clean[start]) do inc start end while
+            if start == n then break end if
+            seen = true
+            fault.offset = line + start
+            fault.reason = asm_directive
+            return when clean[start] == 46
+            if facts.arm and clean[start] == 35 and foreign <> asm_star and foreign <> asm_slash then foreign = asm_hash end if
+            fault.reason = foreign
+            return when foreign <> 0
+            if digits <> 0 then
+                fault.reason = asm_digits
+                fault.offset = line + digits - 1
+                return
+            end if
+            mut stop := start
+            mut label: bool = true
+            mut assigned: bool = false
+            while stop < n and not asm_space(clean[stop]) and clean[stop] <> 58 do
+                assigned = assigned or clean[stop] == 61
+                label = label and asm_word(clean[stop])
+                inc stop
+            end while
+            mut colon := stop
+            while colon < n and asm_space(clean[colon]) do inc colon end while
+            assigned = assigned or (colon < n and clean[colon] == 61)
+            if cortex then colon = stop + mem.find(clean[stop..<n], 58) end if
+            if colon < n and clean[colon] == 58 then
+                fault.reason = asm_label
+                return when not naked
+                fault.reason = asm_naked_label
+                return when not label or stop == start or (cortex and stop <> colon)
+                start = colon + 1
+            else
+                fault.reason = asm_symbol
+                return when not naked and assigned
+                if cortex then
+                    fault.reason = cortex_instruction(clean[start..<stop], asm_trim(clean[stop..<n]), naked, facts.thumb2)
+                    return when fault.reason <> 0
+                elsif not naked and asm_transfers(clean[start..<n], facts) then
+                    fault.reason = asm_transfer
+                    return
+                end if
+                break
+            end if
+        end while
+    end while
+    fault.reason = if seen then 0 else asm_empty end if
+end asm_lines
