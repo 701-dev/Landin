@@ -156,6 +156,7 @@ diagnose_checks: (cfg: modules.request, fs: modules.host, w: checking.table, r: 
         if try assembly_report(w, index, errors) then continue end if
         if try evidence_report(w, index, errors) then continue end if
         if try modules_report(w, index, errors) then continue end if
+        if try routines_report(w, index, errors) then continue end if
         if try types_report(w, index, errors) then continue end if
         if try flow_report(w, index, errors) then continue end if
         if try expressions_report(w, index, errors) then continue end if
