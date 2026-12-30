@@ -238,3 +238,7 @@ public allocate: (w: checking.table, t: lowering.table, units: []modules.unit, n
         inc i
     end while
 end allocate
+
+riscv_or_xtensa: (c: context) -> (yes: bool) =
+    yes = c.w.target.riscv <> 0 or (c.w.target.bits == 32 and not c.w.target.arm)
+end riscv_or_xtensa

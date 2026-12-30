@@ -8,8 +8,7 @@ import compiler/landin/modules
 import compiler/landin/syntax
 import compiler/landin/xtensa
 
---  Leave the logical text visible at the boundary before window placement.
---  Zero bytes separate startup, routine bodies and the tail of the unit.
+--  The driver inserts the description's startup at the zero byte.
 show_xtensa: (w: checking.table, t: lowering.table, units: []modules.unit, header: usize) -> none ! syntax.no_room | bad_input =
     defer lowering.inst_end(w, t)
     mut bytes: [4194304]u8 = zeroed
@@ -37,12 +36,21 @@ show_xtensa: (w: checking.table, t: lowering.table, units: []modules.unit, heade
         last = try description_files(d, directory)
     end if
     try hosted.append(o, "\x00")
+    mut serial: [1]usize = zeroed
     mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         inc i
         if r.blocks > 0 and r.datum == 0 then
-            try xtensa.routine(d, i)
+            frame: usize = try xtensa.routine(d, i, serial[0..<1])
+            number(84)
+            number(i)
+            number(frame / 65536)
+            number(frame % 65536)
+            number((frame + 16) / 65536)
+            number((frame + 16) % 65536)
+            number(1024)
+            _ = putchar(10)
         end if
     end while
     mut work: [512]hosted.datum = zeroed

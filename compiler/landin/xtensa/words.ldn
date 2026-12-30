@@ -154,7 +154,7 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction)
     try word(o, "mv v", id, ", x5")
 end instruction
 
-public routine: (d: debug.context, item: usize) -> none ! syntax.no_room =
+public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: usize) ! syntax.no_room =
     h: hosted.context = d.h
     o: hosted.output = h.o
     r: lowering.item = h.t.items[item - 1]
@@ -170,9 +170,7 @@ public routine: (d: debug.context, item: usize) -> none ! syntax.no_room =
     try line(o, name, ":", "")
     try debug.mark(d, o, "begin", item, 0)
     try debug.row(d, o, item, 0)
-    try hosted.append(o, "\x00")
-    try hosted.decimal(o, u128(item))
-    try amount(o, " ", r.values + r.slots)
+    mark: usize = o.used[0]
     try hosted.append(o, "landin.entry\n")
     fail syntax.no_room when r.parameters > lenof registers
     mut i: usize = 0
@@ -200,6 +198,6 @@ public routine: (d: debug.context, item: usize) -> none ! syntax.no_room =
     try label(h, item, 1, "_trap:")
     try hosted.append(o, "unimp\n")
     try debug.mark(d, o, "end", item, 0)
-    try hosted.append(o, "\x00")
+    frame = try select_body(o, mark, r.values + r.slots, serial)
     try function_size(o, "", name)
 end routine

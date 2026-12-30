@@ -85,9 +85,9 @@ describe: (c: context, id: usize) -> (p: datum) ! syntax.no_room | invalid =
         end if
         p.absent = p.target == 0 and p.magnitude == 0
     end if
-    --  RISC-V and Cortex-M align a standalone slice image to eight
+    --  RISC-V, Xtensa and Cortex-M align a standalone slice image to eight
     --  bytes even when each of the two words takes four bytes.
-    if (w.target.riscv <> 0 or thumb_target(c)) and shape.kind == checking.slice and not p.absent then
+    if (riscv_or_xtensa(c) or thumb_target(c)) and shape.kind == checking.slice and not p.absent then
         p.align = 8
     end if
     if n.thread <> 0 and w.target.hosted <> 0 then
@@ -104,7 +104,7 @@ body_image: (c: context, p: datum) -> none ! syntax.no_room =
     r: lowering.item = c.t.items[p.id - 1]
     shape: checking.row = c.w.rows[r.shape]
     if p.absent then
-        if p.size <> 0 or (c.w.target.riscv == 0 and not thumb_target(c)) then
+        if p.size <> 0 or (not riscv_or_xtensa(c) and not thumb_target(c)) then
             try amount(c.o, ".zero ", u128(p.size))
         end if
     elsif r.text_width <> 0 then
@@ -143,7 +143,7 @@ object: (c: context, p: datum) -> none ! syntax.no_room =
     o: output = c.o
     label: []u8 = name(c, p.id)
     reserve: bool = p.kind >= reserved
-    byte_aligned: bool = c.arm or c.w.target.riscv <> 0
+    byte_aligned: bool = c.arm or riscv_or_xtensa(c)
     if byte_aligned and reserve and not thumb_target(c) then
         try section(c, written_data, p.id, false)
     else
@@ -222,7 +222,7 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
     else
         --  x86 groups constants and tables first. RISC-V keeps all
         --  initialized data in item order and puts tables after BSS.
-        if c.w.target.riscv == 0 then
+        if not riscv_or_xtensa(c) then
             i = 0
             while i < count do
                 if work[i].kind == constant_data then
@@ -236,7 +236,7 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
         i = 0
         while i < count do
             p: datum = work[i]
-            if p.kind == written_data or (c.w.target.riscv <> 0 and p.kind == constant_data) then
+            if p.kind == written_data or (riscv_or_xtensa(c) and p.kind == constant_data) then
                 try object(c, p)
             elsif p.kind >= reserved then
                 --  Smallest first, with declaration order breaking ties.
@@ -256,7 +256,7 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
             inc i
         end while
     end if
-    if c.arm or c.w.target.riscv <> 0 then
+    if c.arm or riscv_or_xtensa(c) then
         try evidence(c, c.names.tried)
     end if
 end append_data

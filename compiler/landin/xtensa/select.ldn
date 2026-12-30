@@ -1,0 +1,111 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+import compiler/landin/xtmachine
+import compiler/landin/xtplace
+
+--  ENTRY makes the ABI spill area available before moving the stack.
+--  Save an incoming sixth argument before installing the new frame base.
+prologue: (o: hosted.output, p: xtplace.plan, frame: usize) -> none ! syntax.no_room =
+    try amount(o, "\tentry a1, 32\n\tmovi a8, ", frame - 32)
+    try hosted.append(o, "\tsub a1, a1, a8\n")
+    if p.saves_a7 then
+        try amount(o, "\ts32i a7, a1, ", p.a7_home)
+    end if
+    try amount(o, "\tmov a7, a1\n\tmovi a8, ", frame)
+    try hosted.append(o, "\tadd a8, a7, a8\n\ts32e a8, a1, -12\n")
+end prologue
+
+select_line: (c: xtmachine.context, r: xtplace.routine, w: xtplace.storage, p: xtplace.plan, i: usize) -> none ! syntax.no_room | xtmachine.invalid =
+    text: []u8 = xtplace.text(r, i)
+    if not r.lines[i].logical then
+        try hosted.append(c.o, text)
+        try hosted.append(c.o, "\n")
+        return
+    end if
+    mut bound: [12]xtplace.binding = zeroed
+    s: xtplace.step = try xtplace.bindings(r, w, p, i, bound[0..<12])
+    return when s.skip
+    mut places: [12]xtmachine.binding = zeroed
+    mut j: usize = 0
+    while j < s.count do
+        b: xtplace.binding = bound[j]
+        place: xtmachine.binding = (slot: b.slot, word: b.word, reg: b.reg, width: b.width, offset: b.offset)
+        places[j] = place
+        inc j
+    end while
+    mut compared: []u8 = ""
+    if s.compared <> 0 then
+        compared = xtplace.text(r, s.compared - 1)
+    end if
+    step: xtmachine.step = (places: places[0..<s.count], folded: s.folded, amount: s.amount, compared: compared)
+    try xtmachine.select_word(c, text, step)
+end select_line
+
+--  Keep labels and source directives in the buffered body so that
+--  placement sees every jump and compaction counts the actual rows.
+buffer: (r: xtplace.routine, text: []u8) -> none ! syntax.no_room =
+    mut first: usize = 0
+    while first < lenof text do
+        mut i: usize = first
+        while i < lenof text and text[i] <> 10 do
+            inc i
+        end while
+        if text[first] == 46 or text[first] == 9 then
+            try xtplace.add_line(r, text[first..<i])
+        else
+            try xtplace.add(r, text[first..<i])
+        end if
+        first = i + 1
+    end while
+end buffer
+
+select_body: (o: hosted.output, mark: usize, homes: usize, serial: []mut usize) -> (frame: usize) ! syntax.no_room =
+    mut source: [524288]u8 = zeroed
+    mut lines: [8192]xtplace.line = zeroed
+    mut widths: [8192]u8 = zeroed
+    mut used: [3]usize = zeroed
+    fail syntax.no_room when 2 * homes > lenof widths
+    mut i: usize = 0
+    while i < homes do
+        widths[2 * i] = 4
+        inc i
+    end while
+    r: xtplace.routine = (bytes: source[0..<524288], lines: lines[0..<8192], used: used[0..<2], widths: widths[0..<2 * homes])
+    try buffer(r, o.bytes[mark..<o.used[0]])
+    o.used[0] = mark
+
+    mut steps: [8192]xtplace.instruction = zeroed
+    mut args: [98304]xtplace.operand = zeroed
+    mut blocks: [8193]xtplace.block = zeroed
+    mut words: [8224]xtplace.word = zeroed
+    mut dense: [8224]usize = zeroed
+    mut globals: [8225]usize = zeroed
+    mut live: [65536]u64 = zeroed
+    mut incoming: [65536]usize = zeroed
+    mut nodes: [131072]xtplace.node = zeroed
+    mut heads: [16384]usize = zeroed
+    w: xtplace.storage = (steps: steps[0..<8192], args: args[0..<98304], blocks: blocks[0..<8193], words: words[0..<8224], dense: dense[0..<8224], globals: globals[0..<8225], live: live[0..<65536], incoming: incoming[0..<65536], nodes: nodes[0..<131072], heads: heads[0..<2 * used[1]])
+    p := xtplace.place(r, w) else begin
+        fail syntax.no_room
+    end
+    frame = (p.low + 48 + 15) / 16 * 16
+    try prologue(o, p, frame)
+    mut mode: usize = xtmachine.scratch
+    if p.placed then
+        mode = xtmachine.placed
+    end if
+    mut body: [1048576]u8 = zeroed
+    out: hosted.output = (bytes: body[0..<1048576], used: used[2..<3])
+    c: xtmachine.context = (o: out, serial: serial, mode: mode, frame: u64(frame), far: p.far)
+    i = 0
+    while i < used[1] do
+        select_line(c, r, w, p, i) else begin
+            fail syntax.no_room
+        end
+        inc i
+    end while
+    mut labels: [8192]xtmachine.position = zeroed
+    xtmachine.compact_jumps(body[0..<used[2]], o, labels[0..<8192]) else begin
+        fail syntax.no_room
+    end
+end select_body
