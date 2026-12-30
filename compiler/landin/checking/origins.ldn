@@ -129,9 +129,7 @@ end held_origins
 
 traversal_alias: (w: table, root: usize) -> (yes: bool) =
     yes = false
-    d: usize = w.meanings[root - 1].declared
-    return when d == 0
-    loop_key: usize = w.declarations[d - 1].traversal
+    loop_key: usize = traversal_owner(w, root)
     return when loop_key == 0 or root <> child(w, loop_key, 3) or child(w, loop_key, 2) <> 0
     source: row = w.rows[w.rows[child(w, loop_key, 1)].typed]
     yes = source.kind == fixed_array or (source.kind == slice and source.view == 0)

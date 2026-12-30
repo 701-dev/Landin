@@ -434,6 +434,77 @@ bind_destructuring: (w: table, key: usize, shape: usize, context: usize, outer: 
     end while
 end bind_destructuring
 
+--  An inferred local can need either loop binding before the statement
+--  walk, including in an imported body that walk will never visit.
+traversal_header: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
+    binder: usize = child(w, key, 3)
+    return when w.rows[binder].inferring == 2
+    low: usize = child(w, key, 1)
+    high: usize = child(w, key, 2)
+    index: usize = child(w, key, 4)
+    mut permission: usize = 0
+    mut id: usize = 0
+    if high == 0 then
+        prior: usize = w.count[0]
+        sequence: usize = try expression(w, low, 0, key)
+        if sequence == 0 then
+            --  Keep a refused operand's diagnostic. The binder has
+            --  no type to use while checking the rest of the body.
+            held: row = w.rows[low]
+            missing: bool = w.rows[held.typed].kind == 3 or held.diverges <> 0
+            fail unsupported when not missing and not no_operand(w, low) and w.count[0] == prior and held.invalid == 0
+        else
+            fail unsupported when sequence >= lenof w.rows
+            source: row = w.rows[sequence]
+            if source.view <> 0 and text_valid(w, sequence) then
+                id = scalar_type(w, binder, 8)
+            else
+                if source.kind == fixed_array then
+                    permission = writable_place(w, low)
+                elsif source.kind == slice and source.view == 0 then
+                    permission = source.writable
+                else
+                    fail unsupported
+                end if
+                id = source.element
+                fail unsupported when id == 0 or id >= lenof w.rows
+            end if
+        end if
+    else
+        mut context: usize = try hint(w, low)
+        if context == 0 then
+            context = try hint(w, high)
+        end if
+        id = try expression(w, low, context, key)
+        _ = try expression(w, high, id, low)
+        if w.rows[id].kind > 17 then
+            try report(w, 348, low, key, false, false)
+        end if
+    end if
+    mut r: row = w.rows[binder]
+    r.identity = id
+    r.inferring = 2
+    r.writable = permission
+    if id == 0 then
+        r.progress = 3
+    end if
+    w.rows[binder] = r
+    if index <> 0 then
+        mut ordinal: usize = 0
+        if id <> 0 then
+            ordinal = scalar_type(w, index, 16)
+        end if
+        mut counter: row = w.rows[index]
+        counter.identity = ordinal
+        if id == 0 then
+            counter.progress = 3
+        end if
+        counter.inferring = 2
+        counter.writable = 0
+        w.rows[index] = counter
+    end if
+end traversal_header
+
 statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     k: usize = item.kind
@@ -506,71 +577,7 @@ statement: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     elsif k == syntax.k_if_statement or k == syntax.k_bare_block or k == syntax.k_match_statement then
         _ = try control(w, key, 0, 0, true)
     elsif k == syntax.k_for_statement then
-        low: usize = child(w, key, 1)
-        high: usize = child(w, key, 2)
-        index: usize = child(w, key, 4)
-        mut permission: usize = 0
-        mut id: usize = 0
-        if high == 0 then
-            prior: usize = w.count[0]
-            sequence: usize = try expression(w, low, 0, key)
-            if sequence == 0 then
-                --  Keep a refused operand's diagnostic. The binder has
-                --  no type to use while checking the rest of the body.
-                held: row = w.rows[low]
-                missing: bool = w.rows[held.typed].kind == 3 or held.diverges <> 0
-                fail unsupported when not missing and not no_operand(w, low) and w.count[0] == prior and held.invalid == 0
-            else
-                fail unsupported when sequence >= lenof w.rows
-                source: row = w.rows[sequence]
-                if source.view <> 0 and text_valid(w, sequence) then
-                    id = scalar_type(w, child(w, key, 3), 8)
-                else
-                    if source.kind == fixed_array then
-                        permission = writable_place(w, low)
-                    elsif source.kind == slice and source.view == 0 then
-                        permission = source.writable
-                    else
-                        fail unsupported
-                    end if
-                    id = source.element
-                    fail unsupported when id == 0 or id >= lenof w.rows
-                end if
-            end if
-        else
-            mut context: usize = try hint(w, low)
-            if context == 0 then
-                context = try hint(w, high)
-            end if
-            id = try expression(w, low, context, key)
-            _ = try expression(w, high, id, low)
-            if w.rows[id].kind > 17 then
-                try report(w, 348, low, key, false, false)
-            end if
-        end if
-        binder: usize = child(w, key, 3)
-        mut r: row = w.rows[binder]
-        r.identity = id
-        r.inferring = 2
-        r.writable = permission
-        if id == 0 then
-            r.progress = 3
-        end if
-        w.rows[binder] = r
-        if index <> 0 then
-            mut ordinal: usize = 0
-            if id <> 0 then
-                ordinal = scalar_type(w, index, 16)
-            end if
-            mut counter: row = w.rows[index]
-            counter.identity = ordinal
-            if id == 0 then
-                counter.progress = 3
-            end if
-            counter.inferring = 2
-            counter.writable = 0
-            w.rows[index] = counter
-        end if
+        try traversal_header(w, key)
         try statements(w, child(w, key, 5))
     elsif k == syntax.k_loop_statement or k == syntax.k_while_statement then
         if k == syntax.k_while_statement then

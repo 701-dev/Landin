@@ -77,9 +77,17 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         id = try describe(w, key)
         return
     end if
+    init: usize = child(w, key, 2)
+    if init == 0 then
+        owner: usize = traversal_owner(w, key)
+        if owner <> 0 then
+            try traversal_header(w, owner)
+            id = w.rows[key].identity
+            return
+        end if
+    end if
     r.inferring = 1
     w.rows[key] = r
-    init: usize = child(w, key, 2)
     previous: usize = w.count[inferring_binding]
     w.count[inferring_binding] = 1
     id = try expression(w, init, 0, key)
