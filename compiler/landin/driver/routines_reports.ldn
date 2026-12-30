@@ -177,14 +177,14 @@ field_report: (w: checking.table, index: usize, out: hosted.output, key: usize) 
         body := w.rows[shape].element
         if w.store.items[body - 1].kind == syntax.k_return_list then
             try hosted.append(out, "; this result's fields are ")
-            mut position: usize = 1
+            mut position := usize(w.contexts[index].actual)
+            if position > w.store.items[body - 1].slots then position = w.store.items[body - 1].slots end if
             for i in usize(1)..<w.store.items[body - 1].slots + 1 do
                 field := checking.child(w, body, i)
                 if i > 1 then try hosted.append(out, ", ") end if
                 try hosted.append(out, "`")
                 try hosted.append(out, routine_word(w, field))
                 try hosted.append(out, "`")
-                if lenof name > 0 and lenof routine_word(w, field) > 0 and routine_word(w, field)[0] == name[0] then position = i end if
             end for
             try hosted.append(out, ", and `")
             try hosted.append(out, routine_word(w, checking.child(w, body, position)))
@@ -333,7 +333,7 @@ routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (ha
     mut key := usize(w.contexts[index].actual)
     mut other: usize = 0
     if code <> 347 and code <> 506 then
-        if code <> 308 or key == 0 then key = routine_node(w, issue.source, issue.first, issue.limit, code == 308) end if
+        key = routine_node(w, issue.source, issue.first, issue.limit, code == 308)
         other = routine_node(w, issue.related, issue.start, issue.stop, false)
     end if
     return when key == 0
