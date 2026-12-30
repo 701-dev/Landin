@@ -1,0 +1,163 @@
+--  One test projection per process. All numbers and byte counts are
+--  big-endian u16. The case writer supplies verified ids and ranges.
+import compiler/landin/hosted
+import compiler/landin/stack_reports as stacks
+import compiler/landin/syntax
+
+extern(c) getchar: () -> (b: i32)
+extern(c) putchar: (b: i32) -> (rc: i32)
+
+invalid: atom
+
+read: () -> (n: usize) ! invalid =
+    hi := getchar()
+    lo := getchar()
+    fail invalid when hi < 0 or lo < 0
+    n = usize(hi * 256 + lo)
+end read
+
+site: () -> (s: stacks.site) ! invalid =
+    s = zeroed
+    s.file = try read()
+    s.source = s.file
+    s.line = try read()
+    s.column = try read()
+    s.first = try read()
+    s.limit = try read()
+end site
+
+run: () -> (code: i32) ! invalid | syntax.no_room =
+    mut data: [65536]u8 = zeroed
+    mut words: [256][]u8 = [256 of ""]
+    mut items: [128]stacks.item = zeroed
+    mut values: [512]stacks.instruction = zeroed
+    mut order: [512]usize = zeroed
+    mut aggregates: [128]usize = zeroed
+    mut tables: [64]stacks.evidence = zeroed
+    mut entries: [256]stacks.entry = zeroed
+    mut nodes: [128]stacks.node = zeroed
+    mut path: [128]usize = zeroed
+    mut pending: [128]usize = zeroed
+    mut sorted: [128]usize = zeroed
+    mut edges: [1024]stacks.edge = zeroed
+    mut openings: [1024]stacks.opening = zeroed
+    mut bytes: [65536]u8 = zeroed
+    mut used: [1]usize = zeroed
+    fit := try read()
+    edge_limit := try read()
+    open_limit := try read()
+    limit := try read()
+    fail invalid when edge_limit > lenof edges or open_limit > lenof openings
+    total := try read()
+    fail invalid when total > lenof words or total < 5
+    mut at: usize = 0
+    for i in usize(1)..<total do
+        size := try read()
+        fail invalid when size > lenof data - at
+        for j in at..<at + size do
+            b := getchar()
+            fail invalid when b < 0
+            data[j] = u8(b)
+        end for
+        words[i] = data[at..<at + size]
+        at = at + size
+    end for
+    fp := try read()
+    reports := try read()
+    handler := try read()
+    main_item := try read()
+    initializer := try read()
+    check := try read()
+    count := try read()
+    fail invalid when count > lenof items
+    for i in usize(1)..<count do
+        items[i].name = try read()
+        items[i].link = try read()
+        items[i].origin = try site()
+        items[i].emitted = (try read()) <> 0
+        items[i].external = (try read()) <> 0
+        items[i].exported = (try read()) <> 0
+        items[i].exposed = (try read()) <> 0
+        items[i].image = try read()
+        items[i].signature = try read()
+        items[i].start = try read()
+        items[i].stop = try read()
+        items[i].shared_with = try read()
+        items[i].frame = u64(try read())
+        items[i].stack = u64(try read())
+        items[i].panic = (try read()) <> 0
+        items[i].naked = (try read()) <> 0
+        items[i].helpers = try read()
+    end for
+    length := try read()
+    fail invalid when length > lenof values
+    for i in usize(1)..<length do
+        values[i].op = try read()
+        values[i].origin = try site()
+        values[i].callee = try read()
+        values[i].operand = try read()
+        values[i].slot = try read()
+        values[i].signature = try read()
+        values[i].c_abi = (try read()) <> 0
+        values[i].table = try read()
+        values[i].which = try read()
+        values[i].expanded = try read()
+        order[i] = i
+    end for
+    images := try read()
+    fail invalid when images > lenof aggregates
+    for i in usize(0)..<images do
+        aggregates[i] = try read()
+    end for
+    families := try read()
+    fail invalid when families > lenof tables
+    mut next: usize = 1
+    for i in usize(1)..<families do
+        tables[i].family = try read()
+        tables[i].erased = (try read()) <> 0
+        tables[i].start = next
+        n := try read()
+        fail invalid when next + n > lenof entries
+        for j in next..<next + n do
+            entries[j].target = try read()
+            entries[j].signature = try read()
+        end for
+        next = next + n
+        tables[i].stop = next
+    end for
+    fail invalid when getchar() >= 0
+    p: stacks.program = (target: words[1], level: words[2], optimize: words[3], specialize: words[4],
+        float_unit: fp <> 0, reports_default: reports <> 0, handler: handler,
+        hosted_entry: main_item, initializer: initializer, level_check: check,
+        words: words[0..<total], items: items[0..<count], values: values[0..<length],
+        order: order[0..<length], aggregates: aggregates[0..<images],
+        tables: tables[0..<families], entries: entries[0..<next])
+    w: stacks.workspace = (nodes: nodes, path: path, pending: pending, order: sorted,
+        edges: edges[0..<edge_limit], openings: openings[0..<open_limit])
+    o: hosted.output = (bytes: bytes[0..<limit], used: used)
+    if fit <> 0 then
+        result := try stacks.fit_handler(p, w, o)
+        if result.refused then
+            try hosted.append(o, "\n")
+            try hosted.decimal(o, u128(result.origin.line))
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(result.origin.column))
+        end if
+    else
+        try stacks.json(p, w, o)
+    end if
+    for b in bytes[0..<used[0]] do
+        fail invalid when putchar(i32(b)) < 0
+    end for
+    code = 0
+end run
+
+public main: () -> (code: i32) =
+    code = run() else (err)
+        if err == syntax.no_room then
+            code = 2
+        else
+            code = 3
+        end if
+    end
+end main
