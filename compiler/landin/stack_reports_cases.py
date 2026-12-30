@@ -38,7 +38,7 @@ def request(items, target="linux-x86-64", level="x86-64-v3", optimize="none", sp
                     row.get("line", 0), row.get("column", 1),
                     row.get("first", 0), row.get("last", 0))
 
-    hosted = target not in ("cortex-m0", "rv32", "xtensa", "wasm32")
+    hosted = target not in ("cortex-m0", "rv32", "xtensa", "wasm32", "synthetic-32")
     data = pack(fp, hosted and not handler, handler, main, initializer, check, len(items) + 1)
     values = []
     for r in items:
@@ -435,6 +435,8 @@ def controls(program):
                            target="darwin-arm64"))
     require(doc["trap"]["foreign_write"] and doc["trap"]["closed"] and
             doc["routines"][0]["closed"], doc)
+    doc = json.loads(probe(program, items=[], target="synthetic-32"))
+    require(doc["margin_bytes"] == 0 and doc["switch_bytes"] == 0 and not doc["routines"], doc)
     encoded = probe(program, items=[dict(name=b'bad\xff"\n\x1a', line=1, file="α.ldn")])
     require(b'bad\\ufffd\\"\\n\\u001a' in encoded and "α.ldn".encode() in encoded, encoded)
     print("Stack controls: components, fanout, aliases, limits, margin, target facts and escaping")
@@ -449,13 +451,15 @@ def main():
         args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.output) as directory:
         out = Path(directory).resolve()
-        program = out / "probe"
-        subprocess.run([*lane_refine.command(args.refine, "compile"), "--root=.", "--library=.",
-                        "--link=libc", "compiler/landin/stack_reports_probe", "-o", program],
-                       check=True, cwd=ROOT, timeout=300)
-        parity(args.refine, out, program)
-        fit_cases(args.refine, out, program)
-        controls(program)
+        for mode in ("none", "size", "speed"):
+            program = out / mode
+            subprocess.run([*lane_refine.command(args.refine, "compile"), "--root=.", "--library=.",
+                            "--link=libc", "--optimize=" + mode, "compiler/landin/stack_reports_probe",
+                            "-o", program], check=True, cwd=ROOT, timeout=300)
+            print(f"Stack probe compiled with --optimize={mode}", flush=True)
+            parity(args.refine, out, program)
+            fit_cases(args.refine, out, program)
+            controls(program)
 
 
 if __name__ == "__main__":

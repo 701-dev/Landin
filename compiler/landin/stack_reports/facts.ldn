@@ -4,7 +4,7 @@ import compiler/landin/modules
 --  All ids index their slices directly. Reserve index zero for absence
 --  (including an empty string in words). Ranges are half open.
 public site: type = struct
-    file: usize
+    file: usize  -- displayed, module-relative path in words
     line: usize
     column: usize
     source: usize
@@ -12,6 +12,9 @@ public site: type = struct
     limit: usize
 end site
 
+--  Preserve item numbers even for data and omitted routines. Only
+--  routines have emitted or external set. A datum can expose a routine
+--  through its function image. Shared bodies still use their own IR.
 public item: type = struct
     name: usize  -- qualified symbol
     link: usize  -- effective link name before platform decoration
@@ -27,7 +30,7 @@ public item: type = struct
     shared_with: usize
     frame: u64
     stack: u64
-    panic: bool
+    panic: bool  -- backend Calls_Panic, including generated checks
     naked: bool
     helpers: usize
 end item
@@ -50,12 +53,12 @@ public instruction: type = struct
     op: usize
     origin: site
     callee: usize
-    operand: usize
+    operand: usize  -- first operand for indirect calls, stores and projections
     slot: usize
     signature: usize
     c_abi: bool
     table: usize
-    which: usize
+    which: usize  -- one-based evidence entry
     expanded: usize  -- backend-expanded assembly text
 end instruction
 
@@ -77,7 +80,7 @@ public program: type = struct
     optimize: []u8
     specialize: []u8
     float_unit: bool
-    reports_default: bool
+    reports_default: bool  -- panic plan selects the default hosted reporter
     handler: usize
     hosted_entry: usize
     initializer: usize
@@ -88,7 +91,7 @@ public program: type = struct
     --  IR block order, sliced by item.start..<item.stop. Keep the
     --  value pool in creation order for address exposure discovery.
     order: []usize
-    aggregates: []usize
+    aggregates: []usize  -- aggregate image targets, in IR order
     tables: []evidence
     entries: []entry
 end program
@@ -109,7 +112,7 @@ end machine
 facts: (target: []u8, fp: bool) -> (m: machine) =
     m = zeroed
     m.word = 4
-    if modules.among(target, "wasm32 wasm32-browser wasm32-wasi") then
+    if modules.among(target, "wasm32 wasm32-browser wasm32-wasi synthetic-32") then
         if modules.same(target, "wasm32-browser") then
             m.prepared = 16
             m.entry_bytes = 16
