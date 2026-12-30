@@ -405,7 +405,7 @@ end different_families
 no_operand: (w: table, key: usize) -> (missing: bool) =
     r: row = w.rows[key]
     k: usize = w.store.items[key - 1].kind
-    missing = r.diverges <> 0 or w.rows[r.typed].kind == 3 or (r.visited <> 0 and r.typed == 0 and (k == syntax.k_if_statement or k == syntax.k_match_statement))
+    missing = r.diverges <> 0 or w.rows[r.typed].kind == 3 or (r.visited <> 0 and r.typed == 0 and (k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block))
 end no_operand
 
 --  A child already explained the refusal. Keep that state even

@@ -326,6 +326,32 @@ expression_parameter: (w: checking.table, key: usize) -> (yes: bool) =
     yes = key <> 0 and w.meanings[key - 1].bound <> 0 and w.declarations[w.meanings[key - 1].bound - 1].sort == 6
 end expression_parameter
 
+--  A line end before a postfix operator can make the next
+--  statement look like a call or an index on the preceding value.
+continuation: (w: checking.table, index: usize, text: []u8) -> (at: usize) =
+    at = 0
+    context := w.contexts[index]
+    base := context.primary
+    outer := context.secondary
+    return when base == 0 or outer == 0
+    kind := w.store.items[outer - 1].kind
+    return when kind <> syntax.k_element_index and kind <> syntax.k_labeled_application and kind <> syntax.k_call
+    return when checking.child(w, outer, 1) <> base
+    mut i := w.store.items[base - 1].limit
+    stop := w.store.items[outer - 1].limit
+    mut newline := false
+    while i < stop do
+        c := text[i]
+        if c == 10 then
+            newline = true
+        elsif c <> 32 and c <> 9 and c <> 13 then
+            if newline and (c == 91 or c == 40) then at = i end if
+            return
+        end if
+        inc i
+    end while
+end continuation
+
 expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
     issue := w.issues[index]
     code := issue.code
@@ -617,7 +643,21 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             note = "[0700]: a struct or a variant case is built from labelled fields, in any order; write `field: value`"
         end if
     elsif code == 301 then
-        if k == syntax.k_call and expression_parameter(w, other) and actual == checking.nominal and want <> 0 then
+        opener := continuation(w, index, snap.text)
+        if opener <> 0 then
+            related_first = issue.first
+            related_stop = issue.limit
+            first = opener
+            limit = opener + 1
+            label = "the line above ends with this"
+            if snap.text[opener] == 91 then
+                message = "this line begins with `[`, which continues the line above as an index of a value that is no array"
+                note = "[1750]: a line end ends no statement; to begin a value with `[`, write the value that ends the line above in parentheses, as `(name)`, so nothing indexes it"
+            else
+                message = "this line begins with `(`, which continues the line above as a call of a value that is no function"
+                note = "[1750]: a line end ends no statement; to begin a value with a struct, name its type, `size(rows: 0, ...)`, or assign a parenthesised value to its place"
+            end if
+        elsif k == syntax.k_call and expression_parameter(w, other) and actual == checking.nominal and want <> 0 then
             try hosted.append(errors, "`")
             try signature_text(w, other, errors)
             try hosted.append(errors, "` is `")

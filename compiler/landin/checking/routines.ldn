@@ -485,6 +485,7 @@ traversal_header: (w: table, key: usize) -> none ! syntax.no_room | unsupported 
         mut context: usize = try hint(w, low)
         if context == 0 then
             context = try hint(w, high)
+            if w.rows[context].kind == 3 then context = 0 end if
         end if
         id = try expression(w, low, context, key)
         _ = try expression(w, high, id, low)

@@ -362,6 +362,7 @@ target_text: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room | 
     mut element: usize = 0
     mut encoding: usize = 1
     if modules.among(op, "name summary") then
+        element = try text_element(w, encoding)
         k: usize = w.store.items[part - 1].kind
         index: usize = w.meanings[part - 1].bound
         mut named: bool = false
