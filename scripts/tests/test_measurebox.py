@@ -12,7 +12,9 @@ import unittest
 from unittest.mock import patch, Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import measurebox as box
+from temporary_git import environment
 
 REAL_RUN = subprocess.run
 
@@ -108,26 +110,26 @@ class Rental(unittest.TestCase):
         source = self.root / "source"
         source.mkdir()
         (self.root / "results").mkdir()
+        env = environment()
 
         def git(*args, cwd=source):
             return REAL_RUN(["git", *args], cwd=cwd, check=True, capture_output=True,
-                            text=True).stdout.strip()
+                            text=True, env=env).stdout.strip()
 
         git("init", "-q")
         commits = []
         for value in ("ancestor", "base", "candidate"):
             (source / "file").write_text(value)
             git("add", "file")
-            git("-c", "user.name=test", "-c", "user.email=test@example.org",
-                "commit", "-qm", value)
+            git("commit", "-qm", value)
             commits.append(git("rev-parse", "HEAD"))
 
         def local(cmd, **kwargs):
             if cmd[0] == "git":
-                return REAL_RUN(cmd, cwd=source, **kwargs)
+                return REAL_RUN(cmd, cwd=source, env=env, **kwargs)
             if cmd[0] == "ssh" and "git index-pack" in cmd[-1]:
                 script = "nix() { :; }\n" + cmd[-1].replace("/root/", str(self.root) + "/")
-                return REAL_RUN(["bash", "-c", script], cwd=self.root, **kwargs)
+                return REAL_RUN(["bash", "-c", script], cwd=self.root, env=env, **kwargs)
             return self.command(cmd, **kwargs)
 
         self.run.side_effect = local
