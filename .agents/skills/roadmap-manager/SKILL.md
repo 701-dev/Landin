@@ -19,6 +19,8 @@ reports not yet read and the open questions. A new manager runs
 `manager.py begin` once instead. To adopt a ledger, run
 `manager.py begin --generation N --ledger FILE --handoff FILE` and give the printed
 brief to the labelled agent for N. This leaves N pending until it claims.
+Edit the live ledger in the clone's common Git directory at
+`manager/ledger.md`. The original file is only the seed.
 After a restart run `manager.py brief` yourself if the hook did not
 print it. The Claude Code hook does not print manager briefs.
 
@@ -100,8 +102,11 @@ or `manager.py handoff --cancel` to resume work.
 
 As successor, run `manager.py agents`, then `subscribe_agent` for each
 listed agent. After subscribing, read the status, last activity and saved
-report of each agent that is not running. Create your own heartbeat,
-call `take_over_questions`, then run the brief's `manager.py started --token TOKEN`
+report of each settled agent. An idle agent with `waitingOn > 0` still has
+background work pending. Keep its subscription until the result arrives.
+Create your own heartbeat. Call `list_questions` with `scope: "host"`
+and pass the outgoing manager's question IDs to `take_over_questions`.
+Then run the brief's `manager.py started --token TOKEN`
 (plain `manager.py started` for pending adoption). An ordinary first
 generation skips the claim. Retry keeps the token. Cancellation
 retires it. The first claim wins. Stop if refused. The winner archives every other live agent

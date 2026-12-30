@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "timeout": 180,
-            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\"; e=\"$CLAUDE_ENV_FILE\"; [ -x \"$s\" ] && [ -n \"$e\" ] && f=$(\"$s\") && [ -n \"$f\" ] || exit 0; m=\"# landin agent_env\"; for o in \"${e%/*}\"/*-hook-[0-9]*.sh; do [ \"$o\" = \"$e\" ] || ! grep -q -e \"^$m\" -e \"^export LANDIN_ENV_KEY=\" \"$o\" 2>/dev/null || : > \"$o\"; done; : > \"$e\"; n=$(cat \"${e%/*}\"/*-hook-[0-9]*.sh \"$f\" 2>/dev/null | wc -c); if [ \"$n\" -lt 65536 ]; then { echo \"$m $(cksum < \"$f\")\"; cat \"$f\"; } > \"$e\"; else echo \"landin: the pinned environment is not loaded: with it this session's hook scripts would hold $n bytes, past the 64 KiB that leaves a command room in Linux's 128 KiB for one argument; start a fresh session\" >&2; fi; exit 0",
+            "timeout": 35,
+            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\"; e=\"$CLAUDE_ENV_FILE\"; [ -x \"$s\" ] && [ -n \"$e\" ] && f=$(\"$s\" --session-start) && [ -n \"$f\" ] || exit 0; m=\"# landin agent_env\"; for o in \"${e%/*}\"/*-hook-[0-9]*.sh; do [ \"$o\" = \"$e\" ] || ! grep -q -e \"^$m\" -e \"^export LANDIN_ENV_KEY=\" \"$o\" 2>/dev/null || : > \"$o\"; done; : > \"$e\"; n=$(cat \"${e%/*}\"/*-hook-[0-9]*.sh \"$f\" 2>/dev/null | wc -c); if [ \"$n\" -lt 65536 ]; then { echo \"$m $(cksum < \"$f\")\"; cat \"$f\"; } > \"$e\"; else echo \"landin: the pinned environment is not loaded: with it this session's hook scripts would hold $n bytes, past the 64 KiB that leaves a command room in Linux's 128 KiB for one argument; start a fresh session\" >&2; fi; exit 0",
             "statusMessage": "Loading the flake's development environment"
           }
         ]
@@ -17,8 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "timeout": 180,
-            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; exec python3 -I \"$s\" reopened",
+            "timeout": 35,
+            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" --session-start 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; exec python3 -I \"$s\" reopened",
             "statusMessage": "Listing the runs that outlived the session"
           }
         ]
@@ -28,8 +28,8 @@
         "hooks": [
           {
             "type": "command",
-            "timeout": 60,
-            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; exec python3 -I \"$s\" rooted",
+            "timeout": 35,
+            "command": "s=\"$CLAUDE_PROJECT_DIR/scripts/session_hook.py\"; [ -f \"$s\" ] && f=$(\"$CLAUDE_PROJECT_DIR/scripts/agent_env.sh\" --session-start 2> /dev/null) && . \"$f\" && command -v python3 > /dev/null || exit 0; exec python3 -I \"$s\" rooted",
             "statusMessage": "Checking that the session runs in its item's worktree"
           }
         ]
