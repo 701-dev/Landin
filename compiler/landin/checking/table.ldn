@@ -101,6 +101,7 @@ public table: type = struct
     meanings: []resolution.meaning
     configuration: []mut modules.state
     owners: []modules.file
+    units: []modules.unit
     facts: []mut fact
     work: []mut instance
     evidence: []mut conformance
