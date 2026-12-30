@@ -1,0 +1,105 @@
+--  All output cursors belong to the caller. A section or function is
+--  assembled in its own buffer before writing its length to the parent.
+public invalid: atom
+
+public buffer: type = struct
+    bytes: []mut u8
+    used: []mut usize
+end buffer
+
+public length: (b: buffer) -> (n: usize) =
+    n = b.used[0]
+end length
+
+reset: (b: buffer) -> none =
+    b.used[0] = 0
+end reset
+
+put: (b: buffer, n: usize) -> none ! invalid =
+    i: usize = length(b)
+    fail invalid when i >= lenof b.bytes or n > 255
+    b.bytes[i] = u8(n)
+    b.used[0] = i + 1
+end put
+
+append: (b: buffer, data: []u8) -> none ! invalid =
+    start: usize = length(b)
+    fail invalid when lenof data > lenof b.bytes - start
+    mut i: usize = 0
+    while i < lenof data do
+        b.bytes[start + i] = data[i]
+        inc i
+    end while
+    b.used[0] = start + i
+end append
+
+copy: (b: buffer, src: buffer) -> none ! invalid =
+    stop: usize = length(src)
+    try append(b, src.bytes[0..<stop])
+end copy
+
+unsigned: (b: buffer, n: usize) -> none ! invalid =
+    mut rest: usize = n
+    while rest >= 128 do
+        try put(b, 128 + (rest & 127))
+        rest = rest / 128
+    end while
+    try put(b, rest)
+end unsigned
+
+little: (b: buffer, n: u64, size: usize) -> none ! invalid =
+    mut rest: u64 = n
+    mut i: usize = 0
+    while i < size do
+        try put(b, usize(rest & 255))
+        rest = rest / 256
+        inc i
+    end while
+end little
+
+--  Sign extend from the actual carrier before deciding whether the
+--  top remaining group is redundant. Negative division would truncate.
+signed_leb: (b: buffer, n: u64, large: bool) -> none ! invalid =
+    mut rest: u64 = n
+    if not large then
+        rest = n & 0xffffffff
+        if rest >= 0x80000000 then
+            rest = rest | 0xffffffff00000000
+        end if
+    end if
+    while rest >= 64 and rest < 0xffffffffffffffc0 do
+        try put(b, 128 + usize(rest & 127))
+        if rest >= 0x8000000000000000 then
+            rest = rest / 128 | 0xfe00000000000000
+        else
+            rest = rest / 128
+        end if
+    end while
+    try put(b, usize(rest & 127))
+end signed_leb
+
+i32_const: (b: buffer, n: usize) -> none ! invalid =
+    try put(b, 0x41)
+    try signed_leb(b, u64(n), false)
+end i32_const
+
+sized: (b: buffer, payload: buffer) -> none ! invalid =
+    try unsigned(b, length(payload))
+    try copy(b, payload)
+end sized
+
+name: (b: buffer, data: []u8) -> none ! invalid =
+    try unsigned(b, lenof data)
+    try append(b, data)
+end name
+
+same: (a: []u8, b: []u8) -> (ok: bool) =
+    ok = false
+    return when lenof a <> lenof b
+    mut i: usize = 0
+    while i < lenof a do
+        return when a[i] <> b[i]
+        inc i
+    end while
+    ok = true
+end same

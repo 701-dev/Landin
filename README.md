@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.35 — WebAssembly emission and execution (planned).**
+**Next roadmap item: R37.36 — Host adapters, linking and driver (planned).**
 
 ## Questions, bugs and ideas
 

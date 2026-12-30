@@ -1,0 +1,89 @@
+--  Single-request comparison executable. Reserve workspaces in zero-fill
+--  storage so untouched capacity costs neither stack nor file space.
+import compiler/landin/wasm
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+mut request: [67108864]u8 = zeroed
+mut space_codes: [5]usize = zeroed
+mut space_items: [32768]wasm.item = zeroed
+mut space_evidence: [32768]usize = zeroed
+mut space_layout: [5]usize = zeroed
+mut space_signatures: [32768]wasm.signature = zeroed
+mut space_parts: [524288]usize = zeroed
+mut space_keys: [32768]usize = zeroed
+mut space_slots: [131072]wasm.slot_info = zeroed
+mut space_params: [1001]usize = zeroed
+mut space_blocks: [131072]usize = zeroed
+mut space_order: [524288]usize = zeroed
+mut space_values: [524288]wasm.instruction = zeroed
+mut space_ranks: [524288]usize = zeroed
+mut space_bases: [4]usize = zeroed
+mut space_free: [200000]usize = zeroed
+mut space_facts: [4194304]u64 = zeroed
+mut out_types: [1048576]u8 = zeroed
+mut out_imports: [1048576]u8 = zeroed
+mut out_declarations: [1048576]u8 = zeroed
+mut out_data: [16777216]u8 = zeroed
+mut out_repeats: [8388608]u8 = zeroed
+mut out_copies: [4194304]u8 = zeroed
+mut out_payload: [16777216]u8 = zeroed
+mut out_code: [33554432]u8 = zeroed
+mut out_b: [8388608]u8 = zeroed
+mut out_key: [1048576]u8 = zeroed
+mut out_section: [33554432]u8 = zeroed
+mut out_binary: [67108864]u8 = zeroed
+
+run: () -> (result: i32) ! wasm.invalid =
+    mut n: usize = 0
+    mut ch: i32 = getchar()
+    while ch >= 0 do
+        fail wasm.invalid when n == lenof request
+        request[n] = u8(ch)
+        inc n
+        ch = getchar()
+    end while
+    mut pos: [1]usize = zeroed
+    source: wasm.reader = (bytes: request[0..<n], used: pos[0..<1])
+    wasi: bool = try wasm.read_word(source) <> 0
+    browser: bool = try wasm.read_word(source) <> 0
+    entry: usize = usize(try wasm.read_word(source))
+    handler: usize = usize(try wasm.read_word(source))
+    n_signatures: usize = usize(try wasm.read_word(source)) + 1
+    fail wasm.invalid when n_signatures > lenof space_signatures
+    n_items: usize = usize(try wasm.read_word(source)) + 1
+    fail wasm.invalid when n_items > lenof space_items
+    n_evidence: usize = usize(try wasm.read_word(source)) + 1
+    fail wasm.invalid when n_evidence > lenof space_evidence
+    mut cursors: [12]usize = zeroed
+    buf_types: wasm.buffer = (bytes: out_types[0..<1048576], used: cursors[0..<1])
+    buf_imports: wasm.buffer = (bytes: out_imports[0..<1048576], used: cursors[1..<2])
+    buf_declarations: wasm.buffer = (bytes: out_declarations[0..<1048576], used: cursors[2..<3])
+    buf_data: wasm.buffer = (bytes: out_data[0..<16777216], used: cursors[3..<4])
+    buf_repeats: wasm.buffer = (bytes: out_repeats[0..<8388608], used: cursors[4..<5])
+    buf_copies: wasm.buffer = (bytes: out_copies[0..<4194304], used: cursors[5..<6])
+    buf_payload: wasm.buffer = (bytes: out_payload[0..<16777216], used: cursors[6..<7])
+    buf_code: wasm.buffer = (bytes: out_code[0..<33554432], used: cursors[7..<8])
+    buf_b: wasm.buffer = (bytes: out_b[0..<8388608], used: cursors[8..<9])
+    buf_key: wasm.buffer = (bytes: out_key[0..<1048576], used: cursors[9..<10])
+    buf_section: wasm.buffer = (bytes: out_section[0..<33554432], used: cursors[10..<11])
+    buf_binary: wasm.buffer = (bytes: out_binary[0..<67108864], used: cursors[11..<12])
+    c: wasm.context = (input: source, wasi: wasi, browser: browser, entry: entry, handler: handler, codes: space_codes[0..<5], items: space_items[0..<n_items], evidence: space_evidence[0..<n_evidence], layout: space_layout[0..<5], signatures: space_signatures[0..<n_signatures], parts: space_parts[0..<524288], keys: space_keys[0..<32768], types: buf_types, imports: buf_imports, declarations: buf_declarations, data: buf_data, repeats: buf_repeats, copies: buf_copies, payload: buf_payload, code: buf_code, b: buf_b, key: buf_key, section: buf_section, binary: buf_binary, import_count: 0, definitions: 0, exposed: 0, exit_index: 0, prepare_index: 0, switch_index: 0, slots: space_slots[0..<131072], params: space_params[0..<1001], blocks: space_blocks[0..<131072], order: space_order[0..<524288], values: space_values[0..<524288], ranks: space_ranks[0..<524288], bases: space_bases[0..<4], free: space_free[0..<200000], facts: space_facts[0..<4194304], fp: 0, id: 0)
+    try wasm.emit(c)
+    mut i: usize = 0
+    while i < wasm.length(c.binary) do
+        fail wasm.invalid when putchar(i32(c.binary.bytes[i])) < 0
+        inc i
+    end while
+    result = 0
+end run
+
+public main: () -> (code: i32) =
+    code = run() else 2
+    if space_layout[4] == 0xffffffff then
+        code = 4
+    elsif space_layout[4] <> 0 then
+        code = 3
+    end if
+end main

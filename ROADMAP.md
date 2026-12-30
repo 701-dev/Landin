@@ -6410,7 +6410,7 @@ entry, timing and ROM refusal.
 
 ### R37.35 — WebAssembly emission and execution
 
-Status: planned
+Status: complete
 Depends on: R37.34
 
 Port WebAssembly emission and the freestanding, WASI and browser host
@@ -6418,6 +6418,13 @@ contracts. Keep section, import, export and symbol order deterministic.
 
 Exit evidence: compare modules, validation, execution, traps and ABI
 against Ada in the existing engines, including browser Worker tests.
+
+Done: The [WebAssembly writer](roadmap/inputs/backends.md#webassembly-modules)
+matched Ada across 45 bootstrap samples. Seven fixtures exposed a
+callback result misclassified as an aggregate. With that fixed, the
+engine comparisons passed on 1,332 freestanding fixtures, 23 boundary
+cases, 1,461 WASI cases and 18 browser cases including nested Workers.
+Ada remains in production.
 
 ### R37.36 — Host adapters, linking and driver
 

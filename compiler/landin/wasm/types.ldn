@@ -1,0 +1,166 @@
+--  Structural type indices are assigned on first use, including
+--  call_indirect types which occur only in the bodies.
+type_index: (c: context) -> (index: usize) ! invalid =
+    size: usize = length(c.key)
+    index = 0
+    while index < c.keys[0] do
+        first: usize = c.keys[index + 1]
+        stop: usize = c.keys[index + 2]
+        return when stop - first == size and same(c.types.bytes[first..<stop], c.key.bytes[0..<size])
+        inc index
+    end while
+    fail invalid when index + 2 >= lenof c.keys
+    try copy(c.types, c.key)
+    c.keys[index + 2] = length(c.types)
+    c.keys[0] = index + 1
+end type_index
+
+void_type: (c: context, words: usize) -> (index: usize) ! invalid =
+    reset(c.key)
+    try put(c.key, 96)
+    try unsigned(c.key, words)
+    mut i: usize = 0
+    while i < words do
+        try put(c.key, 127)
+        inc i
+    end while
+    try put(c.key, 0)
+    index = try type_index(c)
+end void_type
+
+--  A function value follows the aggregate kinds in Type_Kind but its
+--  result is a single table index. Multiple results use the struct kind.
+scalar_result: (s: signature) -> (single: bool) =
+    single = s.result <> 0 and s.result <> 24 and s.result <> 25
+end scalar_result
+
+intern: (c: context, s: signature) -> (index: usize) ! invalid =
+    hidden: bool = s.result <> 0 and (not scalar_result(s) or s.faults <> 0)
+    mut total: usize = s.count
+    if hidden then
+        inc total
+    end if
+    try decoder_limit(c, total, 1000)
+    reset(c.key)
+    try put(c.key, 96)
+    try unsigned(c.key, total)
+    if hidden then
+        try put(c.key, 127)
+    end if
+    mut i: usize = 0
+    while i < s.count do
+        try put(c.key, carrier(c.parts[s.first + i]))
+        inc i
+    end while
+    if s.faults <> 0 then
+        try put(c.key, 1)
+        try put(c.key, 127)
+    elsif scalar_result(s) then
+        try put(c.key, 1)
+        try put(c.key, carrier(s.result))
+    else
+        try put(c.key, 0)
+    end if
+    index = try type_index(c)
+end intern
+
+add_import: (c: context, symbol: []u8, index: usize) -> none ! invalid =
+    if c.browser then
+        try name(c.imports, "landin")
+    else
+        try name(c.imports, "wasi_snapshot_preview1")
+    end if
+    try name(c.imports, symbol)
+    try put(c.imports, 0)
+    try unsigned(c.imports, index)
+end add_import
+
+--  Assign imported functions before definitions. External memory
+--  operations are ordinary definitions so their addresses can escape.
+collect: (original: context) -> (c: context from original) ! invalid =
+    c = original
+    mut has_exit: bool = false
+    mut i: usize = 1
+    while i < lenof c.items do
+        c.items[i].datum = try num(c) <> 0
+        if c.items[i].datum then
+            c.items[i].tls = try num(c) <> 0
+        else
+            c.items[i].slot = try num(c)
+            c.items[i].sig = try num(c)
+            n: usize = try num(c)
+            if n <> 0 then
+                reset(c.payload)
+                mut j: usize = 0
+                while j < n do
+                    try put(c.payload, try byte(c.input))
+                    inc j
+                end while
+                symbol: []u8 = c.payload.bytes[0..<n]
+                if c.wasi and same(symbol, "__wasm_memory_size") then
+                    c.items[i].external_kind = 2
+                elsif c.wasi and same(symbol, "__wasm_memory_grow") then
+                    c.items[i].external_kind = 3
+                else
+                    mut start: usize = 7
+                    if c.browser then
+                        start = 10
+                        fail invalid when n <= start or not same(symbol[0..<start], "__browser_")
+                    else
+                        fail invalid when not c.wasi or n <= start or not same(symbol[0..<start], "__wasi_")
+                    end if
+                    if same(symbol, "__wasi_proc_exit") then
+                        has_exit = true
+                        c.exit_index = c.import_count
+                    end if
+                    c.items[i].external_kind = 1
+                    c.items[i].function_index = c.import_count
+                    try add_import(c, symbol[start..<n], try intern(c, c.signatures[c.items[i].sig]))
+                    c.import_count = c.import_count + 1
+                end if
+                reset(c.payload)
+            end if
+        end if
+        inc i
+    end while
+    if c.wasi and c.entry <> 0 and not has_exit then
+        c.exit_index = c.import_count
+        try add_import(c, "proc_exit", try void_type(c, 1))
+        c.import_count = c.import_count + 1
+    elsif c.browser then
+        mut prepare: bool = false
+        mut switching: bool = false
+        mut m: usize = try num(c)
+        while m <> 0 do
+            prepare = prepare or m == 13
+            switching = switching or m == 14
+            m = try num(c)
+        end while
+        if prepare then
+            c.prepare_index = c.import_count
+            try add_import(c, "prepare", try void_type(c, 2))
+            c.import_count = c.import_count + 1
+        end if
+        if switching then
+            c.switch_index = c.import_count
+            try add_import(c, "switch", try void_type(c, 2))
+            c.import_count = c.import_count + 1
+        end if
+    end if
+    i = 1
+    while i < lenof c.items do
+        r: item = c.items[i]
+        if not r.datum then
+            if r.slot <> 0 then
+                c.exposed = c.exposed + 1
+                c.items[i].slot = c.exposed
+            end if
+            if r.external_kind <> 1 then
+                c.items[i].function_index = c.import_count + c.definitions
+                c.definitions = c.definitions + 1
+                try unsigned(c.declarations, try intern(c, c.signatures[r.sig]))
+            end if
+        end if
+        inc i
+    end while
+end collect
