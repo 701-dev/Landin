@@ -2,6 +2,7 @@ import compiler/landin/files
 import compiler/landin/native_files
 import compiler/landin/sources
 import core/text
+import hosted/heap
 
 extern(c) putchar: (b: i32) -> (rc: i32)
 extern(c) getchar: () -> (rc: i32)
@@ -123,14 +124,15 @@ exercise: (h: any files.filesystem, s: ptr mut state, real: bool) -> none ! bad 
     end if
     one(h, files.cancelled, "")
     one(h, files.snapshot, "d/file")
-    t.count = lenof t.slots
+    t.objects = objects[0..<t.count]
     full := files.load(h, t, "d/file", true, scratch)
-    fail bad when full.status <> files.exhausted or full.handle <> 0 or s.val.opened
+    fail bad when full.status <> files.exhausted or full.handle <> 0 or s.val.opened or t.count <> 4
     short := h.request(files.open_update, "d/file", "", 0, scratch[0..<1])
     fail bad when short.status <> files.exhausted or short.handle <> 0 or s.val.opened
 end exercise
 
 native_checks: (h: any files.filesystem) -> none ! bad =
+    one(h, files.list, "many")
     one(h, files.inspect, "d/broken")
     one(h, files.link, "d/broken")
     one(h, files.regular, "d/sym")
@@ -158,6 +160,23 @@ native_checks: (h: any files.filesystem) -> none ! bad =
     made := h.request(files.private_directory, "probe", "", 0, buf)
     fail bad when made.status <> files.ok or made.size == 0
     one(h, files.remove_tree, buf[0..<made.size])
+    short := h.request(files.list, "many", "", 0, buf[0..<1])
+    fail bad when short.status <> files.exhausted or short.size <> 0
+    mut other: [8192]u8 = zeroed
+    cwd := h.request(files.working_directory, "", "", 0, buf)
+    dot := h.request(files.real_path, ".", "", 0, other)
+    fail bad when cwd.size == 0 or not text.equal_bytes(buf[0..<cwd.size], other[0..<dot.size])
+    exe := h.request(files.executable, "", "", 0, buf)
+    parent := h.request(files.executable_directory, "", "", 0, other)
+    fail bad when parent.size == 0 or files.split(buf[0..<exe.size]) <> parent.size + 1
+    fail bad when not text.equal_bytes(buf[0..<parent.size], other[0..<parent.size])
+    left := h.request(files.key, "d/file", "", 0, buf)
+    right := h.request(files.key, "alias/file", "", 0, other)
+    fail bad when left.size == 0 or not text.equal_bytes(buf[0..<left.size], other[0..<right.size])
+    _ = call(h, files.create, "d/empty", "", 0)
+    one(h, files.snapshot, "d/empty")
+    one(h, files.remove, "d/empty")
+    one(h, files.remove, "d/empty")
     fail bad when landin_cancellation_begin() <> 0
     landin_cancellation_hold()
     _ = raise(2)
@@ -167,17 +186,26 @@ end native_checks
 public main: () -> (code: i32) =
     mut memory: state = zeroed
     simulated: fake = (s: addr memory)
-    native: native_files.host = zeroed
+    native: native_files.host = (memory: heap.new())
     real := getchar() == 78
     code = 0
     if real then
         h: any files.filesystem = any(addr native)
+        mut before: [256]u8 = zeroed
+        mut after: [256]u8 = zeroed
+        start := h.request(files.every, "/proc/self/fd", "", 0, before)
+        initial := heap.in_use(native.memory)
         exercise(h, addr memory, true) else (e)
             _ = e
             code = 2
         end
         landin_cancellation_end()
         landin_cancellation_release()
+        finish := h.request(files.every, "/proc/self/fd", "", 0, after)
+        if start.status <> files.ok or finish.status <> files.ok or heap.in_use(native.memory) <> initial
+          or not text.equal_bytes(before[0..<start.size], after[0..<finish.size]) then
+            code = 3
+        end if
     else
         h: any files.filesystem = any(addr simulated)
         mut empty: [1]u8 = zeroed

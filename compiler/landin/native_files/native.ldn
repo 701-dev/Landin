@@ -1,8 +1,23 @@
+import platform/libc
 import compiler/landin/files
+import core/cmp
+import core/mem
+import core/sort
+import hosted/heap
 
 public host: type = struct
-    reserved: u8
+    memory: heap.heap
 end host
+
+directory: (p: ptr u8) -> (yes: bool) =
+    mut about: libc.file_status = zeroed
+    yes = libc.stat(p, addr about) == 0 and (u32(about.mode) & libc.s_ifmt) == libc.s_ifdir
+end directory
+
+last_error: () -> (base: usize) =
+    cell := libc.errno_cell()
+    base = strerror(cell.val)
+end last_error
 
 --  Only the platform primitives below supply these counted allocations
 --  or terminated strings. Finish copying before freeing or calling again.
@@ -17,7 +32,7 @@ view: (base: usize, n: usize) -> (data: []u8) =
 end view
 
 string: (inout r: files.reply, into: []mut u8, base: usize) -> none =
-    if base <> 0 then files.put(r, into, view(base, strlen(base))) end if
+    if base <> 0 then files.put(r, into, view(base, libc.strlen(ptr(base)))) end if
 end string
 
 --  Unnameable paths never reach C as a different, truncated name.
@@ -34,7 +49,58 @@ name: (p: []u8, into: []mut u8) -> (yes: bool) =
     yes = true
 end name
 
-read: (op: files.operation, p: ptr u8, into: []mut u8) -> (r: files.reply) =
+--  Sort offsets into the one host allocation. Repeated insertion would
+--  move a quadratic number of bytes in large source directories.
+entry: type = struct
+    first: usize
+    last: usize
+end entry
+
+before: (by: []u8, a: entry, b: entry) -> (yes: bool) =
+    yes = cmp.compare(by[a.first..<a.last], by[b.first..<b.last]) == cmp.less
+end before
+
+ordered: (memory: heap.heap, names: []u8, into: []mut u8) -> (n: usize) ! mem.out_of_memory =
+    fail mem.out_of_memory when lenof names > lenof into
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < lenof names do
+        if names[i] == 0 then inc count end if
+        inc i
+    end while
+    mut store := mem.empty_storage(item: entry)
+    try mem.reserve_storage(store, memory, count)
+    mut start: usize = 0
+    i = 0
+    while i < lenof names do
+        if names[i] == 0 then
+            item: entry = (first: start, last: i)
+            _ = mem.admit(store, item) else (e)
+                mem.release_storage(store, memory)
+                fail e
+            end
+            start = i + 1
+        end if
+        inc i
+    end while
+    entries := mem.used(store)
+    sort.sort_by(entries, names, before)
+    n = 0
+    i = 0
+    while i < count do
+        item := entries[i]
+        mut pos := item.first
+        while pos <= item.last do
+            into[n] = names[pos]
+            inc n
+            inc pos
+        end while
+        inc i
+    end while
+    mem.release_storage(store, memory)
+end ordered
+
+read: (memory: heap.heap, op: files.operation, p: ptr u8, into: []mut u8) -> (r: files.reply) =
     r = zeroed
     mut bytes: usize = 0
     mut n: usize = 0
@@ -49,16 +115,12 @@ read: (op: files.operation, p: ptr u8, into: []mut u8) -> (r: files.reply) =
             r.status = files.not_directory
             return
         elsif rc == 0 then
-            names := view(bytes, n)
-            mut start: usize = 0
-            mut i: usize = 0
-            while i < n do
-                if names[i] == 0 then
-                    files.include(r, into, names[start..<i])
-                    start = i + 1
-                end if
-                inc i
-            end while
+            r.size = ordered(memory, view(bytes, n), into) else (problem)
+                _ = problem
+                landin_snapshot_free(bytes)
+                r.status = files.exhausted
+                return
+            end
             landin_snapshot_free(bytes)
             return
         end if
@@ -109,7 +171,7 @@ write: (op: files.operation, p: ptr u8, data: ptr u8, n: usize,
         r.status = files.refused
         r.flag = rc == 0
         if r.flag then files.put(r, into, "something is there already")
-        else string(r, into, compiler_error()) end if
+        else string(r, into, last_error()) end if
         return
     else
         rc = landin_publication_stage_write_reason(p, data, n, addr why[0], lenof why)
@@ -121,17 +183,17 @@ write: (op: files.operation, p: ptr u8, data: ptr u8, n: usize,
             stream := fopen(p, addr mode[0])
             if stream == 0 then
                 r.status = files.refused
-                string(r, into, compiler_error())
+                string(r, into, last_error())
                 return
             end if
             done := fwrite(data, 1, n, stream)
             if done <> n then
                 r.status = files.refused
-                string(r, into, compiler_error())
+                string(r, into, last_error())
             end if
             if fclose(stream) <> 0 and done == n then
                 r.status = files.refused
-                string(r, into, compiler_error())
+                string(r, into, last_error())
             end if
             return
         end if
@@ -155,7 +217,7 @@ pair: (op: files.operation, p: ptr u8, q: ptr u8, into: []mut u8) -> (r: files.r
     elsif op == files.rename then
         if landin_rename_replacing(p, q) <> 1 then
             r.status = files.refused
-            string(r, into, compiler_error())
+            string(r, into, last_error())
         end if
     else
         mut rc := landin_publication_stage_move(p, q)
@@ -167,7 +229,6 @@ end pair
 
 request: (self: host, op: files.operation, path: []u8, other: []u8,
           token: i32, into: []mut u8) -> (r: files.reply) =
-    _ = self
     r = zeroed
     mut first: [8192]u8 = zeroed
     mut second: [8192]u8 = zeroed
@@ -195,7 +256,7 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
     if two or op == files.move or op == files.rename then
         r = pair(op, p, addr second[0], into)
     elsif op == files.snapshot or op == files.open_update or op == files.list or op == files.every then
-        r = read(op, p, into)
+        r = read(self.memory, op, p, into)
     elsif op == files.replace or op == files.replace_update or op == files.create or op == files.write then
         if op == files.replace and lenof path == 0 then
             r.status = files.refused
@@ -209,6 +270,10 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
         r.object.valid = landin_file_identity(p, addr r.object.device, addr r.object.inode) == 1
         if op == files.exists then r.flag = r.object.valid end if
     elsif op == files.observe then
+        if lenof path == 0 then
+            r.status = files.refused
+            return
+        end if
         mut parent: i32 = 0
         rc = landin_observe_identity(p, addr r.object.device, addr r.object.inode, addr parent)
         r.object.valid = rc == 1
@@ -229,10 +294,10 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
     elsif op == files.variable then
         string(r, into, getenv(p))
     elsif op == files.working_directory then
-        string(r, into, getcwd(addr temp[0], lenof temp))
+        string(r, into, libc.getcwd(addr temp[0], lenof temp))
     elsif op == files.executable or op == files.executable_directory then
         if landin_executable_path(addr temp[0], 4096) == 0 and temp[0] == 47 then
-            mut n := strlen(usize(addr temp[0]))
+            mut n := libc.strlen(addr temp[0])
             if op == files.executable_directory then
                 n = files.split(temp[0..<n])
                 if n > 1 then dec n end if
@@ -240,7 +305,7 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
             files.put(r, into, temp[0..<n])
         end if
     elsif op == files.directory then
-        r.flag = compiler_directory(p) <> 0
+        r.flag = directory(p)
     elsif op == files.regular then
         r.flag = landin_is_regular_file(p) == 1
     elsif op == files.link or op == files.inspect then
@@ -270,7 +335,7 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
         rc = landin_publication_stage_mkdir(p)
         if rc == -2 then rc = landin_private_mkdir(p) end if
         if rc == -2 then
-            if compiler_directory(p) == 0 and landin_make_new_directory(p) <> 1 then
+            if not directory(p) and landin_make_new_directory(p) <> 1 then
                 r.status = files.refused
             end if
         elsif rc <> 0 then r.status = files.refused end if

@@ -145,6 +145,7 @@ procedure Files_Reference is
    procedure Native_Checks;
    procedure Native_Checks is
    begin
+      List (Host.all, "many");
       Inspect ("d/broken");
       Show (Flag => Host.Is_Link ("d/broken"));
       Show (Flag => Host.Is_Regular_File ("d/sym"));
@@ -185,6 +186,13 @@ procedure Files_Reference is
       end if;
       Host.Remove_Tree (U.To_String (Content), Remove);
       Show ((if Remove = P.Removed then 0 else 2));
+      Host.Create_New_File ("d/empty", "", Write, Present, Why);
+      Written;
+      Load (Host.all, "d/empty");
+      Host.Remove_File ("d/empty", Remove);
+      Show (P.Remove_Status'Pos (Remove));
+      Host.Remove_File ("d/empty", Remove);
+      Show (P.Remove_Status'Pos (Remove));
       if Start /= 0 then
          raise Program_Error;
       end if;

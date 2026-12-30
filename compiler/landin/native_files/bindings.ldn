@@ -2,12 +2,8 @@
 --  driver, source table or test double is linked into this host.
 linker.library("hostfiles")
 
-extern(c) compiler_directory: (p: ptr u8) -> (rc: i32)
-extern(c) compiler_error: () -> (p: usize)
 extern(c) strerror: (err: i32) -> (p: usize)
-extern(c) strlen: (p: usize) -> (n: usize)
 extern(c) getenv: (p: ptr u8) -> (s: usize)
-extern(c) getcwd: (p: ptr mut u8, n: usize) -> (s: usize)
 extern(c) fopen: (p: ptr u8, mode: ptr u8) -> (stream: usize)
 extern(c) fwrite: (p: ptr u8, size: usize, n: usize, stream: usize) -> (done: usize)
 extern(c) fclose: (stream: usize) -> (rc: i32)

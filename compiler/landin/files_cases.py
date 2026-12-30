@@ -7,7 +7,6 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-HERE = ROOT / "compiler/landin"
 PLATFORM = ROOT / "compiler/ada/src/platform"
 
 
@@ -18,7 +17,6 @@ def build(refine, out):
                    env=os.environ | {"REFERENCE_OUTPUT": str(reference)})
     sources = [PLATFORM / f"landin_{name}.c" for name in
                ("file_identity", "format_replace", "executable", "publication", "tool_process")]
-    sources.append(HERE / "native_files/posix.c")
     subprocess.run(["cc", "-O2", "-c", *sources], cwd=out, check=True)
     subprocess.run(["ar", "rcs", "libhostfiles.a", *(p.with_suffix(".o").name for p in sources)],
                    cwd=out, check=True)
@@ -42,6 +40,12 @@ def run(program, native, out, tag):
         d = root / "d"
         if native:
             d.mkdir()
+            many = root / "many"
+            many.mkdir()
+            for i in reversed(range(300)):
+                (many / f"name {i}").touch()
+            for name in ("Z", "a", "A", "α", "a series", "new"):
+                (many / name).touch()
             (d / "file").write_bytes(b"old\r\n\0!")
             (d / "file").chmod(0o640)
             before = (d / "file").stat()
@@ -59,7 +63,9 @@ def run(program, native, out, tag):
         require(not result.returncode and not result.stderr,
                 (tag, result.returncode, result.stderr, result.stdout))
         if native:
-            require(sorted(os.listdir(root)) == ["alias", "d"], "temporary tree leaked")
+            require(sorted(os.listdir(root)) == ["alias", "d", "many"], "temporary tree leaked")
+            listing = b"".join(name + b"\0" for name in sorted(os.listdir(os.fsencode(many))))
+            require(listing in result.stdout, "directory out of byte order")
             require(sorted(os.listdir(d)) == ["broken", "denied", "file", "hard", "pipe", "sym"],
                     "replacement debris or unexpected deletion")
             require(not os.listdir(d / "denied"), "wrote inside directory")
