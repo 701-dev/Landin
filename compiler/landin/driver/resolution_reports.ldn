@@ -17,7 +17,9 @@ resolution_reports: (host: context, cfg: modules.request, fs: modules.host,
         id := module_site(cfg.store, t, issue)
         item := try syntax.element(cfg.store, t, id)
         word := snap.text[issue.first..<issue.limit]
-        if issue.code == 200 then
+        if (issue.code == 201 or issue.code == 301) and issue.related <> 0 then
+            try hidden_import(o, cfg, snap, issue, t)
+        elsif issue.code == 200 then
             related := try module_snapshot(cfg, fs, issue.related)
             if item.kind == syntax.k_option_declaration then
                 try module_part(o, "option `", try scanning.spelling(cfg.names, item.name), "` conflicts with an import binding")
@@ -314,3 +316,34 @@ unresolved_heads: (cfg: modules.request, data: resolution.table) -> none ! failu
         end for
     end for
 end unresolved_heads
+
+hidden_import: (o: hosted.output, cfg: modules.request, snap: sources.snapshot,
+                issue: modules.issue, t: syntax.tree) -> none ! failure =
+    mut other := issue
+    other.first = issue.start
+    other.limit = issue.stop
+    id := module_site(cfg.store, t, other)
+    decl := try syntax.element(cfg.store, t, id)
+    word := try scanning.spelling(cfg.names, decl.name)
+    role := if decl.kind == syntax.k_parameter then "parameter" elsif decl.kind == syntax.k_named_return then "result" else "local" end if
+    try module_part(o, "`", word, "` here is the ")
+    try module_part(o, role, " `", word)
+    try module_part(o, "`, which hides `import ", word, "`, ")
+    if issue.code == 201 then
+        try module_part(o, "so `", snap.text[issue.first..<issue.limit], "` names no type")
+    else
+        kind := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, id, 1))
+        try module_part(o, "and `", try scanning.spelling(cfg.names, kind.name), "` has no field to select")
+    end if
+    try module_label(o, snap, issue)
+    mut buf: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    label: hosted.output = (bytes: buf[0..<8192], used: used[0..<1])
+    try module_part(label, "this hides `import ", word, "`")
+    module_related(o, snap, issue, buf[0..<used[0]])
+    if issue.code == 201 then
+        try module_note(o, "[1450]: a parameter or local may shadow an import; rename it to reach the import's members")
+    else
+        try module_note(o, "[1820]: the kernel selects a field of a struct [0670] and nothing else")
+    end if
+end hidden_import

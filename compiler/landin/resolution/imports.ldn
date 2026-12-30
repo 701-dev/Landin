@@ -63,7 +63,27 @@ qualified: (w: walk, t: syntax.tree, id: usize, inside: usize, prefix: usize) ->
     lexical: usize = visible(w.data, w.used[0], t.source, inside, base.name)
     if lexical <> 0 then
         decl: declaration = w.data.declarations[lexical - 1]
-        return when w.data.scopes[decl.inside - 1].kind <> module_scope
+        if w.data.scopes[decl.inside - 1].kind <> module_scope then
+            --  A lexical binder wins even if the hidden module
+            --  declares the requested member. A scalar has no fields.
+            return when decl.source <> t.source
+            local := try syntax.element(w.store, t, decl.node)
+            return when local.kind <> syntax.k_parameter and local.kind <> syntax.k_named_return and local.kind <> syntax.k_binding
+            if base.kind == syntax.k_type_reference then
+                try modules.report(w.g, 201, t.source, item, t.source, local)
+                handled = true
+            elsif base.kind == syntax.k_name_reference then
+                type_id := try child(w, t, decl.node, 1)
+                return when type_id == 0
+                kind := try syntax.element(w.store, t, type_id)
+                return when kind.name == 0 or not scalar(spelled(w, kind.name))
+                return when kind.kind <> syntax.k_type_name and kind.kind <> syntax.k_type_reference
+                return when w.data.nodes[t.start + type_id - 1].bound <> 0
+                try modules.report(w.g, 301, t.source, base, t.source, local)
+                handled = true
+            end if
+            return
+        end if
     end if
     handled = true
     if here(w.data, b.target + 1, item.name) == 0 and not refused_option(w, b.target, item.name) then
