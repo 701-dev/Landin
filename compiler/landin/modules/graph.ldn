@@ -221,7 +221,11 @@ list_sources: (fs: host, names: scanning.table, g: graph, owner: usize) -> none 
     mut i: usize = 0
     while i < lenof fs.entries do
         e: entry = fs.entries[i]
-        if e.kind >= regular and try child_path(names, parent, e.path) then
+        --  Named entry files are the initial snapshots, even across
+        --  directories. Only directory modules sort by child path.
+        explicit := folder.snapshot <> 0 and path == fs.main
+        if e.kind >= regular and (if explicit then e.snapshot > 0 and e.snapshot <= folder.snapshot
+                                  else try child_path(names, parent, e.path) end if) then
             if e.kind == unreadable then
                 try complain(g, 3, 0, missing)
             else
@@ -229,7 +233,7 @@ list_sources: (fs: host, names: scanning.table, g: graph, owner: usize) -> none 
                 fail syntax.no_room when n.files >= lenof g.files
                 mut j: usize = n.files
                 name: []u8 = try scanning.spelling(names, e.path)
-                while j > first do
+                while not explicit and j > first do
                     last: file = g.files[j - 1]
                     if not before(name, try scanning.spelling(names, last.path)) then
                         break

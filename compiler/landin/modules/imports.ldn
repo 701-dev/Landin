@@ -103,7 +103,7 @@ select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: sy
         end if
     else
         main := lookup(fs, fs.main)
-        if main.snapshot <> 0 and chosen.identity == main.identity and source <> 0 then
+        if main.snapshot <> 0 and source <> 0 and (chosen.identity == main.identity or chosen.snapshot <> 0) then
             try complain(g, 616, source, item)
             return
         end if
