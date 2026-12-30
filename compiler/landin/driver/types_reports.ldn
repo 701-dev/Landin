@@ -25,7 +25,7 @@ end type_site
 
 type_word: (w: checking.table, key: usize) -> (text: []u8 from w) =
     text = ""
-    if key <> 0 then text = scanning.spelling(w.names, w.store.items[key - 1].name) else [] end if
+    if key <> 0 then text = (scanning.spelling(w.names, w.store.items[key - 1].name) else []) end if
 end type_word
 
 type_labels: (w: checking.table, issue: modules.issue, out: hosted.output, label: []u8) -> none ! failure =

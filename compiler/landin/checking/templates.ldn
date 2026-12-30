@@ -22,9 +22,12 @@ symbolic_c_field: (w: table, key: usize, tail: bool, depth: usize) -> (ok: bool)
     n := node(w, key)
     if n.kind == syntax.k_array_type then
         count := child(w, key, 1)
-        if not tail and w.store.items[count - 1].kind == syntax.k_integer_literal and modules.same(word(w, count), "0") then
-            ok = false
-            return
+        if not tail and w.store.items[count - 1].kind == syntax.k_integer_literal then
+            v := read_digits(w, count, narrow)
+            if v.kind == integer and v.magnitude == 0 then
+                ok = false
+                return
+            end if
         end if
         ok = symbolic_c_field(w, child(w, key, 2), false, depth + 1)
     elsif n.kind == syntax.k_function_type then
@@ -81,6 +84,8 @@ template_part: (w: table, key: usize, owner: usize) -> none ! syntax.no_room =
         elsif w.declarations[index - 1].sort <> 1 and w.declarations[index - 1].sort <> 2 then
             try report(w, 304, key, 0, false, false)
         end if
+    elsif n.kind == syntax.k_atom_union_type then
+        _ = try union_shape(w, key, 0)
     elsif n.kind == syntax.k_type_application then
         index := w.meanings[child(w, key, 1) - 1].bound
         if index == 0 or w.declarations[index - 1].sort <> 2 then
@@ -134,3 +139,54 @@ validate_template: (w: table, key: usize) -> none ! syntax.no_room =
     w.rows[key].visited = 2
     if w.count[0] > before then w.rows[key].invalid = 1 end if
 end validate_template
+
+--  Count only members known before substitution. A formal can still
+--  contribute either a pointer or a set of atoms at the application.
+union_parts: type = struct
+    pointers: usize
+    known: usize
+    invalid: usize
+end union_parts
+
+union_shape: (w: table, key: usize, depth: usize) -> (shape: union_parts) ! syntax.no_room =
+    shape = zeroed
+    return when depth > lenof w.declarations * 2 + 1
+    n := node(w, key)
+    if n.kind == syntax.k_pointer_type then
+        shape.pointers = 1
+    elsif n.kind == syntax.k_atom_union_type then
+        mut prior: usize = 0
+        for i in usize(1)..n.slots do
+            site := child(w, key, i)
+            part := try union_shape(w, site, depth + 1)
+            if part.invalid <> 0 then
+                if depth == 0 then try report(w, 338, site, key, false, false) end if
+                shape.invalid = 1
+                return
+            elsif part.pointers <> 0 then
+                if prior <> 0 then
+                    if depth == 0 then try report(w, 338, site, prior, false, false) end if
+                    shape.invalid = 1
+                    return
+                end if
+                prior = site
+                shape.pointers = 1
+            end if
+            shape.known += part.known
+        end for
+        if depth == 0 and shape.pointers <> 0 and shape.known > 1 then
+            try report(w, 696, key, 0, false, false)
+        end if
+    else
+        mut head := key
+        if n.kind == syntax.k_type_application then head = child(w, key, 1) end if
+        index := w.meanings[head - 1].bound
+        if index <> 0 and w.declarations[index - 1].sort == 1 then
+            shape.known = 1
+        elsif index <> 0 and w.declarations[index - 1].sort == 2 then
+            shape = try union_shape(w, child(w, declared(w, index), 1), depth + 1)
+        elsif index == 0 or w.declarations[index - 1].sort <> 6 then
+            shape.invalid = 1
+        end if
+    end if
+end union_shape

@@ -27,7 +27,7 @@ end invalid_call
 
 follow_binding: (w: table, key: usize, root: usize) -> none ! syntax.no_room =
     mut r: row = w.rows[key]
-    return when r.folded <> failed
+    return when r.folded <> failed and (r.folded <> skipped or root == 0 or base_kind(w, r.identity) < 6 or base_kind(w, r.identity) > 20 or child(w, key, 2) == 0)
     if r.active <> 0 then
         if root == 0 or r.reported == 0 then
             try report(w, 305, key, 0, true, false)
@@ -96,7 +96,14 @@ image_dependencies: (w: table, key: usize) -> none ! syntax.no_room =
         return
     end if
     mut i: usize = 1
-    if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then i = 2 end if
+    if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then
+        target := w.rows[key].destination
+        if target <> 0 and w.declarations[target - 1].sort == 0 then
+            if w.rows[key].initializer == 0 then try report(w, 305, key, 0, false, false) end if
+            return
+        end if
+        i = 2
+    end if
     while i <= n.slots do
         try image_dependencies(w, child(w, key, i))
         return when w.rows[key].skip_right <> 0
@@ -136,7 +143,7 @@ distinct_image_address: (w: table, key: usize, wrapped: bool) -> (site: usize) =
     mut i: usize = 1
     while i <= w.store.items[key - 1].slots do
         part: usize = child(w, key, i)
-        site = distinct_image_address(w, part, wrapped or w.rows[key].distinct_cast <> 0 or k == syntax.k_pointer_conversion)
+        site = distinct_image_address(w, part, wrapped or w.rows[key].distinct_cast <> 0 or k == syntax.k_pointer_conversion or k == syntax.k_field_value or k == syntax.k_call_argument or k == syntax.k_struct_literal or k == syntax.k_labeled_application or k == syntax.k_array_literal)
         return when site <> 0
         inc i
     end while
@@ -156,7 +163,9 @@ check_cycles: (w: table) -> none ! syntax.no_room =
                         try report(w, 305, at, 0, false, false)
                     else
                         id: usize = w.rows[key].identity
-                        if init == 0 and w.rows[id].progress == 2 and w.rows[id].kind <> pointer and not zeroable(w, id) then
+                        if init == 0 and w.rows[id].kind == callable then
+                            try report(w, 305, key, 0, true, false)
+                        elsif init == 0 and w.rows[id].progress == 2 and w.rows[id].kind <> pointer and not zeroable(w, id) then
                             try report(w, 328, key, child(w, key, 1), false, false)
                         elsif init <> 0 and packed_selection(w, init) <> 0 then
                             try report(w, 305, init, 0, false, false)
@@ -165,7 +174,10 @@ check_cycles: (w: table) -> none ! syntax.no_room =
                         end if
                     end if
                 end if
-                if w.rows[key].folded == failed then
+                if walk == 1 and w.rows[key].folded == skipped and w.rows[key].invalid == 0 and child(w, key, 2) <> 0 then
+                    kind := base_kind(w, w.rows[key].identity)
+                    if kind >= 6 and kind <= 20 then try follow_expression(w, child(w, key, 2), 1) end if
+                elsif w.rows[key].folded == failed then
                     if walk == 0 then
                         try follow_binding(w, key, 0)
                     elsif not copy_binding(w, key) then

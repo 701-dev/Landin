@@ -382,6 +382,9 @@ measure: (w: table, id: usize, written: usize, body: usize) -> none ! syntax.no_
         e: row = w.rows[r.element]
         if e.progress <> 2 then
             r.progress = 3
+        elsif e.flexible <> 0 then
+            try report(w, 304, if id <= w.count[nodes] then id else written end if, 0, false, false)
+            r.progress = 3
         elsif e.size > 0 and r.length > ceiling(w) / e.size then
             mut count_site := written
             if id <= w.count[nodes] then

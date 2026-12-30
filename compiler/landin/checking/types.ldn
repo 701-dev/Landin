@@ -268,7 +268,11 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
     end if
     faults: usize = child(w, key, 2)
     if faults <> 0 then
-        if try describe(w, faults) == 0 then
+        failure_id := try describe(w, faults)
+        if failure_id == 0 then
+            valid = false
+        elsif w.rows[failure_id].kind == pointer then
+            try report(w, 338, faults, key, false, false)
             valid = false
         end if
     end if
@@ -388,9 +392,9 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
     id = key
     if k == syntax.k_type_declaration then
         if item.slots <> 1 then
-            try report(w, 304, key, 0, true, false)
-            w.rows[key].progress = 3
+            --  The reference owns the missing-argument diagnostic.
             id = 0
+            w.rows[key].progress = 0
             return
         end if
         body: usize = child(w, key, 1)
@@ -529,6 +533,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         end if
         mut required: usize = 1
         mut expanded: usize = 0
+        mut pointer_site: usize = 0
         mut nested := false
         mut i: usize = 1
         while i <= item.slots do
@@ -541,13 +546,23 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             elsif member.kind == atoms and member.owner == 0 and item.encoded == 0 then
                 nested = true
             elsif member.kind == pointer then
-                fail unsupported when r.kind == pointer or item.slots <> 2
+                if pointer_site <> 0 then
+                    try report(w, 338, child(w, key, i), pointer_site, false, false)
+                    id = 0
+                    break
+                end if
+                pointer_site = child(w, key, i)
+                if member.empty <> 0 then r.empty = member.empty end if
                 r.kind = pointer
                 r.writable = member.writable
                 r.view = member.view
                 r.element = member.element
             else
-                fail unsupported when member.kind <> atoms or member.owner == 0
+                if member.kind <> atoms or member.owner == 0 then
+                    if part <> 0 then try report(w, 338, child(w, key, i), key, false, false) end if
+                    id = 0
+                    break
+                end if
                 r.empty = member.owner
             end if
             if item.encoded <> 0 then
@@ -582,8 +597,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
             end if
             inc i
         end while
-        if nested then
-            fail unsupported when r.kind == pointer
+        if id <> 0 and pointer_site <> 0 and item.slots > 2 then
+            try report(w, 696, key, 0, false, false)
+            id = 0
+        elsif id <> 0 and nested and r.kind <> pointer then
             set := try flatten_atoms(w, key, expanded)
             r.fields = set.fields
             r.members = set.members
