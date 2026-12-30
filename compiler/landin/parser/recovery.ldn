@@ -243,7 +243,7 @@ repair: (p: header_state, issue: report) -> (result: report) ! scanning.full | s
         dec low
     end while
     lead: scanner.token = p.seq[low]
-    return when lead.kind <> scanner.identifier or low + 1 >= last or p.facts[low + 1].starts <> 0
+    return when lead.kind <> scanner.identifier or low >= last or p.facts[low + 1].starts <> 0
     k: usize = p.seq[low + 1].kind
     return when k == scanner.colon or k == scanner.colon_equal or k == scanner.equal or k == scanner.compound_assign or k == scanner.left_paren or k == scanner.dot or k == scanner.left_bracket
     written: []u8 = try scanning.spelling(p.names, lead.name)
@@ -252,8 +252,13 @@ repair: (p: header_state, issue: report) -> (result: report) ! scanning.full | s
         result.first = lead.first
         result.limit = lead.limit
         if issue.code == 103 then
-            result.related = issue.first
-            result.until = issue.limit
+            if issue.first == issue.limit and low + 1 == last then
+                result.related = lead.first
+                result.until = lead.limit
+            else
+                result.related = issue.first
+                result.until = issue.limit
+            end if
         end if
     end if
 end repair

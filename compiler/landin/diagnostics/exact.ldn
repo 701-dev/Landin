@@ -1,0 +1,160 @@
+--  Record edits while the parser's token spans still name this snapshot.
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/syntax
+
+exact_syntax: (d: detail) -> none ! syntax.no_room =
+    site := d.issue.site
+    text := d.snap.text
+    first := d.issue.first
+    last := d.issue.limit
+    if site == parser.at_explicit_in then
+        mut stop := last
+        while stop < d.following.first and (text[stop] == 32 or text[stop] == 9) do inc stop end while
+        exact_edit(first, if stop == d.following.first then stop else last end if, "")
+    elsif site == parser.at_empty_returns then
+        exact_edit(first, last, "none")
+    elsif site == parser.at_grouped_else then
+        exact_edit(first, last, text[d.following.first..<d.following.limit])
+    elsif site == parser.at_duplicate_end then
+        i := parser.token_from(d.seq, first)
+        if i > 0 then exact_edit(d.seq[i - 1].limit, last, "") end if
+    elsif site == parser.at_bare_end then
+        mut value: []u8 = "end if"
+        if d.owner.kind == scanner.kw_while then value = "end while"
+        elsif d.owner.kind == scanner.kw_for then value = "end for"
+        elsif d.owner.kind == scanner.kw_unchecked then value = "end unchecked"
+        elsif d.owner.kind == scanner.kw_loop then value = "end loop" end if
+        exact_edit(first, last, value)
+    elsif site == parser.at_routine_name or site == parser.at_variant_repeat or site == parser.at_struct_repeat
+      or site == parser.at_struct_word or site == parser.at_concept_repeat then
+        exact_edit(first, last, text[d.owner.first..<d.owner.limit])
+    elsif site == parser.at_complete and d.issue.stopped >= 2 then
+        close := d.seq[d.issue.stopped - 2]
+        word := d.seq[d.issue.stopped - 1]
+        return when close.kind <> scanner.kw_end or close.first <= last
+        mut buf: [8192]u8 = zeroed
+        mut n := put(buf, 0, text[close.first..<word.limit])
+        n = put(buf, n, "\n")
+        n = render_repeat(buf, n, 32, first - parser.physical_start(text, first))
+        n = put(buf, n, "begin")
+        fail syntax.no_room when n > lenof buf
+        exact_edit(first, last, buf[0..<n])
+        exact_edit(close.first, word.limit, "end")
+    end if
+end exact_syntax
+
+indent_width: (text: []u8, at: usize) -> (width: usize) =
+    start := parser.physical_start(text, at)
+    width = 0
+    while start + width < at and (text[start + width] == 32 or text[start + width] == 9) do inc width end while
+end indent_width
+
+split_declaration: (d: detail) -> none ! syntax.no_room =
+    text := d.snap.text
+    seq := d.seq
+    first := parser.token_from(seq, d.issue.opener)
+    colon := parser.token_from(seq, d.issue.limit)
+    stop := d.issue.stopped
+    return when first >= colon or colon >= stop
+    mut head := first
+    while head > 0 and (seq[head - 1].kind == scanner.kw_public or seq[head - 1].kind == scanner.kw_mut) do dec head end while
+    mut equals := colon
+    while equals < stop and seq[equals].kind <> scanner.equal do inc equals end while
+    simple := equals + 2 == stop or (equals + 3 == stop and seq[equals + 1].kind == scanner.minus)
+    prefix := text[seq[head].first..<seq[first].first]
+    typed := text[seq[colon].first..<seq[equals - 1].limit]
+    width := indent_width(text, seq[head].first)
+    mut buf: [131072]u8 = zeroed
+    mut n: usize = 0
+    mut i := first
+    while i < colon do
+        if i > first then n = render_repeat(buf, put(buf, n, "\n"), 32, width) end if
+        n = put(buf, n, prefix)
+        n = put(buf, n, text[seq[i].first..<seq[i].limit])
+        n = put(buf, n, typed)
+        if equals + 1 < stop then
+            n = put(buf, n, " = ")
+            if i == first or simple or d.issue.inside == 0 then
+                n = put(buf, n, text[seq[equals + 1].first..<seq[stop - 1].limit])
+            else
+                n = put(buf, n, text[seq[first].first..<seq[first].limit])
+            end if
+        end if
+        i += 2
+    end while
+    fail syntax.no_room when n > lenof buf
+    exact_edit(seq[head].first, seq[stop - 1].limit, buf[0..<n])
+end split_declaration
+
+expand_struct: (d: detail) -> none ! syntax.no_room =
+    text := d.snap.text
+    seq := d.seq
+    opened := parser.token_from(seq, d.issue.first)
+    width := indent_width(text, d.issue.first)
+    mut buf: [131072]u8 = zeroed
+    mut n := put(buf, 0, if opened > 0 and seq[opened - 1].limit == d.issue.first then " struct" else "struct" end if)
+    mut depth: usize = 0
+    mut first := opened + 1
+    mut colon := false
+    mut new_line := true
+    for i in first..<d.issue.stopped do
+        k := seq[i].kind
+        if depth == 0 and (k == scanner.comma or k == scanner.right_paren) then
+            if new_line then n = render_repeat(buf, put(buf, n, "\n"), 32, width + 4)
+            else n = put(buf, n, ", ") end if
+            n = put(buf, n, text[seq[first].first..<seq[i - 1].limit])
+            new_line = colon
+            colon = false
+            first = i + 1
+        elsif k == scanner.left_paren or k == scanner.left_bracket then inc depth
+        elsif k == scanner.right_paren or k == scanner.right_bracket then dec depth
+        elsif depth == 0 and k == scanner.colon then colon = true end if
+    end for
+    n = render_repeat(buf, put(buf, n, "\n"), 32, width)
+    n = put(buf, put(buf, n, "end "), text[d.owner.first..<d.owner.limit])
+    fail syntax.no_room when n > lenof buf
+    exact_edit(d.issue.first, seq[d.issue.stopped - 1].limit, buf[0..<n])
+end expand_struct
+
+name_operand: (d: detail) -> none =
+    i := parser.token_from(d.seq, d.issue.first)
+    return when i < 2
+    literal := d.seq[i - 2]
+    for j in literal.first..<literal.limit do
+        if d.snap.text[j] == 123 then exact_edit(j, j + 1, "{{")
+        elsif d.snap.text[j] == 125 then exact_edit(j, j + 1, "}}") end if
+    end for
+    exact_edit(d.issue.first, d.issue.first, "inout value: u32 at r0 = ")
+end name_operand
+
+lift: (d: detail, name: []u8) -> none ! syntax.no_room =
+    text := d.snap.text
+    mut before := parser.physical_start(text, d.seq[d.issue.inside - 1].first)
+    while before > 0 do
+        mut stop := before - 1
+        if stop > 0 and text[stop] == 10 and text[stop - 1] == 13 then dec stop end if
+        start := parser.physical_start(text, stop)
+        i := start + indent_width(text, stop)
+        break when i + 2 > stop or text[i] <> 45 or text[i + 1] <> 45
+        before = start
+    end while
+    mut buf: [131072]u8 = zeroed
+    mut n := put(buf, put(buf, 0, name), ": ")
+    width := indent_width(text, d.issue.first)
+    last := d.seq[d.issue.stopped - 1].limit
+    mut i := d.issue.first
+    while i < last do
+        c := text[i]
+        n = render_byte(buf, n, c)
+        inc i
+        if c == 10 then
+            limit := i + width
+            while i < last and i < limit and text[i] == 32 do inc i end while
+        end if
+    end while
+    n = put(buf, put(buf, put(buf, n, " "), name), "\n\n")
+    fail syntax.no_room when n > lenof buf
+    exact_edit(before, before, buf[0..<n])
+    exact_edit(d.issue.first, last, name)
+end lift

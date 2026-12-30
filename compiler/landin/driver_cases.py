@@ -109,6 +109,9 @@ def cases():
             ('invalid-warning', ['--warn=invalid']),
             ('shared', ['-q', '--color=never', '--check', '--target=linux-arm64'])):
         yield 'fmt-' + name, ['fmt', *args], simple, 2
+    for mode in ('', '--check', '--stdout'):
+        yield 'fmt-valid' + mode, ['fmt', *([mode] if mode else []), 'main.ldn'], (
+            b'public main:()->(code:i32)=code=42 end main\n'), int(mode == '--check')
     yield 'compile-check', ['compile', '--check', 'main.ldn'], simple, 2
     yield 'check-stdout', ['check', '--stdout', 'main.ldn'], simple, 2
     for name, tail, expected in (
@@ -329,23 +332,7 @@ def run(exe, work, name, args, data):
     return result.returncode
 
 
-def unsupported_format(driver, out):
-    # These are intentionally independent-only checks. Valid formatting
-    # requests must fail explicitly and leave the unformatted file intact.
-    data = b'public main:()->(code:i32)=code=42 end main\n'
-    for mode in ('', '--check', '--stdout'):
-        work = out / ('unsupported-fmt' + mode)
-        args = ['fmt', *([mode] if mode else []), 'main.ldn']
-        status = run(driver, work, work.name, args, data)
-        if (status != 2 or (work / 'stdout').read_bytes() or (work / 'main.ldn').read_bytes() != data
-                or (work / 'stderr').read_bytes() !=
-                b'error[L0002]: the independent driver does not implement source formatting\n'):
-            raise AssertionError(('unsupported formatting', work))
-    print('3 independent formatting requests explicitly refused without rewriting', flush=True)
-
-
 def compare(refine, driver, out):
-    unsupported_format(driver, out)
     failures = []
     count = 0
     for name, args, data, expected in cases():
@@ -366,7 +353,7 @@ def compare(refine, driver, out):
             for path in (before, after):
                 if list((path / 'tmp').iterdir()) or list(path.rglob('.refine-publication-*')):
                     raise AssertionError(('temporary files retained', path))
-                if (path / 'main.ldn').read_bytes() != data:
+                if name != 'fmt-valid' and (path / 'main.ldn').read_bytes() != data:
                     raise AssertionError(('source replaced', path))
                 if name.startswith('denied-') and (path / 'out.s').read_bytes() != b'prior':
                     raise AssertionError(('denied warning replaced output', path))

@@ -155,6 +155,9 @@ write_advice: (w: checking.table, errors: hosted.output, snap: sources.snapshot,
         n = diagnostics.label(out, n, snap, item.anchor, item.after, "")
         n = diagnostics.put(out, n, "  = note: [1030]: a recovery that does not read the error leaves the name out: `else begin ... end` runs a block, and `else value` stands in for the result\n")
         if replaceable(snap.text[item.after..<item.limit], name) then
+            mut close := item.after
+            while snap.text[close] <> 41 do inc close end while
+            diagnostics.exact_edit(item.after, close + 1, " begin")
             n = diagnostics.put(out, n, "  = help: write `else begin`, which binds no name, for `else (")
             n = diagnostics.put(out, n, name)
             n = diagnostics.put(out, n, ")`\n")
@@ -180,6 +183,18 @@ write_advice: (w: checking.table, errors: hosted.output, snap: sources.snapshot,
         n = diagnostics.escaped(out, n, spelling)
         n = diagnostics.put(out, n, "` is named twice in this set\n")
         n = diagnostics.label(out, n, snap, item.first, item.limit, "")
+        tree := w.store.trees[snap.id - 1]
+        parent := (syntax.enclosing(w.store, tree, a.key - tree.start) else 0)
+        if parent <> 0 then
+            key := tree.start + parent
+            for i in usize(2)..w.store.items[key - 1].slots do
+                if checking.child(w, key, i) == a.key then
+                    previous := checking.node(w, checking.child(w, key, i - 1))
+                    diagnostics.exact_edit(previous.limit, item.limit, "")
+                    break
+                end if
+            end for
+        end if
         n = diagnostics.label(out, n, snap, first.first, first.limit, "named first here")
         n = diagnostics.put(out, n, "  = note: D2175: a set holds each atom once, so the second name adds nothing\n  = help: remove `")
         n = diagnostics.escaped(out, n, spelling)

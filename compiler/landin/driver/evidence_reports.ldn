@@ -351,7 +351,7 @@ evidence_signature: (w: checking.table, source: usize, c: checking.conformance, 
     end if
 end evidence_signature
 
-evidence_suggest: (w: checking.table, decl: usize, written: []u8, out: hosted.output) -> none ! failure =
+evidence_suggest: (w: checking.table, issue: modules.issue, decl: usize, written: []u8, out: hosted.output) -> none ! failure =
     body := checking.child(w, decl, 1)
     mut rows: [3072]usize = zeroed
     mut bound := lenof written / 3
@@ -369,6 +369,7 @@ evidence_suggest: (w: checking.table, decl: usize, written: []u8, out: hosted.ou
         guess = part
     end for
     if guess <> 0 then
+        diagnostics.suggest(issue.first, issue.limit, evidence_name(w, guess))
         try hosted.append(out, "\n  = help (guess): did you mean `")
         try hosted.append(out, evidence_name(w, guess))
         try hosted.append(out, "`?")
@@ -485,7 +486,7 @@ evidence_conformance: (w: checking.table, index: usize, key: usize, other: usize
         else
             try evidence_simple(w, issue, out, "this label is not an input or entry of the named concept",
                 "the concept declared here", "[1240]: conformance labels match the concept declaration")
-            try evidence_suggest(w, other, written, out)
+            try evidence_suggest(w, issue, other, written, out)
         end if
     elsif related == syntax.k_conformance_entry then
         try evidence_simple(w, issue, out, "this conformance label is supplied twice",

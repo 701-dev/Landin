@@ -259,22 +259,43 @@ earlier_answer: (data: []u8, a: sources.span, b: sources.span) -> (yes: bool) =
 end earlier_answer
 
 sort_answers: (o: hosted.output) -> none ! syntax.no_room =
-    mut spans: [8193]sources.span = zeroed
+    mut spans: [65536]sources.span = zeroed
     mut data: [4194304]u8 = zeroed
     n := o.used[0]
     mem.copy(data, o.bytes[0..<n]) else begin fail syntax.no_room end
     mut count: usize = 0
     mut at: usize = 0
+    mut placed := lenof spans
+    view: []u8 = data[0..<n]
     while at < n do
-        mut stop := line_end(data[0..<n], at)
+        mut stop := line_end(view, at)
         if stop < n then inc stop end if
-        fail syntax.no_room when count == lenof spans
-        spans[count] = (first: at, limit: stop)
-        inc count
+        mut mark := stop
+        while mark < n and view[mark] == 32 do inc mark end while
+        located := begins(view[mark..<n], "--> ")
+        while stop < n and not begins(view[stop..<n], "error[") and not begins(view[stop..<n], "warning[") do
+            stop = line_end(view, stop)
+            if stop < n then inc stop end if
+        end while
+        fail syntax.no_room when count == placed
+        if located then
+            dec placed
+            spans[placed] = (first: at, limit: stop)
+        else
+            spans[count] = (first: at, limit: stop)
+            inc count
+        end if
         at = stop
     end while
-    view: []u8 = data[0..<n]
+    return when count == 0
     sort.sort_by(spans[0..<count], view, earlier_answer)
     o.used[0] = 0
     for span in spans[0..<count] do try hosted.append(o, data[span.first..<span.limit]) end for
+    --  Source diagnostics already follow source and span order.
+    mut index := lenof spans
+    while index > placed do
+        dec index
+        span := spans[index]
+        try hosted.append(o, data[span.first..<span.limit])
+    end while
 end sort_answers

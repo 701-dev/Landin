@@ -220,10 +220,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     elsif selected <> 0 then
         --  In the absence of an explicit construction, lowering uses
         --  this concrete witness as the receiver's full dispatch table.
-        fallback := w.evidence[selected]
-        for j in usize(1)..fallback.entries do
-            try schedule_provider(w, fallback, j)
-        end for
+        try erasable(w, w.evidence[selected], 0, 0, 0, 0)
     end if
     try record_call(w, head, 0, selected, slot, position, forward)
     mut dispatch: selection = w.selections[w.count[calls]]
@@ -389,6 +386,9 @@ erasable: (w: table, c: conformance, key: usize, want: usize, p: usize, depth: u
     mut i: usize = 1
     while i <= c.entries do
         try schedule_provider(w, c, i)
+        --  A fallback witness has no construction to validate. Still
+        --  schedule its inherited entries in the same flattened order.
+        if key == 0 then inc i continue end if
         operation: usize = entry_at(w, c.concept_id, i)
         self: usize = runtime_part(w, operation, 1)
         env: instance = entry_env(w, c, operation)

@@ -508,11 +508,15 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
             if formal <> 0 and w.rows[w.rows[key].typed].kind == checking.slice and w.rows[w.rows[key].typed].writable <> 0 then
                 try flow_labels(w, issue, errors, "declared here", "[0900]: `inout` lets the callee replace the caller's slice, so the binding passed must be `mut`. A `[]mut` parameter writes the elements without it: remove `inout` from the parameter, or declare `")
                 try hosted.append(errors, name)
+                param := checking.node(w, formal)
+                origin := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[formal].source)
+                diagnostics.record_edit(origin.name, param.first, param.anchor, "", true, false)
                 try hosted.append(errors, "` with `mut` if the callee does replace the slice.\n  = help (guess): remove `inout`")
                 return
             end if
             try flow_labels(w, issue, errors, "declared here", "[1900]: mutable bindings, named returns and `inout` parameters may be written")
             if related == syntax.k_binding and can_mark_mutable(w, other) then
+                diagnostics.record_edit(snap.name, issue.start, issue.start, "mut ", true, false)
                 try hosted.append(errors, "\n  = help (guess): declare `")
                 try hosted.append(errors, name)
                 try hosted.append(errors, "` with `mut`")
@@ -604,7 +608,7 @@ control_report: (w: checking.table, report: modules.issue, errors: hosted.output
     elsif related == syntax.k_function_declaration then
         try hosted.append(errors, "this call returns nothing, so its `else` has no result to stand in for")
         try flow_labels(w, issue, errors, "this signature returns none", "[1030]: `else none` ignores the error, and `else (problem) ... end` handles it in a block; neither yields a value")
-        if k == syntax.k_integer_literal then try hosted.append(errors, "\n  = help (guess): ignore the failure with `else none`") end if
+        if k == syntax.k_integer_literal then diagnostics.suggest(issue.first, issue.limit, "none") try hosted.append(errors, "\n  = help (guess): ignore the failure with `else none`") end if
     elsif related == syntax.k_destructuring_binding then
         if k == syntax.k_destructured_field then
             try hosted.append(errors, "this returned field is bound twice")
@@ -859,6 +863,7 @@ traversal_report: (w: checking.table, issue: modules.issue, errors: hosted.outpu
             try hosted.append(errors, "` has no conformance to core/iter's `iterable`; `for` takes no other concept of that name")
             try flow_labels(w, issue, errors, "the loop that traverses it", "D1957: import core/iter and conform to `iter.iterable` in place of declaring one")
             if checking.replaceable_iterable(w, detail) then
+                try iterable_edits(w, detail)
                 try hosted.append(errors, "\n  = help: write `iter.iterable`")
             end if
         else

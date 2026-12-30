@@ -108,7 +108,6 @@ structured_report: (o: hosted.output, code: []u8, message: []u8, warning: bool, 
     try hosted.append(o, "],\"notes\":[")
     mut at: usize = 0
     mut prior := false
-    mut help: []u8 = ""
     while at < lenof detail do
         stop := line_end(detail, at)
         line := detail[at..<stop]
@@ -116,7 +115,6 @@ structured_report: (o: hosted.output, code: []u8, message: []u8, warning: bool, 
             if prior then try hosted.append(o, ",") end if
             try json_text(o, line[10..<lenof line])
             prior = true
-        elsif begins(line, "  = help: ") then help = line[10..<lenof line]
         end if
         at = stop + 1
     end while
@@ -125,15 +123,44 @@ structured_report: (o: hosted.output, code: []u8, message: []u8, warning: bool, 
         try json_text(o, denial)
     end if
     try hosted.append(o, "],\"fixes\":[")
-    if lenof help > 0 and primary.exact then
-        try hosted.append(o, "{\"message\":")
-        try json_text(o, help)
-        try hosted.append(o, ",\"applicability\":\"exact\",\"edits\":[")
-        try span_json(o, diagnostics.spelling(primary.path), primary.edit.first, primary.edit.limit)
-        try hosted.append(o, ",\"replacement\":")
-        try json_text(o, diagnostics.spelling(primary.replacement))
-        try hosted.append(o, "}]}")
-    end if
+    at = 0
+    prior = false
+    for site in sites do
+        edits := diagnostics.edits_of(site)
+        mut i: usize = 0
+        while i < lenof edits do
+            likely := edits[i].likely
+            prefix: []u8 = if likely then "  = help (guess): " else "  = help: " end if
+            mut help: []u8 = ""
+            while at < lenof detail do
+                stop := line_end(detail, at)
+                line := detail[at..<stop]
+                at = stop + 1
+                if begins(line, prefix) then help = line[lenof prefix..<lenof line] break end if
+            end while
+            break when lenof help == 0
+            if prior then try hosted.append(o, ",") end if
+            prior = true
+            try hosted.append(o, "{\"message\":")
+            try json_text(o, help)
+            try hosted.append(o, ",\"applicability\":")
+            try json_text(o, if likely then "likely" else "exact" end if)
+            try hosted.append(o, ",\"edits\":[")
+            first := i
+            while i < lenof edits and edits[i].likely == likely do
+                edit := edits[i]
+                break when i > first and likely and not edit.additional
+                if i > first then try hosted.append(o, ",") end if
+                path := diagnostics.spelling(edit.path)
+                try span_json(o, if lenof path == 0 then diagnostics.spelling(primary.path) else path end if, edit.first, edit.limit)
+                try hosted.append(o, ",\"replacement\":")
+                try json_text(o, diagnostics.spelling(edit.replacement))
+                try hosted.append(o, "}")
+                inc i
+            end while
+            try hosted.append(o, "]}")
+        end while
+    end for
     try hosted.append(o, "]}\n")
 end structured_report
 
@@ -168,6 +195,7 @@ present: (errors: hosted.output, rules: policy, style: []u8, trace: hosted.outpu
     end if
     data := errors.bytes[0..<errors.used[0]]
     sites := diagnostics.recorded()
+    mut raw: [4194304]u8 = zeroed
     mut index: usize = 0
     mut at: usize = 0
     while at < lenof data do
@@ -199,8 +227,26 @@ present: (errors: hosted.output, rules: policy, style: []u8, trace: hosted.outpu
             inc index
         end while
         continue when action == allow
+        --  Zero-line entries describe escaped names in the message.
+        --  Restore only those bytes, never decode a literal backslash.
+        mut message := line[skip + 8..<lenof line]
+        mut pos := start + skip + 8
+        mut size: usize = 0
+        while first < index and sites[first].line == 0 do
+            part := sites[first]
+            inc first
+            continue when not structured or part.offset < pos or part.offset >= stop
+            size = diagnostics.put(raw, size, data[pos..<part.offset])
+            size = diagnostics.put(raw, size, diagnostics.spelling(part.message))
+            pos = part.offset + part.limit
+        end while
+        if size > 0 then
+            size = diagnostics.put(raw, size, data[pos..<stop])
+            fail syntax.no_room when size > lenof raw
+            message = raw[0..<size]
+        end if
         if structured then
-            try structured_report(o, code, line[skip + 8..<lenof line], warning and action <> deny, action == deny,
+            try structured_report(o, code, message, warning and action <> deny, action == deny,
                                   sites[first..<index], data[body..<at])
             continue
         end if

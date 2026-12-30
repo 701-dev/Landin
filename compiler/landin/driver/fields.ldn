@@ -111,7 +111,7 @@ argument_label_report: (w: checking.table, index: usize, out: hosted.output) -> 
     try field_instance(w, context, out)
     try hosted.append(out, "\n")
     if not duplicate then
-        try suggest_label(w, out, context.secondary, routine_word(w, context.primary))
+        try suggest_label(w, issue, out, context.secondary, routine_word(w, context.primary))
     end if
 end argument_label_report
 

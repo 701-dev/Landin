@@ -338,7 +338,7 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_shared_field then
         n = try describe(d, "a field names one thing: declare each name on its own line", "", "D1656: one name per declaration; a parameter, result or payload list keeps its own form", "", "", 0)
-        if issue.exact <> 0 then n = help(d.out, n, "declare each name on its own line", false) end if
+        if not d.formatting and issue.exact <> 0 then try split_declaration(d) n = help(d.out, n, "declare each name on its own line", false) end if
         return
     end if
     if site == parser.at_empty_returns then
@@ -383,7 +383,7 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_anonymous then
         n = try describe(d, "a function is declared by name", "", "D1654: there are no anonymous functions; declare the function and pass its name, which means the same, since an anonymous function captured nothing", "", "", 0)
-        n = named_function(d, n)
+        if not d.formatting then n = try named_function(d, n) end if
         return
     end if
     if site == parser.at_body_open then
@@ -472,7 +472,8 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_short_struct then
         n = try describe(d, "a struct type is declared with `struct` and `end`", "", "D1657: the parenthesised field list is a parameter, result or payload list; a struct type is `struct`, a field a line, and `end`", "", "", 0)
-        if can_expand_struct(d) then
+        if not d.formatting and can_expand_struct(d) then
+            try expand_struct(d)
             n = help(d.out, n, "declare the struct with `struct` and `end`", false)
         end if
         return
@@ -639,7 +640,7 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_shared_atom then
         n = try describe(d, "an atom declaration names one atom: declare each name on its own line", "", "D1656: one name per declaration; a parameter, result or payload list keeps its own form", "", "", 0)
-        if issue.exact <> 0 then n = help(d.out, n, "declare each name on its own line", false) end if
+        if not d.formatting and issue.exact <> 0 then try split_declaration(d) n = help(d.out, n, "declare each name on its own line", false) end if
         return
     end if
     if site == parser.at_shared_declaration then
@@ -708,19 +709,6 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_loop_value then
         n = try describe(d, "a loop is a statement and gives no value", "a value given here", "D1651: write the result to a mutable local or the named result and leave with a plain `break`, or return it from a function of its own", "", "", 0)
-        --  A direct assignment or typed binding names the place
-        --  each value-carrying break would need to write.
-        i := parser.token_from(d.seq, issue.first)
-        if i >= 2 and d.seq[i - 1].kind == scanner.equal then
-            mut name := i - 2
-            if name >= 2 and d.seq[name - 1].kind == scanner.colon then name -= 2 end if
-            token := d.seq[name]
-            if token.kind == scanner.identifier then
-                n = put(d.out, n, "  = help: write the loop as a statement that assigns `")
-                n = escaped(d.out, n, d.snap.text[token.first..<token.limit])
-                n = put(d.out, n, "` before each plain `break`\n")
-            end if
-        end if
         return
     end if
     if site == parser.at_keyword then
@@ -777,7 +765,7 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_unnamed_operand then
         n = try describe(d, "assembly names its operands", "", "D1662: the positional value stood for `inout value: u32 at r0 = value`; write that operand", "", "", 0)
-        if issue.exact <> 0 then n = help(d.out, n, "write the value as the operand it stood for, `inout value: u32 at r0`", false) end if
+        if not d.formatting and issue.exact <> 0 then name_operand(d) n = help(d.out, n, "write the value as the operand it stood for, `inout value: u32 at r0`", false) end if
         return
     end if
     if site == parser.at_grouped_else then
@@ -906,7 +894,7 @@ syntax_report: (d: detail) -> (n: usize) ! syntax.no_room =
     end if
     if site == parser.at_shared_local then
         n = try describe(d, "a binding names one thing: declare each name on its own line", "", "D1656: one name per declaration; a parameter, result or payload list keeps its own form", "", "", 0)
-        if issue.exact <> 0 then n = help(d.out, n, "declare each name on its own line", false) end if
+        if not d.formatting and issue.exact <> 0 then try split_declaration(d) n = help(d.out, n, "declare each name on its own line", false) end if
         return
     end if
     if site == parser.at_public_option then

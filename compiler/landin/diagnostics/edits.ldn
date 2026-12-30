@@ -193,12 +193,15 @@ public revised: (out: []mut u8, at: usize, snap: sources.snapshot, issue: parser
         size = try repair_help_text(buf, text, seq, low, choices[i])
         guess: bool = issue.exact == 0 or choices[i].kind <> parser.deleted
         n = help(out, n, buf[0..<size], guess)
+        edit := try parser.materialize(text, seq, choices[i], buf)
+        if guess then suggest(edit.first, edit.limit, buf[edit.start..<edit.stop])
+        elsif i == 0 then exact_edit(edit.first, edit.limit, buf[edit.start..<edit.stop]) end if
         inc i
     end while
 end revised
 
 --  D1654. A name lifted before its holder must be fresh in the file.
-named_function: (d: detail, at: usize) -> (n: usize) =
+named_function: (d: detail, at: usize) -> (n: usize) ! syntax.no_room =
     n = at
     return when d.issue.inside == 0 or d.issue.stopped == 0 or d.seq[d.issue.stopped - 1].kind <> scanner.kw_end
     holder := d.seq[d.issue.inside - 1]
@@ -224,6 +227,7 @@ named_function: (d: detail, at: usize) -> (n: usize) =
             end if
         end for
         if not taken then
+            try lift(d, buffer[0..<size])
             n = put(d.out, n, "  = help: declare the function as `")
             n = put(d.out, n, buffer[0..<size])
             n = put(d.out, n, "` and pass it by name\n")

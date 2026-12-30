@@ -21,6 +21,7 @@ detail: type = struct
     assignment: bool
     call_result: bool
     simple_loop: bool
+    formatting: bool
 end detail
 
 report_note: (out: []mut u8, at: usize, value: []u8) -> (n: usize) =
@@ -63,6 +64,12 @@ expand: (d: detail, at: usize, pattern: []u8) -> (n: usize) =
             inc i
             mut tok: scanner.token = d.primary
             if pattern[i] == 116 then
+                if d.formatting then
+                    n = put(d.out, n, "T")
+                    start = i + 1
+                    inc i
+                    continue
+                end if
                 --  D1661 quotes the complete aliased type before range.
                 stop := parser.token_from(d.seq, d.issue.first)
                 mut equals := parser.token_from(d.seq, d.issue.opener)
@@ -143,8 +150,10 @@ describe: (d: detail, message: []u8, because: []u8, explanation: []u8, more: []u
     end if
     if lenof fix > 0 then
         if guess == 0 then
+            try exact_syntax(d)
             n = put(out, n, "  = help: ")
         else
+            try syntax_suggestion(d)
             n = put(out, n, "  = help (guess): ")
         end if
         n = expand(d, n, fix)
@@ -159,6 +168,7 @@ describe: (d: detail, message: []u8, because: []u8, explanation: []u8, more: []u
         elsif next.kind == scanner.identifier then
             near: bool = (parser.near_keyword(snap.text[next.first..<next.limit], word[0..<used]) else false)
             if near then
+                suggest(next.first, next.limit, word[0..<used])
                 n = put(out, n, "  = help (guess): did you mean `")
                 n = put(out, n, word[0..<used])
                 n = put(out, n, "`?\n")
@@ -173,11 +183,14 @@ typo: (d: detail, word: []u8) -> (n: usize) =
     n = expand(d, d.at, "`%p` may be a misspelling of `")
     n = put(out, n, word)
     n = put(out, n, "`\n")
-    n = label(out, n, d.snap, issue.first, issue.limit, "")
+    if issue.first <> issue.related or issue.limit <> issue.until then
+        n = label(out, n, d.snap, issue.first, issue.limit, "")
+    end if
     if issue.until > issue.related then
         n = label(out, n, d.snap, issue.related, issue.until, "found after this word")
     end if
     n = report_note(out, n, "[1760]: check the leading keyword; the offered respelling is a guess")
+    suggest(issue.first, issue.limit, word)
     n = put(out, n, "  = help (guess): did you mean `")
     n = put(out, n, word)
     n = put(out, n, "`?\n")
@@ -192,7 +205,7 @@ token_near: (seq: []scanner.token, index: usize) -> (tok: scanner.token) =
     end if
 end token_near
 
-write_issue: (out: []mut u8, at: usize, snap: sources.snapshot, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issue: parser.report, choices: []parser.line_edit) -> (n: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+write_issue: (out: []mut u8, at: usize, snap: sources.snapshot, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issue: parser.report, choices: []parser.line_edit, formatting: bool) -> (n: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
     entry: row = lookup(issue.code)
     fail syntax.invalid_tree when entry.code == 0 or entry.retired <> 0 or issue.limit > lenof snap.text or issue.first > issue.limit
     if entry.warning <> 0 then
@@ -216,7 +229,7 @@ write_issue: (out: []mut u8, at: usize, snap: sources.snapshot, seq: []scanner.t
     following: scanner.token = token_near(seq, i + 1)
     after_next: scanner.token = token_near(seq, i + 2)
     mut movable: bool = false
-    if issue.reason == parser.misplaced_import then
+    if not formatting and issue.reason == parser.misplaced_import then
         mut buffer: [131072]u8 = zeroed
         move: parser.relocation = try parser.import_move(snap.text, seq, faults, store, t, issue, buffer)
         movable = move.size > 0
@@ -234,13 +247,14 @@ write_issue: (out: []mut u8, at: usize, snap: sources.snapshot, seq: []scanner.t
             inc j
         end while
     end if
-    d: detail = (out: out, at: n, snap: snap, issue: issue, seq: seq, choices: choices, primary: primary, owner: owner, following: following, after_next: after_next, movable: movable, assignment: assignment, call_result: call_result, simple_loop: simple_loop)
+    d: detail = (out: out, at: n, snap: snap, issue: issue, seq: seq, choices: choices, primary: primary, owner: owner, following: following, after_next: after_next, movable: movable, assignment: assignment, call_result: call_result, simple_loop: simple_loop, formatting: formatting)
     if issue.reason == parser.foreign_spelling then
         n = try foreign_report(d)
     elsif issue.reason == parser.leading_typo then
         n = try suggest_leader(d)
     else
         n = try syntax_report(d)
+        if issue.site == parser.at_loop_value and not formatting then n = try loop_edit(d, store, t, n) end if
     end if
 end write_issue
 
@@ -259,6 +273,10 @@ end earlier
 --  Render the combined report for one source. Stable ordering uses a
 --  permutation so the original trial positions remain usable afterwards.
 public render: (snap: sources.snapshot, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []parser.report, fixes: []parser.line_edit, order: []mut usize, out: []mut u8) -> (size: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
+    size = try append_report(snap, seq, faults, store, t, issues, fixes, order, out, 0, false)
+end render
+
+public append_report: (snap: sources.snapshot, seq: []scanner.token, faults: []scanner.fault, store: syntax.forest, t: syntax.tree, issues: []parser.report, fixes: []parser.line_edit, order: []mut usize, out: []mut u8, offset: usize, formatting: bool) -> (size: usize) ! syntax.no_room | syntax.invalid_tree | scanning.full =
     fail syntax.no_room when lenof issues > lenof order or lenof issues > lenof fixes / 3 or lenof out < 128
     fail syntax.invalid_tree when t.source <> snap.id or lenof seq == 0
     mut i: usize = 0
@@ -272,16 +290,16 @@ public render: (snap: sources.snapshot, seq: []scanner.token, faults: []scanner.
         inc i
     end while
     i = 0
-    size = 0
+    size = offset
     while i < lenof issues and size <= lenof out do
         j: usize = order[i]
         start: usize = j * 3
         stop: usize = start + issues[j].fixes
-        size = try write_issue(out, size, snap, seq, faults, store, t, issues[j], fixes[start..<stop])
+        size = try write_issue(out, size, snap, seq, faults, store, t, issues[j], fixes[start..<stop], formatting)
         inc i
     end while
     size = finish(out, size)
-end render
+end append_report
 
 suggest_leader: (d: detail) -> (n: usize) ! scanning.full | syntax.no_room =
     word: []u8 = d.snap.text[d.primary.first..<d.primary.limit]
