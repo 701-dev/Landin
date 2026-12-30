@@ -43,8 +43,9 @@ instructions the ESP32 lacks. Build for the chip you run on.
   variadic C routine needs a fixed-arity C wrapper.
 - **Interrupts:** handlers run with ordinary interrupts masked, and
   nested handlers are not claimed.
-- **Debugging:** `--debug=lines` writes line tables; `--debug=none` is
-  the default.
+- **Debugging** defaults to `--debug=none`. Use `--debug=lines` for
+  DWARF source rows. The Xtensa assembler does not accept call frame
+  directives, so these rows provide no unwind table.
 - **The link** needs Espressif's GCC for the chip: unless `--toolchain`
   names one, `xtensa-esp32-elf-gcc` at `xtensa-esp32` and
   `xtensa-esp32s3-elf-gcc` at `xtensa-esp32s3`, from Espressif's

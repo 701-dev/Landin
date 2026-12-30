@@ -2525,6 +2525,12 @@ through C, module bindings, interrupts, a switch to a prepared stack
 and back, and the trap when the firmware entry returns. The separate
 [placement comparison](../compiler/landin/firmware_cases.py) covers the
 shipped device and emulator descriptions for these two targets.
+The [Xtensa comparison](../compiler/landin/xtensa_cases.py) selects
+word operations and naked reset stages, links LX6 and LX7 images and
+checks the interrupt result in QEMU. The [machine comparison](../compiler/landin/xtmachine_cases.py)
+also exercises spills, register windows and long branches. The
+[ESP writer and reader](../compiler/landin/esp_cases.py) compare ROM
+images for ESP32, ESP32-S3, ESP32-C3 and ESP32-C5.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD
