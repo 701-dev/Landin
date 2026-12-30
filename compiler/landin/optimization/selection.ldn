@@ -349,6 +349,18 @@ selection_recurs: (s: selection_body, head: usize, condition: usize) -> (yes: bo
     yes = false
 end selection_recurs
 
+--  A hidden destination gives the instruction itself a none result.
+--  Consult the declared result of the function value or resolved entry.
+selection_returns_none: (s: selection_body, call: lowering.instruction) -> (yes: bool) =
+    if call.op == 67 and call.payload <> 0 then
+        signature := checking.signature_node(s.w, usize(call.payload))
+        yes = checking.child(s.w, signature, 1) == 0
+    else
+        target := read_place_target(s.w, s.t, s.r, call)
+        yes = target <> 0 and s.t.items[target - 1].kind == 3 and s.t.items[target - 1].diverges == 0
+    end if
+end selection_returns_none
+
 selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (plan: selection_plan) =
     plan = zeroed
     plan.reason = 1
@@ -382,7 +394,7 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
         for site in part.start..<condition do
             call := selection_code(s, site)
             if call.extra <> 0 and (call.op == lowering.call or call.op == 67) then
-                return when call.op == 67 or s.t.items[usize(call.payload) - 1].kind <> 3
+                return when not selection_returns_none(s, call)
             end if
         end for
     end if
