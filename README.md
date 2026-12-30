@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.372 — Projects and package resolution.**
+**Next roadmap item: R37.373 — Module and project tests (planned).**
 
 ## Questions, bugs and ideas
 

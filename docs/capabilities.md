@@ -2601,6 +2601,13 @@ preserve the existing product and source map. Both drivers also pass
 including target levels, static imports, link plans and failed firmware
 links.
 
+The independent driver can [start and build projects](../roadmap/inputs/backends.md#projects-and-package-resolution).
+It implements `init`, `add`, `tree`, `fetch` and `build`. A build checks
+the declared dependencies, applies the selected profile and command-line
+overrides, and reads remote packages offline from verified trees.
+The comparison with Ada includes local packages, Git tags, conflicting
+versions, a damaged cache, vendoring and recovery after a failed write.
+
 The independent driver can [format and repair sources](../roadmap/inputs/backends.md#source-formatting-and-exact-fixes).
 `fmt` walks directories, checks the layout or prints a single file.
 Before rewriting a file, it checks that the result parses and retains

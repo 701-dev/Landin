@@ -3236,3 +3236,53 @@ up to 32,768 edits and shares the diagnostic string and label limits
 above. The comparison covers recorded repairs and selected damaged
 inputs. [Other damaged inputs](../register/SR-4960.md) can still produce
 different reports, recovered trees and edits to closing names.
+
+### Projects and package resolution
+
+At `058dda2fd` the [project comparison](../../compiler/landin/project_cases.py)
+ran 58 command pairs on Linux x86-64. The commands agreed on exit
+status, standard output and standard error. All nine program runs
+matched, including the greeting printed by the program that `init`
+wrote. Eight executables matched byte for byte. In the greeting
+program, the code for `misused` has a different length. Both images
+define the same global symbols with the same kinds.
+
+Use the [driver build](#installed-and-contributed-commands) above,
+then run this in the same pinned shell with Git, nm and strace.
+
+```sh
+python3 compiler/landin/project_cases.py --refine "$refine" \
+    --driver "$out/pairs/independent" "$out/projects"
+```
+
+The two drivers use separate working directories and one set of tags.
+Git redirects the example host to local repositories. Each step records
+the streams, status and a tree listing with file modes, link targets and
+SHA-256 sums. The comparison checks the bare repositories by reference
+name and object identity because Git can pack the same objects in
+different ways. It retains each program before running it and compares
+the global definitions by name and kind. It reports byte differences
+separately.
+
+The local builds cover package roots, a cycle, a transitive import,
+a nested package and a command-line override of a profile option.
+The remote builds cover a fresh fetch, a cached rebuild, an update,
+conflicting major versions and a local replacement. The last build
+reads the vendor tree with the cache removed. Editing a vendored
+source makes the next build fail verification.
+
+An interrupt at the project lock returns 130. The comparison also
+injects an I/O error at the lock and at each of three renames in
+separate runs. After failure to move the old vendor tree aside,
+install its replacement or publish the new lock, the old tree and
+lock still agree. A failed `add` restores the manifest. The
+[native CLI tests](../../scripts/tests/test_cli_native.py) also cover
+an edit during that fetch, links through the staging directories,
+simultaneous writers, SHA-256 repositories and a firmware profile.
+
+The [project loader](../../compiler/landin/projects/graph.ldn) uses the
+driver's filesystem and process interfaces. A command has space for
+256 packages, 65,536 manifest statements and 128 MiB of retained text
+and paths. The implementation uses a separate 64 MiB buffer for file
+contents while checking a fetched tree. The driver still uses the
+bootstrap compiler to build itself for this comparison.
