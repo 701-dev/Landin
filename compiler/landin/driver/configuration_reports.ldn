@@ -188,6 +188,11 @@ fixed_report: (cfg: modules.request, t: syntax.tree, id: usize, issue: modules.i
                 try module_note(o, "[1530]/D202: the option value must fit its declared scalar type on the selected target")
                 return
             end for
+            try module_message(o, snap, issue, "this fixed arithmetic result overflows the mathematical range", "D139: every mathematical fixed-expression intermediate must remain representable")
+            return
+        elsif issue.code == 306 then
+            try module_message(o, snap, issue, "this fixed-expression divisor is zero", "[1950]: an operand the operation cannot take is refused where the compiler knows it")
+            return
         end if
         mut message: [4096]u8 = zeroed
         n := diagnostics.rule_text(issue.code, message)

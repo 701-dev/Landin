@@ -96,12 +96,57 @@ memory_report: (w: checking.table, index: usize, errors: hosted.output) -> (hand
     handled = true
 end memory_report
 
+stack_argument: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    context := w.contexts[index]
+    call := context.secondary
+    return when call == 0 or w.store.items[call - 1].kind <> syntax.k_call
+    head := checking.child(w, call, 1)
+    return when head == 0 or w.store.items[head - 1].kind <> syntax.k_member_selection
+    op := routine_word(w, head)
+    prepare := modules.same(op, "stack_prepare")
+    return when not prepare and not modules.same(op, "stack_switch")
+    issue := w.issues[index]
+    if issue.code == 301 then
+        return when prepare or context.expected <> 16
+        try hosted.append(errors, "error[L0301]: this is ")
+        try evidence_shown(usize(context.actual), errors)
+        try routine_message(w, issue, errors, " and `usize` belongs here", "the stack pointer the switch resumes",
+            "[1890]: these types must agree, with no implicit conversion; [0310]: write T(value) where an explicit conversion exists")
+        handled = true
+        return
+    end if
+    mut message: []u8 = ""
+    if context.primary == head then
+        message = if prepare then "compiler.stack_prepare takes 3 arguments" else "compiler.stack_switch takes 2 arguments" end if
+    elsif context.primary == checking.child(w, call, 2) then
+        ref := w.rows[w.rows[context.primary].typed]
+        if prepare then
+            message = if ref.kind == checking.slice and w.rows[ref.element].kind == 6 and ref.view == 0 then "a prepared stack needs mutable permission, []mut u8" else "a prepared stack is a []mut u8 slice" end if
+        else
+            message = if ref.kind == checking.pointer and w.rows[ref.element].kind == 16 and ref.empty == 0 then "a switch's save needs mutable permission, ptr mut usize" else "a switch saves through a ptr mut usize" end if
+        end if
+    elsif prepare and context.primary == checking.child(w, call, 3) then
+        message = "a stack's entry is an ordinary (argument: usize) -> noreturn function"
+    else
+        return
+    end if
+    try hosted.append(errors, "error[L0344]: ")
+    try routine_message(w, issue, errors, message, "this stack builtin",
+        if prepare then "D450: compiler.stack_prepare takes a []mut u8 stack, an entry of type (argument: usize) -> noreturn and its usize argument" else "D450: compiler.stack_switch takes a ptr mut usize to save through and the usize stack pointer to resume" end if)
+    handled = true
+end stack_argument
+
 target_report: (w: checking.table, index: usize, r: request, errors: hosted.output) -> (handled: bool) ! failure =
     issue := w.issues[index]
     context := w.contexts[index]
     mut note: []u8 = ""
     code := issue.code
     handled = false
+    if (code == 344 or code == 301) and try stack_argument(w, index, errors) then
+        handled = true
+        return
+    end if
     if code == 344 and (context.actual == checking.cell_width or context.actual == checking.cell_exchange) then
         try hosted.append(errors, "error[L0344]: ")
         try hosted.append(errors, r.plan.target)

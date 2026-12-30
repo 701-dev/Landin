@@ -542,7 +542,7 @@ control_report: (w: checking.table, report: modules.issue, errors: hosted.output
         else
             mut label := expression_label(w, key, other, 0)
             if related >= syntax.k_negation and related <= syntax.k_logical_or then label = "this operator" end if
-            if related == syntax.k_element_index then label = "the array indexed here" end if
+            if related == syntax.k_element_index or expression_kind(w, expression_parent(w, key)) == syntax.k_element_index then label = "the array indexed here" end if
             try hosted.append(errors, "this hands back nothing, and a value belongs here")
             try flow_labels(w, issue, errors, label, "[1920]: a call of a function returning none is not a value")
         end if
@@ -556,7 +556,7 @@ control_report: (w: checking.table, report: modules.issue, errors: hosted.output
         end if
     else
         try hosted.append(errors, "this call never returns, and a value belongs here")
-        try flow_labels(w, issue, errors, "the place written here", "[0890]: this call is `noreturn`: it never returns, so it is not a value; write it as a statement of its own")
+        try flow_labels(w, issue, errors, if related == syntax.k_for_statement then "this for loop needs a collection" else "the place written here" end if, "[0890]: this call is `noreturn`: it never returns, so it is not a value; write it as a statement of its own")
     end if
 end control_report
 
