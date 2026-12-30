@@ -1,0 +1,318 @@
+import compiler/landin/syntax
+
+dispatched: (p: profile, i: usize) -> (yes: bool) =
+    yes = p.cpu == c5 or (p.cpu == hazard3 and i >= 16)
+end dispatched
+
+bound: (c: context, i: usize) -> (yes: bool) =
+    h: handler = c.handlers[i]
+    yes = admits(c.p, i) and lenof h.symbol > 0
+end bound
+
+--  A direct jump has a signed 21-bit displacement. Check the entire
+--  destination region against both ends of the table before linking.
+far: (c: context, i: usize) -> (yes: bool) =
+    p: profile = c.p
+    h: handler = c.handlers[i]
+    yes = false
+    return when not bound(c, i) or not (h.naked or dispatched(p, i))
+    mut index: usize = p.text
+    if h.placement > 0 then
+        index = h.placement - 1
+    elsif h.ramtext and not p.ram and p.boot <> esp and p.regions[p.data].executable then
+        index = p.data
+    end if
+    return when index == p.text and not copied(p, p.text)
+    r: region = p.regions[index]
+    table: u64 = vector_address(p)
+    yes = table + 4 * u64(lenof p.interrupts) > r.origin + 1048576 or r.origin + r.length >= table + 1048576
+end far
+
+slot_name: (c: context, i: usize, distant: bool) -> (s: []u8 from c) ! syntax.no_room =
+    mut prefix: []u8 = "_landin_firmware_slot_"
+    if distant then
+        prefix = "_landin_firmware_far_"
+    end if
+    s = try join(c, prefix, try num(c, u64(i)), "")
+end slot_name
+
+table: (c: context, addresses: bool) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < lenof c.p.interrupts do
+        mut target: []u8 = "_landin_firmware_unhandled"
+        if c.p.cpu == hazard3 and i == 11 then
+            target = "_landin_firmware_external"
+        elsif bound(c, i) then
+            if addresses or not (dispatched(c.p, i) or c.handlers[i].naked) then
+                target = try slot_name(c, i, false)
+            elsif far(c, i) then
+                target = try slot_name(c, i, true)
+            else
+                target = c.handlers[i].symbol
+            end if
+        end if
+        if addresses then
+            try wrap(c, ".word ", target, "\n")
+        else
+            try wrap(c, "j ", target, "\n")
+        end if
+        inc i
+    end while
+end table
+
+trap_start: (c: context, name: []u8, boundary: []u8, ordinary: bool) -> none ! syntax.no_room =
+    try wrap(c, ".balign ", boundary, "\n.type ")
+    try wrap(c, name, ", @function\n", name)
+    try write(c, ":\n")
+    if ordinary then
+        try cfi(c, ".cfi_startproc\n")
+    else
+        try cfi(c, ".cfi_startproc simple\n.cfi_return_column mepc\n.cfi_def_cfa sp, 0\n.cfi_same_value mepc\n")
+    end if
+end trap_start
+
+trap_end: (c: context, name: []u8) -> none ! syntax.no_room =
+    try cfi(c, ".cfi_endproc\n")
+    try wrap(c, ".size ", name, ", . - ")
+    try wrap(c, name, "\n", "")
+end trap_end
+
+--  Hardware-entered far jumps need t0 back before entering a naked
+--  handler. Put the restoring landing in the handler's own region.
+landing: (c: context, i: usize, name: []u8) -> none ! syntax.no_room =
+    h: handler = c.handlers[i]
+    if h.placement > 0 then
+        r: region = c.p.regions[h.placement - 1]
+        try wrap(c, ".section .landin_region.", r.name, ".")
+        if r.writable then
+            try write(c, "data.")
+        else
+            try write(c, "text.")
+        end if
+    elsif h.ramtext then
+        try write(c, ".section .ramtext.")
+    else
+        try write(c, ".section .text.")
+    end if
+    try wrap(c, "landin_far_", try num(c, u64(i)), ",\"ax\",@progbits\n")
+    try trap_start(c, name, "4", false)
+    try cfi(c, ".cfi_def_cfa_offset 16\n.cfi_offset t0, -16\n")
+    try write(c, "lw t0, 0(sp)\n")
+    try cfi(c, ".cfi_restore t0\n")
+    try write(c, "addi sp, sp, 16\n")
+    try cfi(c, ".cfi_def_cfa_offset 0\n")
+    try wrap(c, "j ", h.symbol, "\n")
+    try trap_end(c, name)
+end landing
+
+far_entries: (c: context, landings: bool) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < lenof c.p.interrupts do
+        if far(c, i) then
+            name: []u8 = try slot_name(c, i, true)
+            call: bool = dispatched(c.p, i)
+            mut target: []u8 = c.handlers[i].symbol
+            if not call then
+                target = try join(c, name, "_landing", "")
+            end if
+            if not landings then
+                try trap_start(c, name, "4", call)
+                if not call then
+                    try write(c, "addi sp, sp, -16\n")
+                    try cfi(c, ".cfi_def_cfa_offset 16\n")
+                    try write(c, "sw t0, 0(sp)\n")
+                    try cfi(c, ".cfi_offset t0, -16\n")
+                end if
+                try wrap(c, "1:\nauipc t0, %pcrel_hi(", target, ")\njr %pcrel_lo(1b)(t0)\n")
+                try trap_end(c, name)
+            elsif not call then
+                try landing(c, i, target)
+            end if
+        end if
+        inc i
+    end while
+end far_entries
+
+public trap_frame: (keeps_limit: bool) -> (n: usize) =
+    n = 64
+    if keeps_limit then
+        n = 80
+    end if
+end trap_frame
+
+reserve: (c: context, frame: []u8) -> none ! syntax.no_room =
+    try wrap(c, "addi sp, sp, -", frame, "\n")
+    if c.debug then
+        try wrap(c, ".cfi_def_cfa_offset ", frame, "\n")
+    end if
+end reserve
+
+--  A per-slot stub has already saved t0 and uses it to carry the
+--  callee into the shared tail. The common dispatchers enter directly.
+registers: (c: context, frame: []u8, restore: bool, stub: bool) -> none ! syntax.no_room =
+    names: [16][]u8 = ["ra", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7"]
+    if restore then
+        if lenof c.limit_cell > 0 then
+            try wrap(c, "lw t2, 64(sp)\nla t1, ", c.limit_cell, "\nsw t2, 0(t1)\n")
+        end if
+    elsif not stub then
+        try reserve(c, frame)
+    elsif c.debug then
+        try wrap(c, ".cfi_def_cfa_offset ", frame, "\n")
+    end if
+    mut i: usize = 0
+    while i < 16 do
+        offset: []u8 = try num(c, u64(i) * 4)
+        if restore then
+            try wrap(c, "lw ", names[i], ", ")
+            try write(c, offset)
+            try write(c, "(sp)\n")
+        elsif not stub or i <> 1 then
+            try wrap(c, "sw ", names[i], ", ")
+            try write(c, offset)
+            try write(c, "(sp)\n")
+        end if
+        if not restore and c.debug then
+            try wrap(c, ".cfi_offset ", names[i], ", ")
+            try wrap(c, offset, " - ", frame)
+            try write(c, "\n")
+        end if
+        inc i
+    end while
+    if restore then
+        try wrap(c, "addi sp, sp, ", frame, "\n")
+    elsif lenof c.limit_cell > 0 then
+        try wrap(c, "la t1, ", c.limit_cell, "\nlw t2, 0(t1)\nsw t2, 64(sp)\nsw zero, 0(t1)\n")
+    end if
+end registers
+
+dispatch: (c: context, frame: []u8) -> none ! syntax.no_room =
+    count: u64 = u64(lenof c.p.interrupts)
+    clic: bool = c.p.cpu == c5
+    mut name: []u8 = "_landin_firmware_external"
+    if clic then
+        name = "_landin_firmware_trap"
+        try trap_start(c, name, "64", false)
+    else
+        try trap_start(c, name, "4", false)
+    end if
+    try registers(c, frame, false, false)
+    if clic then
+        try write(c, "csrr t0, mcause\nbgez t0, 1f\nslli t0, t0, 20\nsrli t0, t0, 20\n")
+        try wrap(c, "li t1, ", try num(c, count), "\nbgeu t0, t1, 1f\nslli t0, t0, 2\n")
+        try write(c, "la t1, _landin_firmware_vectors\nadd t0, t0, t1\njalr t0\n")
+    else
+        mut extent: u64 = 0
+        if count > 16 then
+            extent = (count - 16) * 4
+        end if
+        try write(c, "1:\ncsrr t0, 0xbe4\nbltz t0, 2f\n")
+        try wrap(c, "li t1, ", try num(c, extent), "\nbgeu t0, t1, 3f\n")
+        try write(c, "la t1, _landin_firmware_vectors + 64\nadd t0, t0, t1\njalr t0\nj 1b\n2:\n")
+    end if
+    try registers(c, frame, true, false)
+    if clic then
+        try write(c, "mret\n1:\n")
+    else
+        try write(c, "mret\n3:\n")
+    end if
+    try registers(c, frame, true, false)
+    try write(c, "j _landin_firmware_unhandled\n")
+    try trap_end(c, name)
+end dispatch
+
+stubs: (c: context) -> none ! syntax.no_room =
+    frame: []u8 = try num(c, u64(trap_frame(lenof c.limit_cell > 0)))
+    try far_entries(c, true)
+    try write(c, ".section .text.landin_firmware_trap,\"ax\",@progbits\n")
+    mut tail: bool = false
+    mut i: usize = 0
+    while i < lenof c.p.interrupts do
+        if bound(c, i) and not c.handlers[i].naked and (c.p.cpu == c5 or not dispatched(c.p, i)) then
+            tail = true
+            name: []u8 = try slot_name(c, i, false)
+            try trap_start(c, name, "4", false)
+            try reserve(c, frame)
+            try write(c, "sw t0, 4(sp)\n")
+            if c.debug then
+                try wrap(c, ".cfi_offset t0, 4 - ", frame, "\n")
+            end if
+            try wrap(c, "la t0, ", c.handlers[i].symbol, "\nj _landin_firmware_interrupt\n")
+            try trap_end(c, name)
+        end if
+        inc i
+    end while
+    try far_entries(c, false)
+    if tail then
+        try trap_start(c, "_landin_firmware_interrupt", "4", false)
+        try registers(c, frame, false, true)
+        try write(c, "jalr t0\n")
+        try registers(c, frame, true, false)
+        try write(c, "mret\n")
+        try trap_end(c, "_landin_firmware_interrupt")
+    end if
+    if c.p.cpu == c5 or c.p.cpu == hazard3 then
+        try dispatch(c, frame)
+    end if
+end stubs
+
+unhandled: (c: context) -> none ! syntax.no_room =
+    try write(c, ".section .text.landin_firmware_unhandled,\"ax\",@progbits\n.balign 4\n.globl _landin_firmware_unhandled\n")
+    try write(c, ".type _landin_firmware_unhandled, @function\n_landin_firmware_unhandled:\n")
+    try cfi(c, ".cfi_startproc simple\n.cfi_def_cfa sp, 0\n.cfi_undefined ra\n")
+    try write(c, "csrw mscratch, t0\nla t0, _landin_firmware_trap_cause\nsw sp, 12(t0)\n")
+    try write(c, "csrr sp, mcause\nsw sp, 0(t0)\ncsrr sp, mepc\nsw sp, 4(t0)\ncsrr sp, mtval\nsw sp, 8(t0)\n")
+    try write(c, "lw sp, 16(t0)\naddi sp, sp, 1\nsw sp, 16(t0)\nlw sp, 12(t0)\ncsrr t0, mscratch\ncsrci mstatus, 8\n1:\nwfi\nj 1b\n")
+    try trap_end(c, "_landin_firmware_unhandled")
+    try write(c, ".section .bss.landin_firmware_trap,\"aw\",@nobits\n.balign 4\n")
+    cells: [5][]u8 = ["cause", "pc", "value", "sp", "count"]
+    mut i: usize = 0
+    while i < 5 do
+        name: []u8 = try join(c, "_landin_firmware_trap_", cells[i], "")
+        try wrap(c, ".globl ", name, "\n")
+        try wrap(c, ".type ", name, ", @object\n")
+        try wrap(c, ".size ", name, ", 4\n")
+        try wrap(c, name, ":\n", ".zero 4\n")
+        inc i
+    end while
+end unhandled
+
+riscv: (c: context) -> none ! syntax.no_room =
+    try write(c, ".section .text.landin_entry,\"ax\",@progbits\n.option push\n.option norvc\n.option norelax\n.balign 4\n")
+    try write(c, ".globl _landin_firmware_entry\n.type _landin_firmware_entry, @function\n_landin_firmware_entry:\n")
+    try wrap(c, "j ", reset_target(c.p), "\n.size _landin_firmware_entry, 4\n")
+    try write(c, ".section .isr_vector,\"ax\",@progbits\n.balign 4\n.globl _landin_firmware_vectors\n")
+    try write(c, ".type _landin_firmware_vectors, @function\n_landin_firmware_vectors:\n")
+    try table(c, false)
+    try write(c, ".size _landin_firmware_vectors, . - _landin_firmware_vectors\n.option pop\n")
+    if c.p.cpu == c5 then
+        try write(c, ".section .text.landin_firmware_vector_addresses,\"ax\",@progbits\n.balign 64\n")
+        try write(c, ".globl _landin_firmware_vector_addresses\n.type _landin_firmware_vector_addresses, @object\n")
+        try write(c, "_landin_firmware_vector_addresses:\n")
+        try table(c, true)
+        try write(c, ".size _landin_firmware_vector_addresses, . - _landin_firmware_vector_addresses\n")
+    end if
+    try block(c)
+    try stubs(c)
+    try write(c, ".section .text.landin_reset,\"ax\",@progbits\n.balign 4\n.globl _landin_firmware_reset\n")
+    try write(c, ".type _landin_firmware_reset, @function\n_landin_firmware_reset:\n")
+    try cfi(c, ".cfi_startproc simple\n.cfi_def_cfa sp, 0\n.cfi_undefined ra\n")
+    try write(c, "csrci mstatus, 8\n")
+    if c.p.cpu == c5 then
+        try write(c, "la t0, _landin_firmware_trap\nori t0, t0, 3\ncsrw mtvec, t0\n")
+        try write(c, "la t0, _landin_firmware_vector_addresses\ncsrw 0x307, t0\n")
+    else
+        try write(c, "la t0, _landin_firmware_vectors\nori t0, t0, 1\ncsrw mtvec, t0\n")
+    end if
+    try write(c, "la sp, _landin_firmware_stack_top\n")
+    try memory(c)
+    try wrap(c, "fence rw, rw\nfence.i\ncsrsi mstatus, 8\ncall ", c.entry, "\n")
+    try write(c, ".globl _landin_firmware_returned\n_landin_firmware_returned:\n")
+    if lenof c.panic > 0 then
+        try wrap(c, "li a0, ", try num(c, u64(c.unreachable)), "\nli a1, 0\ncall ")
+        try wrap(c, c.panic, "\n", "")
+    end if
+    try write(c, "unimp\nj _landin_firmware_returned\n")
+    try trap_end(c, "_landin_firmware_reset")
+    try unhandled(c)
+end riscv

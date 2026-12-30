@@ -1,0 +1,125 @@
+import compiler/landin/syntax
+
+--  Both reset paths walk exactly the sections the script placed. The
+--  ordinary data and RAM-code copies retain their own local labels.
+initialize: (c: context, stem: []u8, clear: bool, loop_id: []u8, done: []u8) -> none ! syntax.no_room =
+    return when c.p.ram and not clear
+    if c.p.cpu >= hazard3 then
+        if not clear then
+            try wrap(c, "la a0, ", stem, "_load\n")
+        end if
+        try wrap(c, "la a1, ", stem, "_start\n")
+        try wrap(c, "la a2, ", stem, "_end\n")
+        if clear then
+            try write(c, "1:\nbgeu a1, a2, 2f\nsb zero, 0(a1)\n")
+        else
+            try write(c, "beq a0, a1, 2f\n1:\nbgeu a1, a2, 2f\nlbu a3, 0(a0)\nsb a3, 0(a1)\naddi a0, a0, 1\n")
+        end if
+        try write(c, "addi a1, a1, 1\nj 1b\n2:\n")
+        return
+    end if
+    if not clear then
+        try wrap(c, "ldr r0, =", stem, "_load\n")
+    end if
+    try wrap(c, "ldr r1, =", stem, "_start\n")
+    try wrap(c, "ldr r2, =", stem, "_end\n")
+    if clear then
+        try write(c, "movs r3, #0\n")
+    else
+        try wrap(c, "cmp r0, r1\nbeq ", done, "f\n")
+    end if
+    try wrap(c, loop_id, ":\ncmp r1, r2\nbcs ", done)
+    try write(c, "f\n")
+    if clear then
+        try write(c, "strb r3, [r1]\n")
+    else
+        try write(c, "ldrb r3, [r0]\nstrb r3, [r1]\nadds r0, #1\n")
+    end if
+    try wrap(c, "adds r1, #1\nb ", loop_id, "b\n")
+    try wrap(c, done, ":", "\n")
+end initialize
+
+memory: (c: context) -> none ! syntax.no_room =
+    p: profile = c.p
+    if copied(p, p.text) or copied(p, p.rodata) then
+        try write(c, "_landin_firmware_image_copy:\n")
+        if copied(p, p.text) then
+            try initialize(c, "_landin_firmware_text", false, "8", "9")
+        end if
+        if copied(p, p.rodata) then
+            try initialize(c, "_landin_firmware_rodata", false, "8", "9")
+        end if
+        try write(c, "_landin_firmware_image_copied:\n")
+    end if
+    try initialize(c, "_landin_firmware_data", false, "1", "2")
+    try initialize(c, "_landin_firmware_ramtext", false, "6", "7")
+    try initialize(c, "_landin_firmware_bss", true, "3", "4")
+    mut i: usize = 0
+    while i < lenof p.regions do
+        r: region = p.regions[i]
+        if c.used[i] and r.writable then
+            try initialize(c, try join(c, "_landin_firmware_region_", r.name, "_data"), false, "8", "9")
+            try initialize(c, try join(c, "_landin_firmware_region_", r.name, "_bss"), true, "8", "9")
+        end if
+        inc i
+    end while
+end memory
+
+reset_target: (p: profile) -> (s: []u8) =
+    s = "_landin_firmware_reset"
+    if p.stage and p.boot <> boot2 then
+        s = "_landin_firmware_reset_stage"
+    end if
+end reset_target
+
+block: (c: context) -> none ! syntax.no_room =
+    return when c.p.boot <> image_block
+    if c.p.cpu >= hazard3 then
+        try write(c, ".section .embedded_block,\"a\",@progbits\n.balign 4\n.globl _landin_firmware_image_block\n")
+        try write(c, ".type _landin_firmware_image_block, @object\n_landin_firmware_image_block:\n")
+        try write(c, ".word 0xffffded3\n.word 0x11010142\n.word 0x1ff\n.word 0x0\n.word 0xab123579\n")
+        try write(c, ".size _landin_firmware_image_block, . - _landin_firmware_image_block\n")
+    else
+        try write(c, "\t.section .embedded_block,\"a\",%progbits\n\t.balign 4\n\t.globl _landin_firmware_image_block\n")
+        try write(c, "\t.type _landin_firmware_image_block, %object\n_landin_firmware_image_block:\n")
+        try write(c, "\t.word 0xffffded3\n\t.word 0x10210142\n\t.word 0x1ff\n\t.word 0x0\n\t.word 0xab123579\n")
+        try write(c, "\t.size _landin_firmware_image_block, . - _landin_firmware_image_block\n")
+    end if
+end block
+
+cfi: (c: context, text: []u8) -> none ! syntax.no_room =
+    if c.debug then
+        try write(c, text)
+    end if
+end cfi
+
+public startup: (c: context) -> none ! syntax.no_room =
+    if c.p.cpu >= hazard3 then
+        try riscv(c)
+    else
+        try cortex(c)
+    end if
+end startup
+
+--  The description owns the naked body. An SRAM layout omits boot2
+--  entirely, but keeps supply and watchdog stages before reset.
+public stage_start: (c: context) -> none ! syntax.no_room =
+    return when not c.p.stage
+    if c.p.boot == boot2 then
+        try write(c, "\t.section .boot2,\"ax\",%progbits\n\t.globl _landin_firmware_boot2\n_landin_firmware_boot2:\n")
+    elsif c.p.cpu >= hazard3 then
+        try write(c, "\t.section .text.landin_firmware_reset_stage,\"ax\",@progbits\n\t.balign 4\n")
+        try write(c, "\t.globl _landin_firmware_reset_stage\n_landin_firmware_reset_stage:\n")
+    else
+        try write(c, "\t.section .text.landin_firmware_reset_stage,\"ax\",%progbits\n")
+        try write(c, "\t.globl _landin_firmware_reset_stage\n\t.balign 2\n\t.thumb_func\n_landin_firmware_reset_stage:\n")
+    end if
+end stage_start
+
+public stage_end: (c: context) -> none ! syntax.no_room =
+    --  Leave an oversized stage unpadded for the object-size diagnostic.
+    if c.p.boot == boot2 then
+        try write(c, "\t.size _landin_firmware_boot2, . - _landin_firmware_boot2\n")
+        try write(c, "\t.space (252 - (. - _landin_firmware_boot2)) & ((. - _landin_firmware_boot2) <= 252)\n\t.word 0\n")
+    end if
+end stage_end

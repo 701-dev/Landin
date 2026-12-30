@@ -1,0 +1,380 @@
+import compiler/landin/syntax
+
+--  RV32 ROMs load every PT_LOAD. Explicit segments keep ELF headers
+--  out of the image. Cortex-M uses the linker's default segments.
+segment: (c: context, name: []u8) -> none ! syntax.no_room =
+    if c.p.cpu >= hazard3 then
+        try write(c, " :")
+        try write(c, name)
+    end if
+end segment
+
+regions: (c: context) -> none ! syntax.no_room =
+    p: profile = c.p
+    if p.cpu >= hazard3 then
+        try write(c, "OUTPUT_FORMAT(\"elf32-littleriscv\")\nOUTPUT_ARCH(riscv)\nENTRY(_landin_firmware_entry)\n")
+    else
+        try write(c, "OUTPUT_FORMAT(\"elf32-littlearm\")\nOUTPUT_ARCH(arm)\nENTRY(_landin_firmware_reset)\n")
+    end if
+    try write(c, "MEMORY {\n")
+    mut i: usize = 0
+    while i < lenof p.regions do
+        r: region = p.regions[i]
+        try wrap(c, "  ", r.name, " (r")
+        if r.writable then
+            try write(c, "w")
+        end if
+        if r.executable then
+            try write(c, "x")
+        end if
+        try wrap(c, ") : ORIGIN = ", try num(c, r.origin), ", LENGTH = ")
+        try write(c, try num(c, r.length))
+        try write(c, "\n")
+        inc i
+    end while
+    try write(c, "}\n")
+    if p.cpu >= hazard3 then
+        try write(c, "PHDRS {\n  image PT_LOAD;\n  text PT_LOAD;\n")
+        if p.text <> p.rodata then
+            try write(c, "  rodata PT_LOAD;\n")
+        end if
+        try write(c, "  data PT_LOAD;\n  bss PT_LOAD;\n")
+        i = 0
+        while i < lenof p.regions do
+            if c.used[i] then
+                r: region = p.regions[i]
+                try wrap(c, "  region_", r.name, "")
+                if r.writable then
+                    try wrap(c, "_data PT_LOAD;\n  region_", r.name, "_bss")
+                end if
+                try write(c, " PT_LOAD;\n")
+            end if
+            inc i
+        end while
+        try write(c, "}\n")
+    end if
+    stack: []u8 = p.regions[p.stack].name
+    try wrap(c, "_landin_firmware_stack_top = ORIGIN(", stack, ") + LENGTH(")
+    try wrap(c, stack, ");\n", "_landin_firmware_stack_bottom = _landin_firmware_stack_top - ")
+    try wrap(c, try num(c, p.reserved), ";\n", "SECTIONS {\n")
+end regions
+
+--  A zero address represents absence. Outside the table's region, leave
+--  the first eight bytes free even when earlier sections were empty.
+skip_zero: (c: context, i: usize) -> none ! syntax.no_room =
+    if i <> c.p.vectors and c.p.regions[i].origin == 0 then
+        try write(c, " . = . + (ABSOLUTE(.) < 8 ? 8 - ABSOLUTE(.) : 0);")
+    end if
+end skip_zero
+
+load_from: (c: context) -> none ! syntax.no_room =
+    if not c.p.ram then
+        try write(c, " AT> ")
+        try write(c, c.p.regions[image_region(c.p)].name)
+    end if
+end load_from
+
+entry_address: (c: context) -> none ! syntax.no_room =
+    p: profile = c.p
+    r: region = p.regions[p.vectors]
+    if p.cpu < hazard3 and p.ram and vector_address(p) <> r.origin then
+        try write(c, try num(c, vector_address(p)))
+    else
+        try wrap(c, "ORIGIN(", r.name, ")")
+        if p.boot == boot2 then
+            try write(c, " + 256")
+        end if
+    end if
+end entry_address
+
+boot_sections: (c: context) -> none ! syntax.no_room =
+    p: profile = c.p
+    v: []u8 = p.regions[p.vectors].name
+    if p.boot == boot2 then
+        try wrap(c, "  .boot2 ORIGIN(", v, ") : { KEEP(*(.boot2)) } > ")
+        try write(c, v)
+        try write(c, "\n")
+    end if
+    if p.cpu >= hazard3 then
+        try write(c, "  .landin_entry ")
+        try entry_address(c)
+        try wrap(c, " : { KEEP(*(.text.landin_entry)) } > ", v, " :image\n  .isr_vector ")
+        try write(c, try num(c, vector_address(p)))
+    else
+        try write(c, "  .isr_vector ")
+        try entry_address(c)
+    end if
+    try wrap(c, " : { KEEP(*(.isr_vector)) } > ", v, "\n")
+    if p.boot == image_block then
+        try wrap(c, "  .embedded_block : { KEEP(*(.embedded_block)) } > ", v, "\n")
+    end if
+    if copied(p, p.text) then
+        try write(c, "  .landin_boot : { *(.text.landin_firmware_reset_stage) *(.text.landin_firmware_reset .text.landin_reset)")
+        try write(c, " *(.text.landin_firmware_unhandled) *(.text.landin_firmware_trap .text.landin_firmware_vector_addresses) } > ")
+        try write(c, v)
+        try segment(c, "image")
+        try write(c, "\n")
+    end if
+end boot_sections
+
+ram_code: (c: context, with_text: bool) -> none ! syntax.no_room =
+    try write(c, "  .ramtext : ALIGN(8) {\n    _landin_firmware_ramtext_start = .;\n    *(.ramtext.*)\n")
+    try write(c, "    _landin_firmware_ramtext_end = .;\n  } > ")
+    if with_text then
+        try write(c, c.p.regions[c.p.text].name)
+        try segment(c, "text")
+    else
+        try write(c, c.p.regions[c.p.data].name)
+        try load_from(c)
+    end if
+    try write(c, "\n")
+end ram_code
+
+readonly: (c: context, name: []u8, index: usize, code: bool) -> none ! syntax.no_room =
+    copy: bool = copied(c.p, index)
+    try wrap(c, "  .", name, " : {")
+    if copy then
+        try wrap(c, "\n    _landin_firmware_", name, "_start = .;")
+    end if
+    try skip_zero(c, index)
+    if copy then
+        try write(c, "\n   ")
+    end if
+    try wrap(c, " *(.", name, " .")
+    try write(c, name)
+    try write(c, ".*")
+    if not code and c.p.cpu >= hazard3 then
+        try write(c, " .srodata .srodata.*")
+    end if
+    try write(c, ")")
+    if copy then
+        try wrap(c, "\n    _landin_firmware_", name, "_end = .;\n ")
+    end if
+    try write(c, " } > ")
+    try write(c, c.p.regions[index].name)
+    if copy then
+        try load_from(c)
+    end if
+    if code or index <> c.p.text then
+        try segment(c, name)
+    end if
+    try write(c, "\n")
+    if copy then
+        try wrap(c, "  _landin_firmware_", name, "_load = LOADADDR(.")
+        try wrap(c, name, ");", "\n")
+    end if
+end readonly
+
+ordinary: (c: context, together: bool) -> none ! syntax.no_room =
+    p: profile = c.p
+    try readonly(c, "text", p.text, true)
+    if together then
+        try ram_code(c, true)
+    end if
+    try readonly(c, "rodata", p.rodata, false)
+    if p.cpu < hazard3 then
+        image: []u8 = p.regions[image_region(p)].name
+        try wrap(c, "  .ARM.extab : { *(.ARM.extab*) } > ", image, "\n")
+        try wrap(c, "  .ARM.exidx : { *(.ARM.exidx*) } > ", image, "\n")
+    end if
+    try write(c, "  .data : ALIGN(8) {\n    _landin_firmware_data_start = .;")
+    try skip_zero(c, p.data)
+    try write(c, "\n    *(.data .data.*")
+    if p.cpu >= hazard3 then
+        try write(c, " .sdata .sdata.*")
+    end if
+    try write(c, ")\n    _landin_firmware_data_end = .;\n  } > ")
+    try write(c, p.regions[p.data].name)
+    try load_from(c)
+    try segment(c, "data")
+    try write(c, "\n  _landin_firmware_data_load = LOADADDR(.data);\n")
+    if not together then
+        try ram_code(c, false)
+    end if
+    try write(c, "  _landin_firmware_ramtext_load = LOADADDR(.ramtext);\n")
+    try write(c, "  .bss (NOLOAD) : AT(ADDR(.bss)) ALIGN(8) {\n    _landin_firmware_bss_start = .;")
+    try skip_zero(c, p.bss)
+    if p.cpu >= hazard3 then
+        try write(c, "\n    KEEP(*(.bss.landin_firmware_trap))\n    *(.bss .bss.* .sbss .sbss.* COMMON)")
+    else
+        try write(c, "\n    *(.bss .bss.* COMMON)")
+    end if
+    try write(c, "\n    _landin_firmware_bss_end = .;\n  } > ")
+    try write(c, p.regions[p.bss].name)
+    try segment(c, "bss")
+    try write(c, "\n")
+end ordinary
+
+placed: (c: context, i: usize, section: []u8, stem: []u8) -> none ! syntax.no_room =
+    r: region = c.p.regions[i]
+    group: []u8 = try join(c, "region_", r.name, "")
+    try write(c, "  ")
+    try write(c, section)
+    if not r.writable then
+        try write(c, " : {")
+        try skip_zero(c, i)
+        try wrap(c, "\n    *(.landin_region.", r.name, ".text.* .landin_region.")
+        try wrap(c, r.name, ".rodata.*)\n  } > ", r.name)
+        try segment(c, group)
+        try write(c, "\n")
+        return
+    end if
+    try wrap(c, "_data : ALIGN(8) {\n    ", stem, "_data_start = .;")
+    try skip_zero(c, i)
+    try wrap(c, "\n    *(.landin_region.", r.name, ".data.*)\n    ")
+    try wrap(c, stem, "_data_end = .;\n  } > ", r.name)
+    try load_from(c)
+    try segment(c, try join(c, group, "_data", ""))
+    try wrap(c, "\n  ", stem, "_data_load = LOADADDR(")
+    try wrap(c, section, "_data);\n  ", section)
+    try wrap(c, "_bss (NOLOAD) : AT(ADDR(", section, "_bss)) ALIGN(8) {\n    ")
+    try write(c, stem)
+    try write(c, "_bss_start = .;")
+    try skip_zero(c, i)
+    try wrap(c, "\n    *(.landin_region.", r.name, ".bss.*)\n    ")
+    try wrap(c, stem, "_bss_end = .;\n  } > ", r.name)
+    try segment(c, try join(c, group, "_bss", ""))
+    try write(c, "\n")
+end placed
+
+size_words: (c: context, n: u64) -> none ! syntax.no_room =
+    if n % 1024 == 0 then
+        try write(c, try num(c, n / 1024))
+        try write(c, " KiB")
+    else
+        try write(c, try num(c, n))
+        try write(c, " bytes")
+    end if
+end size_words
+
+assertions: (c: context, stack_end: []u8, last: []u8) -> none ! syntax.no_room =
+    p: profile = c.p
+    if p.boot == boot2 then
+        try write(c, "ASSERT(SIZEOF(.boot2) == 256, \"the second stage must be 256 bytes\")\n")
+    end if
+    if p.cpu >= hazard3 then
+        try write(c, "ASSERT(ADDR(.landin_entry) == ")
+        try entry_address(c)
+        try write(c, " && SIZEOF(.landin_entry) == 4, \"the image must begin with the entry word\")\n")
+    end if
+    address: u64 = vector_address(p)
+    try wrap(c, "ASSERT(ADDR(.isr_vector) == ", try num(c, address), ", \"vectors must start at ")
+    if address == 0 then
+        try write(c, "zero")
+    else
+        try hexadecimal(c, address)
+    end if
+    words: u64 = u64(lenof p.interrupts)
+    try wrap(c, "\")\nASSERT(SIZEOF(.isr_vector) == ", try num(c, words * 4), ", \"vectors must contain ")
+    try wrap(c, try num(c, words), " words\")", "\n")
+    if p.boot == image_block then
+        try write(c, "ASSERT(SIZEOF(.embedded_block) == 20, \"the image block must be 20 bytes\")\n")
+        try write(c, "ASSERT(ADDR(.embedded_block) + SIZEOF(.embedded_block) <= ORIGIN(")
+        try wrap(c, p.regions[p.vectors].name, ") + 4096,\n", "       \"the image block must end in the first 4 KiB of the image\")\n")
+    end if
+    try write(c, "ASSERT((_landin_firmware_stack_top & ")
+    if p.cpu >= hazard3 then
+        try write(c, "15")
+    else
+        try write(c, "7")
+    end if
+    try write(c, ") == 0, \"unaligned initial stack\")\n")
+    if lenof stack_end > 0 then
+        try wrap(c, "ASSERT(", stack_end, " <= _landin_firmware_stack_bottom,\n       \"")
+        try write(c, p.regions[p.stack].name)
+        if p.ram then
+            try write(c, " RAM capacity exceeded:")
+        end if
+        try write(c, " image overlaps the reserved ")
+        try size_words(c, p.reserved)
+        try write(c, " stack")
+        if p.ram then
+            try write(c, "; use --firmware-layout=boot for the board boot check")
+        end if
+        try write(c, "\")\n")
+    end if
+    if not p.ram then
+        image: []u8 = p.regions[image_region(p)].name
+        try wrap(c, "ASSERT(LOADADDR(", last, ") + SIZEOF(")
+        try wrap(c, last, ") <= ORIGIN(", image)
+        try wrap(c, ") + LENGTH(", image, "),\n       \"initialized image exceeds flash\")\n")
+    end if
+end assertions
+
+--  The last output section in the stack's region, in script order,
+--  determines the overlap check even when the stack has no static data.
+ordinary_end: (p: profile, together: bool) -> (s: []u8) =
+    s = ""
+    if p.stack == p.vectors then
+        s = "ADDR(.isr_vector) + SIZEOF(.isr_vector)"
+        if p.boot == image_block then
+            s = "ADDR(.embedded_block) + SIZEOF(.embedded_block)"
+        end if
+        if copied(p, p.text) then
+            s = "ADDR(.landin_boot) + SIZEOF(.landin_boot)"
+        end if
+    end if
+    if p.stack == p.text then
+        s = "ADDR(.text) + SIZEOF(.text)"
+        if together then
+            s = "_landin_firmware_ramtext_end"
+        end if
+    end if
+    if p.stack == p.rodata then
+        s = "ADDR(.rodata) + SIZEOF(.rodata)"
+    end if
+    if p.cpu < hazard3 and p.stack == image_region(p) then
+        s = "ADDR(.ARM.exidx) + SIZEOF(.ARM.exidx)"
+    end if
+    if p.stack == p.data then
+        s = "_landin_firmware_ramtext_end"
+        if together then
+            s = "_landin_firmware_data_end"
+        end if
+    end if
+    if p.stack == p.bss then
+        s = "_landin_firmware_bss_end"
+    end if
+end ordinary_end
+
+public linker_script: (c: context, archives: bool) -> none ! syntax.no_room =
+    p: profile = c.p
+    together: bool = p.ram or p.boot == esp
+    try regions(c)
+    try boot_sections(c)
+    try ordinary(c, together)
+    mut stack_end: []u8 = ordinary_end(p, together)
+    mut last: []u8 = ".ramtext"
+    if together then
+        last = ".data"
+    end if
+    mut i: usize = 0
+    while i < lenof p.regions do
+        if c.used[i] then
+            r: region = p.regions[i]
+            section: []u8 = try join(c, ".landin_region_", r.name, "")
+            stem: []u8 = try join(c, "_landin_firmware_region_", r.name, "")
+            try placed(c, i, section, stem)
+            if r.writable then
+                last = try join(c, section, "_data", "")
+                if i == p.stack then
+                    stack_end = try join(c, stem, "_bss_end", "")
+                end if
+            elsif i == p.stack then
+                first: []u8 = try join(c, "ADDR(", section, ") + SIZEOF(")
+                stack_end = try join(c, first, section, ")")
+            end if
+        end if
+        inc i
+    end while
+    if archives then
+        try write(c, "  .init_array : { KEEP(*(.preinit_array .preinit_array.* .init_array .init_array.* .ctors .ctors.*)) } > ")
+        try write(c, p.regions[image_region(p)].name)
+        try write(c, "\n")
+        if image_region(p) == p.stack then
+            stack_end = "ADDR(.init_array) + SIZEOF(.init_array)"
+        end if
+    end if
+    try write(c, "  /DISCARD/ : { *(.comment .note.GNU-stack) }\n}\n")
+    try assertions(c, stack_end, last)
+end linker_script

@@ -1,0 +1,82 @@
+import compiler/landin/syntax
+
+--  Cortex-M7 CCSIDR describes sets and ways. Invalidate before use,
+--  clean and invalidate before returning control to a warm loader.
+cache_pass: (c: context, enable: bool) -> none ! syntax.no_room =
+    if not enable then
+        try write(c, "cpsid i\n")
+    end if
+    try write(c, "ldr r0, =0xe000ed84\nmovs r1, #0\nstr r1, [r0]\ndsb sy\nldr r0, =0xe000ed80\nldr r1, [r0]\n")
+    try write(c, "lsrs r2, r1, #13\nldr r3, =0x7fff\nands r2, r3\nlsrs r5, r1, #3\nldr r3, =0x3ff\nands r5, r3\n")
+    if enable then
+        try write(c, "ldr r0, =0xe000ef60\n")
+    else
+        try write(c, "ldr r0, =0xe000ef74\n")
+    end if
+    try write(c, "10:\nmov r3, r5\n11:\nlsls r6, r3, #30\nlsls r7, r2, #5\norrs r6, r7\nstr r6, [r0]\n")
+    try write(c, "subs r3, #1\nbpl 11b\nsubs r2, #1\nbpl 10b\ndsb sy\n")
+    invalidate: []u8 = "ldr r0, =0xe000ef50\nmovs r1, #0\nstr r1, [r0]\ndsb sy\nisb sy\n"
+    if enable then
+        try write(c, invalidate)
+    end if
+    try write(c, "ldr r0, =0xe000ed14\nldr r1, [r0]\nmovs r2, #3\nlsls r2, r2, #16\n")
+    if enable then
+        try write(c, "orrs r1, r2\n")
+    else
+        try write(c, "bics r1, r2\n")
+    end if
+    try write(c, "str r1, [r0]\ndsb sy\nisb sy\n")
+    if not enable then
+        try write(c, invalidate)
+    end if
+end cache_pass
+
+cortex: (c: context) -> none ! syntax.no_room =
+    p: profile = c.p
+    try wrap(c, "\t.section .isr_vector,\"a\",%progbits\n\t.balign ", try num(c, alignment(p)), "\n")
+    try write(c, "\t.globl _landin_firmware_vectors\n_landin_firmware_vectors:\n\t.word _landin_firmware_stack_top\n")
+    try wrap(c, "\t.word ", reset_target(p), "\n")
+    mut i: usize = 2
+    while i < lenof p.interrupts do
+        mut target: []u8 = c.handlers[i].symbol
+        if not admits(p, i) then
+            target = "0"
+        elsif lenof target == 0 then
+            target = "_landin_firmware_unhandled"
+        end if
+        try wrap(c, "\t.word ", target, "\n")
+        inc i
+    end while
+    try block(c)
+    unwind: []u8 = ".cfi_startproc simple\n.cfi_def_cfa sp, 0\n.cfi_undefined lr\n"
+    try write(c, ".section .text.landin_firmware_reset,\"ax\",%progbits\n.balign 2\n.globl _landin_firmware_reset\n")
+    try write(c, ".type _landin_firmware_reset,%function\n.thumb_func\n_landin_firmware_reset:\n")
+    try cfi(c, unwind)
+    try write(c, "cpsid i\nmovs r0, #0\nmov r9, r0\nmov r11, r0\n")
+    if p.vfp then
+        try write(c, "ldr r0, =0xe000ed88\nldr r1, [r0]\nmovs r2, #15\nlsls r2, r2, #20\norrs r1, r2\nstr r1, [r0]\ndsb sy\nisb sy\n")
+    end if
+    try memory(c)
+    try write(c, "dsb sy\nisb sy\n")
+    if p.cache then
+        try cache_pass(c, true)
+    end if
+    try wrap(c, "cpsie i\nbl ", c.entry, "\n")
+    if p.cache then
+        try cache_pass(c, false)
+    end if
+    try write(c, ".globl _landin_firmware_returned\n.thumb_func\n_landin_firmware_returned:\n")
+    if lenof c.panic > 0 then
+        try wrap(c, "ldr r0, =", try num(c, u64(c.unreachable)), "\nmovs r1, #0\nbl ")
+        try wrap(c, c.panic, "\n", "")
+    end if
+    try write(c, "udf #1\nb _landin_firmware_returned\n.ltorg\n")
+    try cfi(c, ".cfi_endproc\n")
+    try write(c, ".size _landin_firmware_reset, .-_landin_firmware_reset\n")
+    try write(c, ".section .text.landin_firmware_unhandled,\"ax\",%progbits\n.balign 2\n.globl _landin_firmware_unhandled\n")
+    try write(c, ".type _landin_firmware_unhandled,%function\n.thumb_func\n_landin_firmware_unhandled:\n")
+    try cfi(c, unwind)
+    try write(c, "cpsid i\n5:\nwfi\nb 5b\n")
+    try cfi(c, ".cfi_endproc\n")
+    try write(c, ".size _landin_firmware_unhandled, .-_landin_firmware_unhandled\n")
+end cortex

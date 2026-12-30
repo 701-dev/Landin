@@ -185,11 +185,14 @@ Hazard3's meinext dispatch, with a stub that saves the caller-saved
 registers, calls an `extern(interrupt)` routine and unwinds to mepc
 (D680, D686). An exception's mcause, mepc, mtval and sp are recorded in
 `_landin_firmware_trap_*` cells any probe reads as memory (D656).
-`rp2350-image-block` carries RISC-V's IMAGE_DEF (D682),
-and `esp-app-image` is built: a description names its chip with
-`compiler.esp_image`, may stop its watchdogs in a stage before reset,
-and refine writes `OUT.bin` beside the executable and reads it back
-(D683-D685), which the ESP32-C3's ROM boots on Espressif's QEMU.
+For `rp2350-image-block`, refine checks that the linked IMAGE_DEF
+carries the RISC-V image type and fits in the first 4 KiB of flash,
+even when a developer supplies the linker script (D638, D682).
+For `esp-app-image`, the description names the chip with
+`compiler.esp_image` and may include a stage that stops the watchdogs
+before reset. `refine` writes `OUT.bin` beside the executable and reads
+it back (D683-D685). The ESP32-C3's ROM boots this image on
+Espressif's QEMU.
 `platform/riscv` and `platform/riscv/hazard3` hold the core's CPU
 operations (D687). The Pico 2's port on its Hazard3 cores, at
 `rv32imac`, takes its interrupts through Xh3irq and counts its telemetry
