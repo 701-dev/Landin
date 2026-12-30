@@ -452,7 +452,7 @@ start_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         end if
     elsif k == syntax.k_type_name or k == syntax.k_type_reference then
         index: usize = w.meanings[key - 1].bound
-        if index <> 0 then
+        if index <> 0 and w.declarations[index - 1].sort == 2 then
             try start_layout(w, declared(w, index))
         end if
     elsif k == syntax.k_array_type then

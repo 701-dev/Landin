@@ -49,7 +49,7 @@ imports: (inout s: search, work: modules.workspace, item: sources.snapshot) -> n
     spaces := work.spaces
     faults := work.faults
     stream := try scanner.scan(item, s.names, tokens, spaces, faults)
-    return when stream.faults <> 0 or tokens[0].kind <> scanner.kw_import
+    return when scanner.has_errors(faults[0..<stream.faults]) or tokens[0].kind <> scanner.kw_import
     seq := tokens[0..<stream.tokens]
     layout := work.layout
     try parser.layout(seq, spaces[0..<stream.spaces], layout)

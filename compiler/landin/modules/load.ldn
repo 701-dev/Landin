@@ -35,7 +35,7 @@ read_source: (item: sources.snapshot, names: scanning.table, store: syntax.fores
     for watch in observers do try watch.sample(item.id, scan) end for
     stream: scanner.stream = try scanner.scan(item, names, work.tokens, work.spaces, work.faults)
     for watch in observers do try watch.sample(item.id, parse) end for
-    fail invalid_source when stream.faults <> 0
+    fail invalid_source when scanner.has_errors(work.faults[0..<stream.faults])
     seq: []scanner.token = work.tokens[0..<stream.tokens]
     try parser.layout(seq, work.spaces[0..<stream.spaces], work.layout)
     fresh: syntax.tree = try syntax.start_tree(store, count, stream.source, lenof item.text)
