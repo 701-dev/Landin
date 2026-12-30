@@ -220,7 +220,7 @@ visit_concept: (w: table, decl: usize) -> none ! syntax.no_room =
     return when w.rows[body].progress <> 0
     w.rows[body].progress = 1
     if modules.same(word(w, decl), "zeroable") then
-        try report(w, 319, decl, 0, true, false)
+        try report_values(w, 319, decl, 0, true, false, 0, u64(decl))
     end if
     for pass in usize(1)..2 do
         for j in usize(1)..w.store.items[body - 1].slots do
@@ -284,17 +284,13 @@ validate_families: (w: table) -> none ! syntax.no_room =
             try check_template_initializer(w, decl)
             if child(w, decl, 2) == 0 and w.rows[w.rows[decl].identity].kind == erased_type then
                 try report(w, 342, decl, child(w, decl, 1), false, false)
+                w.rows[decl].invalid = 1
             end if
         end if
     end for
     mut i: usize = 1
     while i <= w.count[nodes] do
-        if w.store.items[i - 1].kind == syntax.k_concept_reference then
-            bound := w.meanings[i - 1].bound
-            if bound <> 0 and w.store.items[declared(w, bound) - 1].kind == syntax.k_parameter then
-                try report(w, 341, i, declared(w, bound), false, false)
-            end if
-        elsif w.meanings[i - 1].opened <> 0 and w.store.items[i - 1].kind == syntax.k_conformance_declaration then
+        if w.meanings[i - 1].opened <> 0 and w.store.items[i - 1].kind == syntax.k_conformance_declaration then
             before: usize = w.count[0]
             n: usize = formals(w, i, 3)
             if n <> 0 then
@@ -386,7 +382,7 @@ collect: (w: table, actual: usize, requested: usize) -> none ! syntax.no_room | 
                     if w.meanings[j - 1].opened <> 0 and w.store.items[j - 1].kind == syntax.k_conformance_declaration and w.rows[j].invalid == 0 and w.meanings[child(w, j, 2) - 1].bound == index and (n <> 0 or formals(w, j, 3) <> 0) then
                         prior: usize = child(w, j, 1)
                         if w.store.items[prior - 1].kind == syntax.k_type_application and w.meanings[child(w, prior, 1) - 1].bound == head then
-                            try report(w, 317, i, j, false, false)
+                            try report_values(w, 317, i, j, false, false, u64(head), 0)
                             mut r: row = w.rows[i]
                             r.invalid = 1
                             w.rows[i] = r
