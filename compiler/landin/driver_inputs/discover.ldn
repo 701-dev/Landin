@@ -100,7 +100,9 @@ start: (inout s: search, operands: [][]u8) -> (id: usize) ! failure =
         s.folders[index - 1].populated = true
         name := try scanning.intern(s.names, path)
         try read_source(s, name)
-        s.entries[index - 1].snapshot = s.sources.count
+        if s.entries[index - 1].snapshot == 0 then
+            s.entries[index - 1].snapshot = s.sources.count
+        end if
         if id == 0 then id = folder_id end if
     end for
     --  The entry directory records the end of the explicit prefix.
