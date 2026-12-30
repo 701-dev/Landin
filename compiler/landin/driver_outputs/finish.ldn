@@ -113,7 +113,8 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
     if link then g.committed = lenof map_path > 0 and w.outputs.committed end if
     publication.finish(h, g, w.protected)
     if failed and not w.outputs.committed then
-        if tools.cancellation() == 0 then try failure(errors, plan, w, g) end if
+        signal := tools.cancellation()
+        if signal == 0 or w.diag.child.size > 0 then try failure(errors, plan, w, g) end if
     end if
     try retained(errors, w.outputs)
     try retained(errors, g)

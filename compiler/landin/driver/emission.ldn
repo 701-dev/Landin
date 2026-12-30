@@ -3,6 +3,7 @@ import compiler/landin/checking
 import compiler/landin/codeview
 import compiler/landin/debug
 import compiler/landin/dwarf
+import compiler/landin/files
 import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -48,58 +49,59 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     if symbols_on then
         d = (h: c, homes: homes[0..<16384], layouts: layouts[0..<512], gaps: [], trapped: trapped[0..<73728], scopes: scopes, stack: false)
     end if
-    if cpu <> 0 then
-        if c.arm then
-            levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
-            try hosted.append(c.o, "\t.arch ")
-            try hosted.append(c.o, levels[cpu - 1])
-            try hosted.append(c.o, "\n")
-        end if
-        if symbols_on and not c.arm then
-            try debug.preamble(d)
-        end if
-        try hosted.append(c.o, "\t.text\n")
-        if symbols_on and c.arm then
-            try debug.preamble(d)
-        end if
-        if not c.arm and objective <> 0 and not symbols_on then
-            routines.exposures(c)
-        end if
-        hosted.rank_atoms(c)
-        try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths)
-        if not c.arm then
-            stack = try routines.support(c, symbols_on, objective, pooled[0..<73728])
-        end if
+    if c.arm then
+        levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
+        try hosted.append(c.o, "\t.arch ")
+        try hosted.append(c.o, levels[cpu - 1])
+        try hosted.append(c.o, "\n")
+    end if
+    if symbols_on and not c.arm then
+        try debug.preamble(d)
+    end if
+    try hosted.append(c.o, "\t.text\n")
+    if symbols_on and c.arm then
+        try debug.preamble(d)
+    end if
+    if not c.arm and objective <> 0 and not symbols_on then
+        routines.exposures(c)
+    end if
+    hosted.rank_atoms(c)
+    try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths)
+    if not c.arm then
+        stack = try routines.support(c, symbols_on, objective, pooled[0..<73728])
     end if
     thread := hosted.append_data(c, work[0..<512]) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
     end
-    if cpu <> 0 and not c.arm then
+    if not c.arm then
         if symbols_on then
-            try debug_sections(d, stack)
+            try debug_sections(host, d, stack)
         end if
         try routines.trailer(c, stack)
     end if
-    if cpu <> 0 and c.arm then
+    if c.arm then
         stack = try aarch64.support(c, symbols_on)
     end if
     try hosted.finish_data(c, stack or thread)
-    if cpu <> 0 and c.arm then
+    if c.arm then
         if symbols_on then
-            try debug_sections(d, stack)
+            try debug_sections(host, d, stack)
         end if
         try aarch64.trailer(c)
     end if
     status = try publish(host, r, c, units, sizes, depths)
 end emit
 
-debug_sections: (base: debug.context, stack: bool) -> none ! syntax.no_room =
+debug_sections: (host: context, base: debug.context, stack: bool) -> none ! syntax.no_room =
     d: debug.context = (h: base.h, homes: base.homes, layouts: base.layouts, gaps: base.gaps, trapped: base.trapped, scopes: base.scopes, stack: stack)
     if d.h.coff then
         try codeview.sections(d)
     else
-        try dwarf.sections(d, "")
+        mut cwd: [8192]u8 = zeroed
+        res := host.fs.request(files.working_directory, "", "", 0, cwd)
+        fail syntax.no_room when res.status <> files.ok
+        try dwarf.sections(d, cwd[0..<res.size])
     end if
 end debug_sections
 

@@ -5,10 +5,8 @@ import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess
 import sys
-import time
 
 from files_cases import PLATFORM, ROOT
 import stack_reports_cases as stack
@@ -16,7 +14,6 @@ import stack_reports_cases as stack
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 
-HERE = Path(__file__).resolve().parent
 FIXTURES = ROOT / 'compiler/tests/fixtures'
 CONSTANT = 'runtime/constant-return-exits-with-its-code'
 
@@ -37,6 +34,138 @@ def build(refine, out):
                     '--link=libc', '-L', out, 'compiler/landin/native_driver', '-o', exe],
                    cwd=ROOT, timeout=900, check=True)
     return exe
+
+
+def source(fixture):
+    return (FIXTURES / fixture / 'main.ldn').read_bytes()
+
+
+def cases():
+    simple = source(CONSTANT)
+    base = ['--library=' + str(ROOT), '--link=libc']
+    asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
+    yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
+    for name in ('r491-match-extra-paren', 'r491-public-import'):
+        yield name, ['check', *base, 'main.ldn'], source('negative/' + name), 1
+    yield 'option', ['check', '--unknown', 'main.ldn'], simple, 2
+    yield 'missing-response', ['check', '@missing'], simple, 2
+    yield 'response', ['@request'], simple, 42
+    yield 'dry', [*asm, '--dry-run'], simple, 0
+    yield 'alias', [*asm[:-1], 'alias.ldn'], simple, 2
+    yield 'missing-parent', [*asm[:-1], 'absent/a.s'], simple, 2
+    yield 'root', ['run', *base, '--root=.', 'main.ldn'], (
+        b'import sibling\npublic main: () -> (code: i32) =\n    code = sibling.answer()\nend main\n'), 42
+    yield 'streams', ['run', *base, 'main.ldn', '--', 'space here', '@literal'], b"""
+extern(c) putchar: (b: i32) -> (written: i32)
+public main: () -> (code: i32) =
+    _ = putchar(65)
+    code = 23
+end main
+""", 23
+    yield 'static', ['run', '--library=' + str(ROOT), 'main.ldn'], simple, 42
+    yield 'exe', ['compile', *base, 'main.ldn', '-o', 'program'], simple, 0
+    yield 'abi', asm, source('abi/link-symbol-exports'), 0
+    for name in ('fail', 'cancel'):
+        yield name, ['compile', *base, '--toolchain=./tool', 'main.ldn', '-o', 'program'], simple, (
+            143 if name == 'cancel' else 1)
+    for cpu in ('linux-x86-64', 'linux-arm64'):
+        yield cpu + '-debug', [*asm, '--target=' + cpu, '--debug=full'], simple, 0
+        for opt in ('none', 'size', 'speed'):
+            yield cpu + '-' + opt, [*asm, '--target=' + cpu, '--optimize=' + opt,
+                                    '--stack-report=stack.json'], source('runtime/add-exits-with-its-sum'), 0
+    for name in ('VALUE', 'OPEN', 'RATIO', 'ERASED', 'SWITCH'):
+        yield name, [*asm, '--optimize=none', '--specialize=off', '--stack-report=stack.json'], (
+            getattr(stack, name).encode()), 0
+
+
+def prepare(work, name, data):
+    work.mkdir()
+    (work / 'tmp').mkdir()
+    (work / 'main.ldn').write_bytes(data)
+    if name == 'alias':
+        os.link(work / 'main.ldn', work / 'alias.ldn')
+    if name == 'root':
+        (work / 'sibling').mkdir()
+        (work / 'sibling/value.ldn').write_text('public answer: () -> (n: i32) =\n    n = 42\nend answer\n')
+    if name == 'response':
+        (work / 'request').write_text('run\n--link=libc\nmain.ldn\n')
+    if name == 'abi':
+        shutil.copyfile(FIXTURES / 'abi/link-symbol-exports/peer.c', work / 'peer.c')
+    if name in ('fail', 'cancel'):
+        (work / 'program').write_bytes(b'prior')
+        (work / 'tool').write_text(f'#!{sys.executable}\n' + """
+import os, signal, sys
+from pathlib import Path
+Path(os.environ['DRIVER_RECORD']).write_text(os.environ['DRIVER_MARKER'])
+Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(b'partial')
+if os.environ['DRIVER_MARKER'] == 'cancel':
+    os.kill(os.getppid(), signal.SIGTERM)
+    signal.pause()
+else:
+    print('injected failure', file=sys.stderr)
+    sys.exit(17)
+""")
+        (work / 'tool').chmod(0o700)
+
+
+def run(exe, work, name, args, data):
+    prepare(work, name, data)
+    env = os.environ | {'TMPDIR': str(work / 'tmp'), 'DRIVER_MARKER': name,
+                        'DRIVER_RECORD': str(work / 'environment')}
+    result = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=60, env=env)
+    (work / 'stdout').write_bytes(result.stdout)
+    (work / 'stderr').write_bytes(result.stderr)
+    (work / 'status').write_text(str(result.returncode))
+    if result.returncode == 0 and name in ('abi', 'exe'):
+        if name == 'abi':
+            subprocess.run(['cc', 'out.s', 'peer.c', '-o', 'program'], cwd=work, check=True)
+        child = subprocess.run(['./program'], cwd=work, timeout=10, capture_output=True)
+        if (child.returncode, child.stdout, child.stderr) != (42, b'', b''):
+            raise AssertionError((name, child))
+    return result.returncode
+
+
+def compare(refine, driver, out):
+    failures = []
+    count = 0
+    for name, args, data, expected in cases():
+        folder = out / name
+        folder.mkdir()
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        before, after = folder / 'ada', folder / 'landin'
+        try:
+            # Debug records include the absolute working directory. Reuse
+            # its spelling while retaining disjoint, unmodified products.
+            statuses = []
+            work = folder / 'work'
+            for exe, path in ((refine, before), (driver, after)):
+                try:
+                    statuses.append(run(exe, work, name, args, data))
+                finally:
+                    work.rename(path)
+            for path in (before, after):
+                if list((path / 'tmp').iterdir()) or list(path.rglob('.refine-publication-*')):
+                    raise AssertionError(('temporary files retained', path))
+                if (path / 'main.ldn').read_bytes() != data:
+                    raise AssertionError(('source replaced', path))
+                if name in ('fail', 'cancel') and ((path / 'program').read_bytes() != b'prior'
+                        or (path / 'environment').read_text() != name):
+                    raise AssertionError(('prior generation or child environment', path))
+            if statuses != [expected, expected]:
+                raise AssertionError((statuses, [(p / 'stderr').read_bytes()[:400] for p in (before, after)]))
+            files = {f.relative_to(p) for p in (before, after) for f in p.rglob('*') if f.is_file()}
+            for file in sorted(files):
+                a, b = (before / file).read_bytes(), (after / file).read_bytes()
+                if a != b:
+                    diff = difflib.diff_bytes(difflib.unified_diff, a.splitlines(True), b.splitlines(True))
+                    raise AssertionError((file, b''.join(diff)[:600]))
+            count += 1
+        except (AssertionError, OSError, subprocess.SubprocessError) as problem:
+            print(name, problem, flush=True)
+            failures.append(name)
+    print(f'{count} paired driver cases matched', flush=True)
+    if failures:
+        raise SystemExit('mismatches: ' + ', '.join(failures))
 
 
 def main():
