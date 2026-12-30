@@ -10,6 +10,11 @@ routine_closer: (d: detail) -> (safe: bool) =
     start := parser.token_from(d.seq, d.owner.first)
     stop := parser.token_from(d.seq, d.issue.first)
     return when start + 2 >= stop or d.seq[start + 1].kind <> scanner.colon or d.seq[start + 2].kind <> scanner.left_paren
+    --  After a damaged declaration the preceding end's name can
+    --  become the apparent owner of a nameless header on a later line.
+    return when start > 0 and d.seq[start - 1].kind == scanner.kw_end
+      and parser.physical_start(d.snap.text, d.owner.first) <= d.seq[start - 1].first
+      and parser.physical_start(d.snap.text, d.seq[start + 1].first) > d.owner.first
     for i in start + 3..<stop - 2 do
         return when d.seq[i].kind == scanner.identifier and d.seq[i].name == d.primary.name
           and d.seq[i + 1].kind == scanner.colon and d.seq[i + 2].kind == scanner.left_paren
