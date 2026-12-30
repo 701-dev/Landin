@@ -44,15 +44,7 @@ link_storage: type = struct
     count: usize
 end link_storage
 
-search_path: (fs: any files.filesystem, inout storage: link_storage, value: []u8, site: directive_site)
-             -> none ! failure =
-    i := storage.paths
-    fail syntax.no_room when i == lenof storage.directories
-    o: hosted.output = (bytes: storage.bytes[0..<lenof storage.bytes], used: storage.used[0..<1])
-    storage.places[i] = site
-    storage.written[i] = (first: o.used[0], limit: o.used[0] + lenof value)
-    try hosted.append(o, value)
-    first := o.used[0]
+absolute_path: (fs: any files.filesystem, o: hosted.output, value: []u8) -> none ! failure =
     mut stop := lenof value
     while stop > 1 and value[stop - 1] == 47 do dec stop end while
     mut start: usize = 0
@@ -69,6 +61,18 @@ search_path: (fs: any files.filesystem, inout storage: link_storage, value: []u8
         if start < stop then try hosted.append(o, "/") end if
     end if
     try hosted.append(o, value[start..<stop])
+end absolute_path
+
+search_path: (fs: any files.filesystem, inout storage: link_storage, value: []u8, site: directive_site)
+             -> none ! failure =
+    i := storage.paths
+    fail syntax.no_room when i == lenof storage.directories
+    o: hosted.output = (bytes: storage.bytes[0..<lenof storage.bytes], used: storage.used[0..<1])
+    storage.places[i] = site
+    storage.written[i] = (first: o.used[0], limit: o.used[0] + lenof value)
+    try hosted.append(o, value)
+    first := o.used[0]
+    try absolute_path(fs, o, value)
     storage.directories[i] = (first: first, limit: o.used[0])
     inc storage.paths
 end search_path

@@ -105,6 +105,12 @@ assembly_operand: (host: context, r: request) -> (status: i32) ! failure =
         try preview(host, r, plan, "")
         status = 0
     else
+        --  The tool runs in the pinned output staging directory.
+        mut path: [16384]u8 = zeroed
+        mut used: [1]usize = zeroed
+        absolute: hosted.output = (bytes: path[0..<lenof path], used: used[0..<1])
+        try absolute_path(host.fs, absolute, r.source)
+        plan.assembly = path[0..<used[0]]
         status = try driver_outputs.link_operand(host.fs, host.tools, host.adapter, plan, r.protected, host.errors)
     end if
 end assembly_operand
