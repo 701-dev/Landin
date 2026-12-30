@@ -3,9 +3,10 @@ import compiler/landin/modules
 import compiler/landin/syntax
 import core/text/scanning
 
-names_declaration: (w: checking.table, key: usize) -> (yes: bool) =
-    head := checking.child(w, key, 1)
+public names_declaration: (w: checking.table, key: usize) -> (yes: bool) =
     yes = false
+    return when w.store.items[key - 1].kind <> syntax.k_call or w.store.items[key - 1].slots <> 2
+    head := checking.child(w, key, 1)
     return when w.store.items[head - 1].kind <> syntax.k_member_selection
     base := checking.child(w, head, 1)
     yes = w.store.items[base - 1].kind == syntax.k_name_reference and
