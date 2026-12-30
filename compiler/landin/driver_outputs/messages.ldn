@@ -55,7 +55,7 @@ check_paths: (fs: any files.filesystem, inputs: [][]u8, names: [][]u8, errors: h
                 if lenof names[j] > 0 and files.overlaps_any(fs, path, names[j..<j + 1]) then
                     try hosted.append(errors, "error[L0002]: ")
                     try hosted.append(errors, kinds[i])
-                    if j >= 3 or (i >= 4 and j == 1) then
+                    if j >= 3 or (i >= 4 and (j == 1 or (j == 0 and lenof names[1] == 0))) then
                         try hosted.append(errors, " collides with another output: ")
                     else
                         try hosted.append(errors, " collides with an artifact: ")

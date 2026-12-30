@@ -49,6 +49,20 @@ def cases():
     yield 'together', [*asm, '--debug=full', *reports], simple, 0
     yield 'clock', ['check', *base, '--stage-report=stage.json', 'main.ldn'], simple, 0
     yield 'linked', ['compile', *base, *reports, 'main.ldn', '-o', 'program'], simple, 0
+    yield 'configuration', ['run', *base, '--option=yes=true', 'main.ldn'], b"""option yes: bool = false
+fixed if yes then
+    answer: i32 = 42
+else
+    answer: i32 = 1
+end if
+public main: () -> (code: i32) =
+    code = answer
+end main
+""", 42
+    yield 'dry-reports', [*asm, '--dry-run', '--debug=full', *reports], simple, 0
+    yield 'dry-link', ['compile', *base, '--dry-run', 'main.ldn', '-o', 'test'], simple, 0
+    yield 'run-reports', ['run', *base, *reports, 'main.ldn'], simple, 42
+    yield 'collision', [*asm, '--stage-report=out.s'], simple, 2
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
     for name in ('r491-match-extra-paren', 'r491-public-import'):
         yield name, ['check', *base, 'main.ldn'], source('negative/' + name), 1
@@ -71,7 +85,7 @@ end main
     yield 'exe', ['compile', *base, 'main.ldn', '-o', 'program'], simple, 0
     yield 'abi', asm, source('abi/link-symbol-exports'), 0
     for name in ('fail', 'cancel'):
-        yield name, ['compile', *base, '--toolchain=./tool', 'main.ldn', '-o', 'program'], simple, (
+        yield name, ['compile', *base, *reports, '--toolchain=./tool', 'main.ldn', '-o', 'program'], simple, (
             143 if name == 'cancel' else 1)
     for cpu in ('linux-x86-64', 'linux-arm64'):
         yield cpu + '-debug', [*asm, '--target=' + cpu, '--debug=full'], simple, 0

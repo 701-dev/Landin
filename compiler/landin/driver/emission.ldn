@@ -1,3 +1,4 @@
+import compiler/landin/trap_sites
 import compiler/landin/machine_counts
 import compiler/landin/report_publication
 import compiler/landin/aarch64
@@ -70,28 +71,36 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
         routines.exposures(c)
     end if
     hosted.rank_atoms(c)
+    mut strings: [8192]trap_sites.span = zeroed
+    mut records: [1048576]u8 = zeroed
+    mut markers: [2]usize = [5, 0]
+    reports: trap_sites.table = (enabled: modules.among(r.plan.target, "linux-x86-64 linux-arm64"),
+        units: units, strings: strings[0..<lenof strings], count: markers[0..<1],
+        bytes: (bytes: records[0..<lenof records], used: markers[1..<2]))
     mut rows: [512]build_reports.routine = zeroed
     mut recorded: [1]usize = zeroed
     limit: usize = if lenof r.build == 0 then 0 else lenof rows end if
-    try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded)
+    try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded, reports)
     if not c.arm then
-        stack = try routines.support(c, symbols_on, objective, pooled[0..<73728])
+        stack = try routines.support_reporting(c, symbols_on, objective, pooled[0..<73728], reports)
     end if
     thread := hosted.append_data(c, work[0..<512]) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
     end
     if not c.arm then
+        try trap_sites.reporter(d, reports)
         if symbols_on then
             try debug_sections(host, d, stack)
         end if
         try routines.trailer(c, stack)
     end if
     if c.arm then
-        stack = try aarch64.support(c, symbols_on)
+        stack = try aarch64.support_reporting(c, symbols_on, reports)
     end if
     try hosted.finish_data(c, stack or thread)
     if c.arm then
+        try trap_sites.reporter(d, reports)
         if symbols_on then
             try debug_sections(host, d, stack)
         end if

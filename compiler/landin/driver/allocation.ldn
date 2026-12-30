@@ -1,3 +1,4 @@
+import compiler/landin/trap_sites
 import compiler/landin/build_reports
 import compiler/landin/machine_counts
 import compiler/landin/aarch64
@@ -18,7 +19,7 @@ import compiler/landin/x86
 allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
            objective: usize, keep: bool, d: debug.context, cpu: usize, pooled: []mut bool,
            sizes: []mut usize, depths: []mut usize, rows: []mut build_reports.routine,
-           recorded: []mut usize) -> none ! failure =
+           recorded: []mut usize, reports: trap_sites.table) -> none ! failure =
     arm := d.h.arm
     h: hosted.context = d.h
     defer lowering.inst_end(w, t)
@@ -96,9 +97,9 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
             first := h.o.used[0]
             mut depth: [1]usize = zeroed
             if arm then
-                try aarch64.emit(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops)
+                try aarch64.emit_reporting(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops, reports)
             else
-                try routines.emit(d, plan, frame, c, i + 1, cpu, checks, depth[0..<1], pooled)
+                try routines.emit_reporting(d, plan, frame, c, i + 1, cpu, checks, depth[0..<1], pooled, reports)
             end if
             sizes[i] = frame.size
             depths[i] = 16 + frame.size + depth[0]
