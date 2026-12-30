@@ -32,7 +32,8 @@ if sys.argv[1:] == ['--describe']:
 assert os.environ['LANDIN_REFINE'] == {str(path.parents[1] / 'bin/refine')!r}
 if sys.argv[1:] == ['cancel']:
     os.kill(os.getppid(), signal.SIGTERM)
-    sys.exit(7)
+    signal.alarm(5)
+    signal.pause()
 if sys.argv[1:] == ['signal']:
     os.kill(os.getpid(), signal.SIGTERM)
 print(json.dumps(sys.argv[1:]), sys.stdin.read())
@@ -116,10 +117,10 @@ def compare(refine, driver, out):
     pair('listing', ['help'], 0)
     for name, body in [('bad-json', 'echo bogus'), ('not-object', 'echo "[]"'),
                        ('duplicate', """echo '{"name":"demo","name":"wrong"}'"""),
-                       ('failed', 'exit 9'), ('killed', 'kill -TERM $$'),
+                       ('cancel-describe', f'kill -TERM $PPID; exec {sys.executable} -c "import time; time.sleep(30)"'), ('failed', 'exit 9'), ('killed', 'kill -TERM $$'),
                        ('timeout', f'exec {sys.executable} -c "import time; time.sleep(60)"')]:
         executable(tool, '#!/bin/sh\n' + body + '\n')
-        pair(name, ['demo'], 1)
+        pair(name, ['demo'], 143 if name == 'cancel-describe' else 1)
     tool.unlink()
     # Check installed roots one at a time, without an explicit --library.
     for root in ('core', 'hosted', 'platform', 'strings', 'numeric'):
