@@ -59,28 +59,10 @@ packed_address_error: (w: table, part: usize, key: usize) -> (refused: bool) ! s
 end packed_address_error
 
 --  Check storage requirements while the caller's instance is active.
---  A parameter can have the correct value type but require an address
---  that the packed field cannot supply.
 storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
     return when key == 0
     n := node(w, key)
-    if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then
-        target := w.rows[key].destination
-        if target <> 0 and w.declarations[target - 1].sort == 0 then
-            routine := declared(w, target)
-            for i in usize(2)..n.slots do
-                raw := child(w, key, i)
-                mut part := raw
-                if w.store.items[raw - 1].kind == syntax.k_call_argument then part = child(w, raw, 1) end if
-                continue when part == 0 or packed_selection(w, part) == 0
-                position := argument_position(w, routine, raw, i - 1, 1)
-                formal := runtime_part(w, routine, position)
-                if formal <> 0 and w.store.items[formal - 1].convention == 1 then
-                    try report(w, 336, part, formal, false, false)
-                end if
-            end for
-        end if
-    elsif n.kind == syntax.k_struct_literal then
+    if n.kind == syntax.k_struct_literal then
         fill := child(w, key, 1)
         id := w.rows[key].typed
         if fill <> 0 and w.store.items[fill - 1].kind == syntax.k_zeroed_literal and w.rows[id].kind == nominal then

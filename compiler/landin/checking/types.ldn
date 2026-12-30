@@ -377,6 +377,12 @@ flatten_atoms: (w: table, key: usize, total: usize) -> (r: row) ! syntax.no_room
     end for
 end flatten_atoms
 
+invalid_encoding: (w: table, key: usize) -> none ! syntax.no_room =
+    tree := w.store.trees[w.rows[key].source - 1]
+    parent := syntax.enclosing(w.store, tree, key - tree.start) else 0
+    try report(w, 336, key, if parent == 0 then usize(0) else tree.start + parent end if, false, false)
+end invalid_encoding
+
 describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect: bool) -> (id: usize) ! syntax.no_room | unsupported =
     fail unsupported when key == 0
     mut r: row = w.rows[key]
@@ -461,7 +467,7 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         elsif bound == 0 then
             r = try builtin(w, key)
             if r.kind == 0 then
-                try report(w, 201, key, 0, true, false)
+                try report(w, if modules.among(word(w, key), "arena f16") then usize(304) else usize(201) end if, key, 0, true, false)
                 id = 0
             end if
         elsif (k == syntax.k_type_reference or k == syntax.k_member_selection) and (w.declarations[bound - 1].sort == 0 or (w.declarations[bound - 1].sort >= 3 and w.declarations[bound - 1].sort <> 6)) then
@@ -585,19 +591,15 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
                 code: usize = child(w, key, i)
                 encoding: value = try fold(w, code)
                 if encoding.kind <> integer or encoding.negative <> 0 or encoding.magnitude >= (u128(1) << u128(r.bits)) then
-                    try report(w, 336, code, key, false, false)
+                    try invalid_encoding(w, key)
                     id = 0
                     break
                 end if
                 mut prior: usize = 2
                 while prior < i do
                     earlier := child(w, key, prior)
-                    if w.rows[earlier].magnitude == encoding.magnitude then
-                        try report(w, 336, code, earlier, false, false)
-                        id = 0
-                        break
-                    elsif w.rows[child(w, key, prior - 1)].identity == part then
-                        try report(w, 336, child(w, key, i - 1), child(w, key, prior - 1), false, false)
+                    if w.rows[earlier].magnitude == encoding.magnitude or w.rows[child(w, key, prior - 1)].identity == part then
+                        try invalid_encoding(w, key)
                         id = 0
                         break
                     end if

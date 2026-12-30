@@ -85,6 +85,7 @@ end row
 public issue_context: type = struct
     primary: usize
     secondary: usize
+    more: usize
     job: usize
     actual: u64
     expected: u64
@@ -331,6 +332,7 @@ coalesce: (w: table) -> none =
             same_body: bool = other.job <> 0 and other.job <> context.job and w.work[other.job].routine == w.work[context.job].routine
             same_report: bool = prior.code == issue.code and prior.related == issue.related and prior.start == issue.start and prior.stop == issue.stop
             if same_body and same_report and other.actual == context.actual and other.expected == context.expected then
+                inc w.contexts[j].more
                 repeated = true
                 break
             end if

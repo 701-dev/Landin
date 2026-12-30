@@ -76,7 +76,14 @@ construction: (w: table, key: usize, target: usize, first: usize, parameter: boo
             if parameter and w.store.items[part - 1].kind == syntax.k_array_literal and w.rows[expected].kind == slice then
                 owner = key
             end if
-            _ = try expression(w, part, expected, owner)
+            --  Only the defining module may leave a private inline
+            --  array unwritten. There is no value expression to check.
+            shape := w.rows[target]
+            if w.store.items[part - 1].kind == syntax.k_uninit_literal and w.rows[expected].kind == fixed_array and shape.policy <> 2 and shape.owner <> 0 and w.declarations[shape.owner - 1].exported == 0 and pattern_record(w, key, target) then
+                w.rows[part].typed = expected
+            else
+                _ = try expression(w, part, expected, owner)
+            end if
             if w.rows[target].policy == 2 then
                 try packed_fit(w, part, expected, w.rows[field].bits, lenof w.declarations)
             end if
