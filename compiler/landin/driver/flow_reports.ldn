@@ -233,12 +233,18 @@ end loan_report
 --  Only the prefix of ordinary fields is separable. The checker
 --  supplies that prefix for the loan at the conflicting call.
 explain_path: (w: checking.table, errors: hosted.output, path: usize, key: usize, holder: usize) -> none ! failure =
+    return when w.rows[w.rows[path].typed].kind == checking.variant_kind
     mut view := path
     mut owner := holder
+    mut sibling := false
     if w.store.items[holder - 1].kind == syntax.k_binding then
         init := checking.child(w, holder, 2)
+        if init <> 0 and w.store.items[path - 1].kind == syntax.k_binding then
+            return when w.store.items[init - 1].kind == syntax.k_call or w.store.items[init - 1].kind == syntax.k_labeled_application
+        end if
         if init <> 0 and w.store.items[init - 1].kind == syntax.k_address_of then
             local := checking.child(w, init, 1)
+            sibling = w.store.items[local - 1].kind == syntax.k_member_selection and w.store.items[path - 1].kind == syntax.k_binding
             d := w.meanings[local - 1].bound
             if d <> 0 and w.store.items[local - 1].kind == syntax.k_name_reference then
                 through := checking.declared(w, d)
@@ -273,7 +279,16 @@ explain_path: (w: checking.table, errors: hosted.output, path: usize, key: usize
     snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[view].source)
     try hosted.append(errors, "; `")
     try hosted.append(errors, flow_name(w, owner))
-    if depth == 0 then
+    if sibling then
+        try hosted.append(errors, "` reaches `")
+        try hosted.append(errors, flow_name(w, base))
+        try hosted.append(errors, "`, and a reference stored in `")
+        try hosted.append(errors, flow_name(w, base))
+        try hosted.append(errors, "` may point into `")
+        part := w.store.items[actual - 1]
+        try hosted.append(errors, snap.text[part.first..<part.limit])
+        try hosted.append(errors, "`")
+    elsif depth == 0 then
         try hosted.append(errors, "` views all of `")
         try hosted.append(errors, flow_name(w, base))
         try hosted.append(errors, "`")
