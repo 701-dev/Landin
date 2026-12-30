@@ -1,0 +1,191 @@
+finish: (c: context, id: usize) -> none ! invalid =
+    try put(c.binary, id)
+    try sized(c.binary, c.section)
+    reset(c.section)
+end finish
+
+vector: (c: context, id: usize, n: usize, data: buffer) -> none ! invalid =
+    try unsigned(c.section, n)
+    try copy(c.section, data)
+    try finish(c, id)
+end vector
+
+fixed_limits: (b: buffer, n: usize) -> none ! invalid =
+    try put(b, 1)
+    try unsigned(b, n)
+    try unsigned(b, n)
+end fixed_limits
+
+global_cell: (b: buffer, value: usize, variable: usize) -> none ! invalid =
+    try put(b, 127)
+    try put(b, variable)
+    try i32_const(b, value)
+    try put(b, 11)
+end global_cell
+
+export_name: (b: buffer, symbol: []u8, tag: usize, index: usize) -> none ! invalid =
+    try name(b, symbol)
+    try put(b, tag)
+    try unsigned(b, index)
+end export_name
+
+add_function: (c: context) -> none ! invalid =
+    try decoder_limit(c, length(c.b), 7654321)
+    try sized(c.code, c.b)
+    reset(c.b)
+end add_function
+
+--  The context pointer becomes SP. Load the limit, argument and
+--  table slot from the prepared record. The entry must never return.
+load_context: (c: context, offset: usize) -> none ! invalid =
+    try get(c, 0)
+    try indexed(c, 0x28, 2)
+    try op(c, offset)
+end load_context
+
+browser_entry: (c: context) -> none ! invalid =
+    sig: usize = try void_type(c, 1)
+    try unsigned(c.declarations, sig)
+    try op(c, 0)
+    try get(c, 0)
+    try indexed(c, 0x24, 0)
+    try load_context(c, 0)
+    try indexed(c, 0x24, 1)
+    try load_context(c, 8)
+    try load_context(c, 4)
+    try indexed(c, 17, sig)
+    try op(c, 0)
+    try op(c, 0)
+    try op(c, 11)
+    try add_function(c)
+end browser_entry
+
+sections: (c: context) -> none ! invalid =
+    command: bool = c.wasi and c.entry <> 0
+    mut count: usize = c.definitions
+    start: usize = c.import_count + count
+    if command then
+        try unsigned(c.declarations, try void_type(c, 0))
+        try op(c, 0)
+        try indexed(c, 16, c.items[c.entry].function_index)
+        try indexed(c, 16, c.exit_index)
+        try op(c, 0)
+        try op(c, 11)
+        try add_function(c)
+        inc count
+    elsif c.browser then
+        try browser_entry(c)
+        inc count
+    end if
+    init_index: usize = c.import_count + count
+    if c.browser or length(c.repeats) <> 0 then
+        try unsigned(c.declarations, try void_type(c, 0))
+        try op(c, 0)
+        try copy(c.b, c.copies)
+        try copy(c.b, c.repeats)
+        try op(c, 11)
+        try add_function(c)
+        inc count
+    end if
+    pages: usize = (c.layout[2] + 65535) / 65536
+    b: buffer = c.section
+    try little(c.binary, 0x6d736100, 4)
+    try little(c.binary, 1, 4)
+    mut imports: usize = c.import_count
+    mut globals: usize = 5
+    mut exports: usize = 2
+    if c.entry <> 0 then
+        inc exports
+    end if
+    if c.browser then
+        try name(b, "landin.pages")
+        try little(b, u64(pages), 4)
+        try finish(c, 0)
+        inc imports
+        inc globals
+        exports = exports + 6
+    end if
+    try vector(c, 1, c.keys[0], c.types)
+    if imports <> 0 then
+        try unsigned(b, imports)
+        try copy(b, c.imports)
+        if c.browser then
+            try name(b, "landin")
+            try name(b, "memory")
+            try put(b, 2)
+            try put(b, 3)
+            try unsigned(b, pages)
+            try unsigned(b, 65536)
+        end if
+        try finish(c, 2)
+    end if
+    try vector(c, 3, count, c.declarations)
+    try put(b, 1)
+    try put(b, 0x70)
+    try fixed_limits(b, c.exposed + 1)
+    try finish(c, 4)
+    if not c.browser then
+        try put(b, 1)
+        if c.wasi then
+            try put(b, 0)
+            try unsigned(b, pages)
+        else
+            try fixed_limits(b, pages)
+        end if
+        try finish(c, 5)
+    end if
+    try put(b, globals)
+    try global_cell(b, c.layout[2], 1)
+    try global_cell(b, c.layout[1], 1)
+    try global_cell(b, c.layout[0], 1)
+    try global_cell(b, 0, 1)
+    try global_cell(b, c.layout[2], 0)
+    if c.browser then
+        try global_cell(b, c.layout[1] - c.layout[0], 0)
+    end if
+    try finish(c, 6)
+    try put(b, exports)
+    try export_name(b, "memory", 2, 0)
+    try export_name(b, "__heap_base", 3, 4)
+    if command then
+        try export_name(b, "_start", 0, start)
+    elsif c.entry <> 0 then
+        try export_name(b, "landin_main", 0, c.items[c.entry].function_index)
+    end if
+    if c.browser then
+        try export_name(b, "sp", 3, 0)
+        try export_name(b, "limit", 3, 1)
+        try export_name(b, "tls", 3, 2)
+        try export_name(b, "tls_size", 3, 5)
+        try export_name(b, "init", 0, init_index)
+        try export_name(b, "enter", 0, start)
+    end if
+    try finish(c, 7)
+    if not c.browser and length(c.repeats) <> 0 then
+        try unsigned(b, init_index)
+        try finish(c, 8)
+    end if
+    if c.exposed <> 0 then
+        try put(b, 1)
+        try put(b, 0)
+        try i32_const(b, 1)
+        try put(b, 11)
+        try unsigned(b, c.exposed)
+        mut i: usize = 1
+        while i < lenof c.items do
+            if c.items[i].slot <> 0 then
+                try unsigned(b, c.items[i].function_index)
+            end if
+            inc i
+        end while
+        try finish(c, 9)
+    end if
+    if c.browser and c.layout[3] <> 0 then
+        try unsigned(b, c.layout[3])
+        try finish(c, 12)
+    end if
+    try vector(c, 10, count, c.code)
+    if c.layout[3] <> 0 then
+        try vector(c, 11, c.layout[3], c.data)
+    end if
+end sections

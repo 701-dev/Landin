@@ -1,0 +1,266 @@
+--  A reverse walk claims an operand at its last use. Release the
+--  result only after claiming all inputs, including an erased receiver.
+claim: (c: context, id: usize, counts: []mut usize, tops: []mut usize) -> none ! invalid =
+    return when c.ranks[id] <> 0
+    t: usize = carrier(c.values[id].kind) - 124
+    if tops[t] > 0 then
+        dec tops[t]
+        c.ranks[id] = c.free[t * 50000 + tops[t]]
+    else
+        inc counts[4]
+        try decoder_limit(c, counts[4], 50000)
+        inc counts[t]
+        c.ranks[id] = counts[t]
+    end if
+end claim
+
+allocate_locals: (c: context, blocks: usize) -> none ! invalid =
+    mut counts: [5]usize = zeroed
+    mut tops: [4]usize = zeroed
+    counts[4] = c.fp + 6
+    mut i: usize = 1
+    while i <= blocks do
+        mut pos: usize = c.blocks[i + 1]
+        while pos > c.blocks[i] do
+            dec pos
+            id: usize = c.order[pos]
+            v: instruction = c.values[id]
+            mut j: usize = 1
+            while j <= v.count do
+                try claim(c, operand(c, v, j), counts, tops)
+                inc j
+            end while
+            if v.action == 64 then
+                try claim(c, operand(c, c.values[operand(c, v, 1)], 1), counts, tops)
+            end if
+            if scalar(v.kind) then
+                try claim(c, id, counts, tops)
+                t: usize = carrier(v.kind) - 124
+                c.free[t * 50000 + tops[t]] = c.ranks[id]
+                inc tops[t]
+            end if
+        end while
+        inc i
+    end while
+    mut total: usize = c.fp + 6
+    mut groups: usize = 2
+    i = 0
+    while i < 4 do
+        if counts[i] <> 0 then
+            inc groups
+        end if
+        inc i
+    end while
+    try unsigned(c.b, groups)
+    try indexed(c, 4, 127)
+    try indexed(c, 2, 126)
+    i = 0
+    while i < 4 do
+        c.bases[i] = total
+        if counts[i] <> 0 then
+            try unsigned(c.b, counts[i])
+            try op(c, 124 + i)
+            total = total + counts[i]
+        end if
+        inc i
+    end while
+end allocate_locals
+
+validate_atoms: (c: context, v: instruction) -> none ! invalid =
+    try indexed(c, 2, 64)
+    if c.facts[v.validation] <> 0 then
+        try get(c, local(c, c.id))
+        try op(c, 0x45)
+        try indexed(c, 13, 0)
+    end if
+    mut i: usize = 1
+    while i < v.runs do
+        pos: usize = v.validation + 2 * i
+        low: u64 = c.facts[pos - 1]
+        try get(c, local(c, c.id))
+        try constant(c, low, false)
+        try op(c, 0x6b)
+        try constant(c, c.facts[pos] - low, false)
+        try op(c, 0x4d)
+        try indexed(c, 13, 0)
+        inc i
+    end while
+    try trap(c, v, 2)
+    try op(c, 11)
+end validate_atoms
+
+slice_address: (c: context, v: instruction) -> none ! invalid =
+    if not v.loose then
+        try arg(c, v, 4)
+        try arg(c, v, 2)
+        if c.facts[v.detail + 2] <> 0 then
+            try op(c, 0x4f)
+        else
+            try op(c, 0x4b)
+        end if
+        try guard(c, v)
+        try arg(c, v, 3)
+        try arg(c, v, 4)
+        try op(c, 0x4b)
+        try guard(c, v)
+    end if
+    try arg(c, v, 1)
+    try arg(c, v, 3)
+    try constant(c, v.x, false)
+    try op(c, 0x6c)
+    try op(c, 0x6a)
+end slice_address
+
+select_value: (c: context, v: instruction) -> none ! invalid =
+    a: usize = v.action
+    if a == 0 then
+        if v.kind == 18 or v.kind == 19 then
+            try real_const(c, v.kind, v.x)
+        else
+            mut bits: u64 = v.x
+            if v.y <> 0 and bits <> 0 then
+                bits = 0xffffffffffffffff - bits + 1
+            end if
+            try constant(c, bits, carrier(v.kind) == 126)
+        end if
+    elsif a == 1 or a == 2 or (a >= 30 and a <= 32) then
+        try constant(c, v.x, false)
+    elsif a == 3 then
+        try read_slot(c, usize(v.x))
+    elsif a == 4 then
+        try slot_address(c, usize(v.x))
+        try arg(c, v, 1)
+        try access_cell(c, kind(c, v, 1), true)
+    elsif a == 5 or a == 6 or (a >= 18 and a <= 29) then
+        try storage(c, v)
+    elsif a == 7 then
+        try slice_address(c, v)
+    elsif a == 8 then
+        try constant(c, v.y, false)
+    elsif a == 13 then
+        try memory_op(c, v)
+    elsif a >= 14 and a <= 17 then
+        mut input: usize = 1
+        if a >= 16 then
+            try datum_address(c, usize(v.x))
+        else
+            try arg(c, v, 1)
+            input = 2
+        end if
+        if a == 14 or a == 16 then
+            try access_cell(c, v.kind, false)
+        else
+            try arg(c, v, input)
+            try access_cell(c, kind(c, v, input), true)
+        end if
+    elsif a == 59 then
+        try arg(c, v, 1)
+        try op(c, 0x45)
+        try op(c, 0x45)
+    elsif a == 60 then
+        try i32_const(c.b, c.items[usize(v.x)].slot)
+    elsif a == 62 then
+        try i32_const(c.b, c.evidence[usize(v.x)])
+    elsif a == 63 or a == 65 then
+        try arg(c, v, 1)
+        mut index: usize = usize(v.x)
+        if a == 65 then
+            index = index + usize(v.y)
+        elsif c.facts[v.detail + 2] <> 0 then
+            try plus(c, 4)
+            try access_cell(c, 16, false)
+        end if
+        try plus(c, (index + 1) * 4)
+        try access_cell(c, 16, false)
+    elsif a == 64 then
+        try arg(c, c.values[operand(c, v, 1)], 1)
+        try access_cell(c, 16, false)
+    elsif a == 75 then
+        try arg(c, v, 2)
+        try arg(c, v, 3)
+        try arg(c, v, 1)
+        try op(c, 27)
+    else
+        try numeric(c, v)
+    end if
+    if scalar(v.kind) then
+        try normalize(c, v.kind)
+        try save(c, local(c, c.id))
+        if v.runs <> 0 then
+            try validate_atoms(c, v)
+        end if
+    end if
+end select_value
+
+routine: (original: context, s: signature) -> none ! invalid =
+    mut c: context = original
+    frame: usize = try num(c) + 16
+    mut site: usize = 0
+    if c.handler <> 0 then
+        site = try num(c)
+    end if
+    result: usize = try num(c)
+    slot: usize = try num(c)
+    count: usize = try read_slots(c)
+    c.fp = count
+    if extra(s) then
+        c.fp = count + 1
+    end if
+    blocks: usize = try num(c)
+    dispatch: bool = try read_blocks(c, blocks)
+    if dispatch then
+        try decoder_limit(c, blocks, 65520)
+    end if
+    try allocate_locals(c, blocks)
+    try prologue(c, frame, site, count)
+    --  Only back edges need a loop and a br_table. Each forward
+    --  edge targets the end of the corresponding enclosing block.
+    if dispatch then
+        try indexed(c, 3, 64)
+        try indexed(c, 2, 64)
+    end if
+    mut i: usize = 2
+    while i <= blocks do
+        try indexed(c, 2, 64)
+        inc i
+    end while
+    if dispatch then
+        try get(c, c.fp + 1)
+        try indexed(c, 14, blocks)
+        i = 0
+        while i <= blocks do
+            try unsigned(c.b, i)
+            inc i
+        end while
+    end if
+    i = 1
+    while i <= blocks do
+        if i > 1 or dispatch then
+            try op(c, 11)
+        end if
+        mut j: usize = c.blocks[i]
+        while j < c.blocks[i + 1] do
+            c.id = c.order[j]
+            v: instruction = c.values[c.id]
+            if v.action == 66 or v.action == 67 then
+                try invoke(c, v)
+            elsif v.action == 76 or v.action == 77 then
+                try branch(c, v, dispatch, i, blocks)
+            elsif v.action == 78 or v.action == 79 then
+                try leave(c, v, s, result, slot)
+            elsif v.action == 80 then
+                try trap(c, v, 3)
+            else
+                try select_value(c, v)
+            end if
+            inc j
+        end while
+        inc i
+    end while
+    if dispatch then
+        try op(c, 11)
+        try op(c, 0)
+    end if
+    try op(c, 11)
+    try add_function(c)
+end routine

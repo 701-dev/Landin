@@ -1,0 +1,215 @@
+--  Region order is initialized, zero, thread-local. Until placement,
+--  address holds the extent and region also carries the alignment.
+data_align: (cursor: usize, alignment: usize) -> (base: usize) =
+    base = (cursor + alignment - 1) / alignment * alignment
+end data_align
+
+place_data: (c: context) -> none ! invalid =
+    mut cursor: usize = 65536
+    mut id: usize = 1
+    while id < lenof c.evidence do
+        shared: usize = try num(c)
+        entries: usize = try num(c)
+        parents: usize = try num(c)
+        if shared <> 0 then
+            c.evidence[id] = c.evidence[id - 1]
+        else
+            cursor = data_align(cursor, 4)
+            c.evidence[id] = cursor
+            cursor = cursor + (2 + entries + parents) * 4
+            fail invalid when cursor > 0xffffffff
+        end if
+        inc id
+    end while
+    id = 1
+    while id < lenof c.items do
+        c.items[id].region = 1
+        if c.items[id].datum then
+            c.items[id].address = usize(try wide(c))
+            alignment: usize = try num(c)
+            initialized: usize = try num(c)
+            mut region: usize = 1
+            if c.items[id].tls then
+                region = 2
+            elsif initialized <> 0 then
+                region = 0
+            end if
+            c.items[id].region = alignment * 4 + region
+        end if
+        inc id
+    end while
+    mut part: usize = 0
+    while part < 3 do
+        cursor = data_align(cursor, 16)
+        if part == 2 then
+            c.layout[0] = cursor
+        end if
+        id = 1
+        while id < lenof c.items do
+            encoded: usize = c.items[id].region
+            if c.items[id].datum and encoded % 4 == part then
+                base: usize = data_align(cursor, encoded / 4)
+                size: usize = c.items[id].address
+                fail invalid when base > 0xffffffff
+                fail invalid when size > 0xffffffff - base
+                c.items[id].address = base
+                c.items[id].region = part
+                cursor = base + size
+            end if
+            inc id
+        end while
+        inc part
+    end while
+    c.layout[1] = data_align(cursor, 16) + 65536
+    c.layout[2] = c.layout[1] + 128 * 65536
+    fail invalid when c.layout[2] > 0xffffffff
+end place_data
+
+flush_data: (c: context, start: usize) -> none ! invalid =
+    size: usize = length(c.payload)
+    return when size == 0
+    index: usize = c.layout[3]
+    try decoder_limit(c, index + 1, 100000)
+    if c.browser then
+        try put(c.data, 1)
+        try i32_const(c.copies, start)
+        try i32_const(c.copies, 0)
+        try i32_const(c.copies, size)
+        try put(c.copies, 0xfc)
+        try put(c.copies, 8)
+        try unsigned(c.copies, index)
+        try put(c.copies, 0)
+        try put(c.copies, 0xfc)
+        try put(c.copies, 9)
+        try unsigned(c.copies, index)
+    else
+        try put(c.data, 0)
+        try i32_const(c.data, start)
+        try put(c.data, 0x0b)
+    end if
+    try sized(c.data, c.payload)
+    c.layout[3] = index + 1
+    reset(c.payload)
+end flush_data
+
+write_data: (c: context, start: usize, pos: usize, value: u64, size: usize) -> (base: usize) ! invalid =
+    base = start
+    return when value == 0
+    mut next: usize = start + length(c.payload)
+    if pos < next or pos > next + 12 then
+        try flush_data(c, start)
+        base = pos
+    else
+        while next < pos do
+            try put(c.payload, 0)
+            inc next
+        end while
+    end if
+    try little(c.payload, value, size)
+end write_data
+
+data_target: (c: context, id: usize) -> (value: u64) =
+    value = 0
+    if id <> 0 then
+        if c.items[id].datum then
+            value = u64(c.items[id].address)
+        else
+            value = u64(c.items[id].slot)
+        end if
+    end if
+end data_target
+
+repeat_data: (c: context, base: usize, step: usize, copies: u64) -> none ! invalid =
+    total: usize = usize(u64(step) * copies)
+    mut filled: usize = step
+    while filled < total do
+        mut count: usize = total - filled
+        if count > filled then
+            count = filled
+        end if
+        try i32_const(c.repeats, base + filled)
+        try i32_const(c.repeats, base)
+        try i32_const(c.repeats, count)
+        try put(c.repeats, 0xfc)
+        try put(c.repeats, 10)
+        try put(c.repeats, 0)
+        try put(c.repeats, 0)
+        filled = filled + count
+    end while
+end repeat_data
+
+--  A zero tag ends the datum. Nested repeats follow their seed.
+initialize_data: (c: context, base: usize, start: usize) -> (pending: usize) ! invalid =
+    pending = start
+    while true do
+        tag: usize = try num(c)
+        return when tag == 0
+        pos: usize = base + usize(try wide(c))
+        if tag == 1 then
+            size: usize = try num(c)
+            pending = try write_data(c, pending, pos, try wide(c), size)
+        elsif tag == 2 then
+            size: usize = try num(c)
+            target: usize = try num(c)
+            pending = try write_data(c, pending, pos, data_target(c, target), size)
+        elsif tag == 3 then
+            target: usize = try num(c)
+            first: u64 = try wide(c)
+            stride: u64 = try wide(c)
+            alignment: usize = try num(c)
+            count: u64 = try wide(c)
+            mut pointer: u64 = u64(alignment)
+            if target <> 0 then
+                pointer = data_target(c, target) + first * stride
+            end if
+            pending = try write_data(c, pending, pos, pointer, 4)
+            pending = try write_data(c, pending, pos + 4, count, 4)
+        elsif tag == 4 then
+            step: usize = usize(try wide(c))
+            try repeat_data(c, pos, step, try wide(c))
+        else
+            fail invalid
+        end if
+    end while
+end initialize_data
+
+static_data: (c: context) -> none ! invalid =
+    try place_data(c)
+    c.layout[3] = 0
+    reset(c.payload)
+    mut start: usize = 0
+    mut id: usize = 1
+    while id < lenof c.evidence do
+        if id == 1 or c.evidence[id] <> c.evidence[id - 1] then
+            mut pos: usize = c.evidence[id]
+            size: u64 = try wide(c)
+            alignment: usize = try num(c)
+            start = try write_data(c, start, pos, size, 4)
+            start = try write_data(c, start, pos + 4, u64(alignment), 4)
+            pos = pos + 8
+            mut entries: usize = try num(c)
+            while entries > 0 do
+                target: usize = try num(c)
+                start = try write_data(c, start, pos, data_target(c, target), 4)
+                pos = pos + 4
+                dec entries
+            end while
+            mut parents: usize = try num(c)
+            while parents > 0 do
+                parent: usize = try num(c)
+                start = try write_data(c, start, pos, u64(c.evidence[parent]), 4)
+                pos = pos + 4
+                dec parents
+            end while
+        end if
+        inc id
+    end while
+    id = 1
+    while id < lenof c.items do
+        if c.items[id].region == 0 then
+            start = try initialize_data(c, c.items[id].address, start)
+        end if
+        inc id
+    end while
+    try flush_data(c, start)
+end static_data

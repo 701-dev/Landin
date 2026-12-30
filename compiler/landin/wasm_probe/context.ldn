@@ -1,0 +1,239 @@
+--  IR identities are one based. Kinds, opcodes and memory operations
+--  use the declaration positions in Types, IR and Memory respectively.
+item: type = struct
+    datum: bool
+    tls: bool
+    slot: usize
+    address: usize
+    region: usize
+    sig: usize
+    function_index: usize
+    external_kind: usize
+end item
+
+signature: type = struct
+    first: usize
+    count: usize
+    result: usize
+    errors: usize
+    faults: usize
+end signature
+
+slot_info: type = struct
+    offset: usize
+    kind: usize
+    size: usize
+    home: usize
+end slot_info
+
+instruction: type = struct
+    action: usize
+    kind: usize
+    loose: bool
+    site: usize
+    representation: bool
+    start: usize
+    count: usize
+    runs: usize
+    validation: usize
+    detail: usize
+    x: u64
+    y: u64
+end instruction
+
+context: type = struct
+    wasi: bool
+    browser: bool
+    entry: usize
+    handler: usize
+    codes: []mut usize
+    items: []mut item
+    evidence: []mut usize
+    layout: []mut usize
+    signatures: []mut signature
+    parts: []mut usize
+    keys: []mut usize
+    types: buffer
+    imports: buffer
+    declarations: buffer
+    data: buffer
+    repeats: buffer
+    copies: buffer
+    payload: buffer
+    code: buffer
+    b: buffer
+    key: buffer
+    section: buffer
+    binary: buffer
+    import_count: usize
+    definitions: usize
+    exposed: usize
+    exit_index: usize
+    prepare_index: usize
+    switch_index: usize
+    slots: []mut slot_info
+    params: []mut usize
+    blocks: []mut usize
+    order: []mut usize
+    values: []mut instruction
+    ranks: []mut usize
+    bases: []mut usize
+    free: []mut usize
+    facts: []mut u64
+    fp: usize
+    id: usize
+end context
+
+scalar: (k: usize) -> (ok: bool) =
+    ok = k >= 6 and k <= 20
+end scalar
+
+signed: (k: usize) -> (ok: bool) =
+    ok = (k >= 11 and k <= 15) or k == 17
+end signed
+
+carrier: (k: usize) -> (t: usize) =
+    t = 0x7f
+    if k == 9 or k == 14 then
+        t = 0x7e
+    elsif k == 18 then
+        t = 0x7d
+    elsif k == 19 then
+        t = 0x7c
+    end if
+end carrier
+
+width: (k: usize) -> (n: usize) =
+    n = 4
+    if k == 6 or k == 11 or k == 20 then
+        n = 1
+    elsif k == 7 or k == 12 then
+        n = 2
+    elsif k == 9 or k == 14 or k == 19 then
+        n = 8
+    end if
+end width
+
+operand: (c: context, v: instruction, i: usize) -> (id: usize) =
+    id = usize(c.facts[v.start + i - 1])
+end operand
+
+kind: (c: context, v: instruction, i: usize) -> (k: usize) =
+    k = c.values[operand(c, v, i)].kind
+end kind
+
+local: (c: context, id: usize) -> (index: usize) =
+    index = c.bases[carrier(c.values[id].kind) - 124] + c.ranks[id] - 1
+end local
+
+op: (c: context, byte: usize) -> none ! invalid =
+    try put(c.b, byte)
+end op
+
+indexed: (c: context, byte: usize, index: usize) -> none ! invalid =
+    try op(c, byte)
+    try unsigned(c.b, index)
+end indexed
+
+get: (c: context, index: usize) -> none ! invalid =
+    try indexed(c, 0x20, index)
+end get
+
+save: (c: context, index: usize) -> none ! invalid =
+    try indexed(c, 0x21, index)
+end save
+
+arg: (c: context, v: instruction, i: usize) -> none ! invalid =
+    try get(c, local(c, operand(c, v, i)))
+end arg
+
+constant: (c: context, n: u64, large: bool) -> none ! invalid =
+    if large then
+        try op(c, 0x42)
+    else
+        try op(c, 0x41)
+    end if
+    try signed_leb(c.b, n, large)
+end constant
+
+plus: (c: context, offset: usize) -> none ! invalid =
+    if offset <> 0 then
+        try i32_const(c.b, offset)
+        try op(c, 0x6a)
+    end if
+end plus
+
+slot_address: (c: context, slot: usize) -> none ! invalid =
+    try get(c, c.fp)
+    try i32_const(c.b, c.slots[slot].offset)
+    try op(c, 0x6b)
+end slot_address
+
+datum_address: (c: context, id: usize) -> none ! invalid =
+    if c.items[id].tls then
+        try indexed(c, 0x23, 2)
+        try plus(c, c.items[id].address - c.layout[0])
+    else
+        try i32_const(c.b, c.items[id].address)
+    end if
+end datum_address
+
+normalize: (c: context, k: usize) -> none ! invalid =
+    if k == 11 or k == 12 then
+        try op(c, 0xc0 + k - 11)
+    elsif k == 6 or k == 7 then
+        if k == 6 then
+            try i32_const(c.b, 255)
+        else
+            try i32_const(c.b, 65535)
+        end if
+        try op(c, 0x71)
+    elsif k == 20 then
+        try op(c, 0x45)
+        try op(c, 0x45)
+    end if
+end normalize
+
+access_cell: (c: context, k: usize, writing: bool) -> none ! invalid =
+    n: usize = width(k)
+    mut alignment: usize = 2
+    mut byte: usize = 0x28 + (127 - carrier(k))
+    if writing then
+        byte = byte + 14
+    end if
+    if n == 8 then
+        alignment = 3
+    elsif n < 4 then
+        alignment = n - 1
+        byte = 0x2c + 2 * alignment
+        if writing then
+            byte = 0x3a + alignment
+        elsif not signed(k) then
+            inc byte
+        end if
+    end if
+    try indexed(c, byte, alignment)
+    try op(c, 0)
+    if not writing and k == 20 then
+        try normalize(c, k)
+    end if
+end access_cell
+
+read_slot: (c: context, slot: usize) -> none ! invalid =
+    try slot_address(c, slot)
+    try access_cell(c, c.slots[slot].kind, false)
+end read_slot
+
+transfer: (c: context, count: usize, clear: bool) -> none ! invalid =
+    if clear then
+        try i32_const(c.b, 0)
+    end if
+    try i32_const(c.b, count)
+    if clear then
+        try indexed(c, 0xfc, 11)
+    else
+        try indexed(c, 0xfc, 10)
+        try op(c, 0)
+    end if
+    try op(c, 0)
+end transfer

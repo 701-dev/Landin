@@ -1,0 +1,233 @@
+--  Code and site are supplied by the common panic plan. Site zero
+--  denotes an unknown origin. A nested panic traps without a second call.
+trap: (c: context, v: instruction, reason: usize) -> none ! invalid =
+    if c.handler <> 0 then
+        try indexed(c, 0x23, 3)
+        try op(c, 0x45)
+        try indexed(c, 4, 64)
+        try i32_const(c.b, 1)
+        try indexed(c, 0x24, 3)
+        if c.browser then
+            try indexed(c, 0x23, 2)
+            try plus(c, c.layout[1] - c.layout[0] - 16)
+        else
+            try i32_const(c.b, c.layout[1])
+        end if
+        try indexed(c, 0x24, 0)
+        if c.browser then
+            try indexed(c, 0x23, 2)
+            try plus(c, c.layout[1] - 65536 - c.layout[0])
+        else
+            try i32_const(c.b, c.layout[1] - 65536)
+        end if
+        try indexed(c, 0x24, 1)
+        try i32_const(c.b, c.codes[reason])
+        mut site: usize = v.site
+        if site <> 0 then
+            site = site + reason
+        end if
+        try i32_const(c.b, site)
+        try indexed(c, 0x10, c.items[c.handler].function_index)
+        try op(c, 11)
+    end if
+    try op(c, 0)
+end trap
+
+check: (c: context, v: instruction, reason: usize) -> none ! invalid =
+    try indexed(c, 4, 64)
+    try trap(c, v, reason)
+    try op(c, 11)
+end check
+
+guard: (c: context, v: instruction) -> none ! invalid =
+    a: usize = v.action
+    mut reason: usize = 2
+    if not v.representation then
+        if a == 33 or (a >= 38 and a <= 40) or a == 42 or a == 43 then
+            reason = 1
+        elsif a == 5 or a == 7 or a == 11 or a == 20 or a == 21 or a == 46 or a == 47 then
+            reason = 0
+        end if
+    end if
+    try check(c, v, reason)
+end guard
+
+prologue: (c: context, frame: usize, site: usize, count: usize) -> none ! invalid =
+    mut start: instruction = zeroed
+    start.site = site
+    try indexed(c, 0x23, 0)
+    try indexed(c, 0x22, c.fp)
+    try indexed(c, 0x23, 1)
+    try op(c, 0x6b)
+    try i32_const(c.b, frame)
+    try op(c, 0x49)
+    try check(c, start, 4)
+    try get(c, c.fp)
+    try i32_const(c.b, frame)
+    try op(c, 0x6b)
+    try indexed(c, 0x24, 0)
+    mut i: usize = 0
+    while i < count do
+        slot: usize = c.params[i]
+        s: slot_info = c.slots[slot]
+        index: usize = c.fp - count + i
+        if s.kind == 0 then
+            try get(c, index)
+            try indexed(c, 4, 64)
+            try slot_address(c, slot)
+            try get(c, index)
+            try transfer(c, s.size, false)
+            try op(c, 5)
+            try slot_address(c, slot)
+            try transfer(c, s.size, true)
+            try op(c, 11)
+        else
+            if s.home <> 0 then
+                try get(c, index)
+                try op(c, 0x45)
+                try indexed(c, 4, 64)
+                try slot_address(c, s.home)
+                try transfer(c, c.slots[s.home].size, true)
+                try slot_address(c, s.home)
+                try save(c, index)
+                try op(c, 11)
+            end if
+            try slot_address(c, slot)
+            try get(c, index)
+            try access_cell(c, s.kind, true)
+        end if
+        inc i
+    end while
+end prologue
+
+--  The call ABI uses ordinals. Internal failure values are ranked atoms.
+status: (c: context, s: signature, incoming: bool) -> none ! invalid =
+    try save(c, c.fp + 3)
+    try indexed(c, 2, 127)
+    if incoming then
+        try i32_const(c.b, 0)
+        try get(c, c.fp + 3)
+        try op(c, 0x45)
+        try indexed(c, 13, 0)
+        try op(c, 26)
+    end if
+    mut i: usize = 1
+    while i <= s.faults do
+        code: usize = c.parts[s.errors + i - 1]
+        if incoming then
+            try i32_const(c.b, code)
+            try get(c, c.fp + 3)
+            try i32_const(c.b, i)
+        else
+            try i32_const(c.b, i)
+            try get(c, c.fp + 3)
+            try i32_const(c.b, code)
+        end if
+        try op(c, 0x46)
+        try indexed(c, 13, 0)
+        try op(c, 26)
+        inc i
+    end while
+    try op(c, 0)
+    try op(c, 11)
+end status
+
+extra: (s: signature) -> (needed: bool) =
+    needed = s.faults <> 0 and s.result <> 0 and s.result < 24
+end extra
+
+invoke: (c: context, v: instruction) -> none ! invalid =
+    s: signature = c.signatures[usize(v.x)]
+    slot: usize = usize(v.y)
+    indirect: bool = v.action == 67
+    if extra(s) then
+        try indexed(c, 0x23, 0)
+    end if
+    mut i: usize = 1
+    if indirect then
+        inc i
+    end if
+    while i <= v.count do
+        try arg(c, v, i)
+        inc i
+    end while
+    if indirect then
+        try arg(c, v, 1)
+        try indexed(c, 17, try intern(c, s))
+        try op(c, 0)
+    else
+        target: usize = usize(c.facts[v.detail + 2])
+        try indexed(c, 16, c.items[target].function_index)
+    end if
+    if slot <> 0 then
+        try status(c, s, true)
+        try save(c, c.fp + 3)
+        try slot_address(c, slot)
+        try get(c, c.fp + 3)
+        try access_cell(c, 8, true)
+        if extra(s) then
+            try get(c, c.fp + 3)
+            try op(c, 0x45)
+            try indexed(c, 4, 64)
+            try indexed(c, 0x23, 0)
+            try access_cell(c, v.kind, false)
+            try save(c, local(c, c.id))
+            try op(c, 11)
+        end if
+    elsif scalar(v.kind) then
+        try save(c, local(c, c.id))
+    end if
+end invoke
+
+leave: (c: context, v: instruction, s: signature, result: usize, slot: usize) -> none ! invalid =
+    if v.action == 79 then
+        try arg(c, v, 1)
+        try status(c, s, false)
+    else
+        if result == 24 or result == 25 then
+            try get(c, 0)
+            try slot_address(c, slot)
+            try transfer(c, c.slots[slot].size, false)
+        elsif scalar(result) then
+            if s.faults <> 0 then
+                try get(c, 0)
+            end if
+            try arg(c, v, 1)
+            if s.faults <> 0 then
+                try access_cell(c, result, true)
+            end if
+        end if
+        if s.faults <> 0 then
+            try i32_const(c.b, 0)
+        end if
+    end if
+    try get(c, c.fp)
+    try indexed(c, 0x24, 0)
+    try op(c, 15)
+end leave
+
+branch: (c: context, v: instruction, dispatch: bool, block: usize, count: usize) -> none ! invalid =
+    target: usize = usize(v.x)
+    mut other: usize = target
+    if v.action == 77 then
+        other = usize(v.y)
+    end if
+    if dispatch then
+        try i32_const(c.b, target - 1)
+        if v.action == 77 then
+            try i32_const(c.b, other - 1)
+            try arg(c, v, 1)
+            try op(c, 27)
+        end if
+        try save(c, c.fp + 1)
+        try indexed(c, 12, count - block)
+    else
+        if v.action == 77 then
+            try arg(c, v, 1)
+            try indexed(c, 13, target - block - 1)
+        end if
+        if other <> block + 1 then
+            try indexed(c, 12, other - block - 1)
+        end if
+    end if
+end branch

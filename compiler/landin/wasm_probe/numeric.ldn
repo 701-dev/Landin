@@ -1,0 +1,414 @@
+--  Numeric instructions leave their result on the stack for the common
+--  normalization and local assignment.
+num_pick: (test: bool, a: usize, b: usize) -> (n: usize) =
+    if test then
+        n = a
+    else
+        n = b
+    end if
+end num_pick
+
+num_real: (k: usize) -> (yes: bool) =
+    yes = k == 18 or k == 19
+end num_real
+
+--  Number of value bits, excluding the sign.
+num_bits: (k: usize) -> (n: usize) =
+    n = 8 * width(k) - num_pick(signed(k), 1, 0)
+end num_bits
+
+num_max: (k: usize) -> (n: u64) =
+    n = u64(0xffffffffffffffff) >> u64(64 - num_bits(k))
+end num_max
+
+num_min: (k: usize) -> (n: u64) =
+    n = 0
+    if signed(k) then
+        n = 0xffffffffffffffff - num_max(k)
+    end if
+end num_min
+
+real_const: (c: context, k: usize, n: u64) -> none ! invalid =
+    try op(c, num_pick(k == 18, 0x43, 0x44))
+    try little(c.b, n, width(k))
+end real_const
+
+--  A power of two has a zero fraction and a biased exponent.
+num_power: (k: usize, power: usize, negative: bool) -> (bits: u64) =
+    if k == 18 then
+        bits = u64(127 + power) << 23
+        if negative then
+            bits = bits | 0x80000000
+        end if
+    else
+        bits = u64(1023 + power) << 52
+        if negative then
+            bits = bits | 0x8000000000000000
+        end if
+    end if
+end num_power
+
+num_from_real: (c: context, v: instruction, src: usize) -> none ! invalid =
+    dst: usize = v.kind
+    dbl: bool = src == 19
+    wide: bool = carrier(dst) == 0x7e
+    try arg(c, v, 1)
+    if num_real(dst) then
+        if src == 18 and dst == 19 then
+            try op(c, 0xbb)
+        elsif src == 19 and dst == 18 then
+            --  Only a finite input rounding to infinity overflows.
+            try op(c, 0xb6)
+            try indexed(c, 0x22, local(c, c.id))
+            try op(c, 0x8b)
+            try real_const(c, 18, 0x7f800000)
+            try op(c, 0x5b)
+            try arg(c, v, 1)
+            try op(c, 0x99)
+            try real_const(c, 19, 0x7ff0000000000000)
+            try op(c, 0x63)
+            try op(c, 0x71)
+            try guard(c, v)
+            try get(c, local(c, c.id))
+        end if
+    elsif dst == 20 then
+        try real_const(c, src, 0)
+        try op(c, num_pick(dbl, 0x62, 0x5c))
+        try indexed(c, 0x22, local(c, c.id))
+        try arg(c, v, 1)
+        try real_const(c, src, num_power(src, 0, false))
+        try op(c, num_pick(dbl, 0x62, 0x5c))
+        try op(c, 0x71)
+        try guard(c, v)
+        try get(c, local(c, c.id))
+    else
+        --  Ordered comparisons reject NaN. For u64 compare the original
+        --  input with 2^64 at the exclusive upper bound.
+        power: usize = num_bits(dst)
+        try op(c, num_pick(dbl, 0x9d, 0x8f))
+        if signed(dst) then
+            try real_const(c, src, num_power(src, power, true))
+        else
+            try real_const(c, src, 0)
+        end if
+        try op(c, num_pick(dbl, 0x66, 0x60))
+        try arg(c, v, 1)
+        if dst <> 9 then
+            try op(c, num_pick(dbl, 0x9d, 0x8f))
+        end if
+        try real_const(c, src, num_power(src, power, false))
+        try op(c, num_pick(dbl, 0x63, 0x5d))
+        try op(c, 0x71)
+        try op(c, 0x45)
+        try guard(c, v)
+        try arg(c, v, 1)
+        try op(c, num_pick(wide, 0xae, 0xa8) + num_pick(dbl, 2, 0) + num_pick(signed(dst), 0, 1))
+    end if
+end num_from_real
+
+num_convert: (c: context, v: instruction) -> none ! invalid =
+    src: usize = kind(c, v, 1)
+    dst: usize = v.kind
+    wide: bool = carrier(src) == 0x7e
+    to_wide: bool = carrier(dst) == 0x7e
+    uns: usize = num_pick(signed(src), 0, 1)
+    if num_real(src) then
+        try num_from_real(c, v, src)
+    elsif num_real(dst) then
+        try arg(c, v, 1)
+        try op(c, num_pick(dst == 18, 0xb2, 0xb7) + num_pick(wide, 2, 0) + uns)
+    else
+        if dst == 20 then
+            try arg(c, v, 1)
+            try constant(c, 1, wide)
+            try op(c, num_pick(wide, 0x56, 0x4b))
+            try guard(c, v)
+        elsif src <> 20 and not v.loose then
+            if signed(src) and (not signed(dst) or width(dst) < width(src)) then
+                try arg(c, v, 1)
+                try constant(c, num_min(dst), wide)
+                try op(c, num_pick(wide, 0x53, 0x48))
+                try guard(c, v)
+            end if
+            if num_bits(dst) < num_bits(src) then
+                try arg(c, v, 1)
+                try constant(c, num_max(dst), wide)
+                try op(c, num_pick(wide, 0x55, 0x4a) + uns)
+                try guard(c, v)
+            end if
+        end if
+        try arg(c, v, 1)
+        if wide and not to_wide then
+            try op(c, 0xa7)
+        elsif to_wide and not wide then
+            try op(c, 0xac + uns)
+        end if
+    end if
+end num_convert
+
+num_half: (c: context, v: instruction, i: usize, upper: bool) -> none ! invalid =
+    try arg(c, v, i)
+    if upper then
+        try constant(c, 32, true)
+        try op(c, 0x88)
+    else
+        try constant(c, 0xffffffff, true)
+        try op(c, 0x83)
+    end if
+end num_half
+
+--  Accumulate the two cross products separately to retain both carries.
+num_product_high: (c: context, v: instruction) -> none ! invalid =
+    high: usize = c.fp + 5
+    try num_half(c, v, 1, false)
+    try num_half(c, v, 2, false)
+    try op(c, 0x7e)
+    try constant(c, 32, true)
+    try op(c, 0x88)
+    try num_half(c, v, 1, true)
+    try num_half(c, v, 2, false)
+    try op(c, 0x7e)
+    try op(c, 0x7c)
+    try indexed(c, 0x22, high)
+    try constant(c, 32, true)
+    try op(c, 0x88)
+    try get(c, high)
+    try constant(c, 0xffffffff, true)
+    try op(c, 0x83)
+    try num_half(c, v, 1, false)
+    try num_half(c, v, 2, true)
+    try op(c, 0x7e)
+    try op(c, 0x7c)
+    try constant(c, 32, true)
+    try op(c, 0x88)
+    try op(c, 0x7c)
+    try num_half(c, v, 1, true)
+    try num_half(c, v, 2, true)
+    try op(c, 0x7e)
+    try op(c, 0x7c)
+end num_product_high
+
+num_check_wide: (c: context, v: instruction, sign: bool) -> none ! invalid =
+    temp: usize = c.fp + 4
+    try save(c, temp)
+    if v.action == 38 then
+        try num_product_high(c, v)
+        if sign then
+            --  Correct the high half for signed operands and compare
+            --  against the sign extension of the low half.
+            mut i: usize = 1
+            while i < 3 do
+                try arg(c, v, i)
+                try constant(c, 63, true)
+                try op(c, 0x87)
+                try arg(c, v, 3 - i)
+                try op(c, 0x83)
+                try op(c, 0x7d)
+                inc i
+            end while
+            try get(c, temp)
+            try constant(c, 63, true)
+            try op(c, 0x87)
+        else
+            try constant(c, 0, true)
+        end if
+        try op(c, 0x52)
+    elsif sign then
+        try arg(c, v, 1)
+        try get(c, temp)
+        try op(c, 0x85)
+        try arg(c, v, 2)
+        if v.action == 42 then
+            try get(c, temp)
+        else
+            try arg(c, v, 1)
+        end if
+        try op(c, 0x85)
+        try op(c, 0x83)
+        try constant(c, 0, true)
+        try op(c, 0x53)
+    else
+        try get(c, temp)
+        try arg(c, v, 1)
+        try op(c, num_pick(v.action == 42, 0x54, 0x56))
+    end if
+    try guard(c, v)
+    try get(c, temp)
+end num_check_wide
+
+num_pair: (c: context, v: instruction) -> none ! invalid =
+    try arg(c, v, 1)
+    try arg(c, v, 2)
+end num_pair
+
+num_binary: (c: context, v: instruction) -> none ! invalid =
+    a: usize = v.action
+    k: usize = kind(c, v, 1)
+    wide: bool = carrier(k) == 0x7e
+    sign: bool = signed(k)
+    shift: usize = num_pick(wide, 18, 0)
+    uns: usize = num_pick(sign, 0, 1)
+    bits: usize = 8 * width(k)
+    checked: bool = (a == 38 or a == 42 or a == 43) and not v.loose
+    --  IR order is eq, ne, lt, le, gt, ge.
+    comparisons: [6]usize = [0, 1, 2, 4, 3, 5]
+    if num_real(k) then
+        try num_pair(c, v)
+        if a >= 53 then
+            try op(c, num_pick(k == 18, 0x5b, 0x61) + comparisons[a - 53])
+        else
+            base: usize = num_pick(k == 18, 0x92, 0xa0)
+            if a == 42 then
+                try op(c, base)
+            elsif a == 43 then
+                try op(c, base + 1)
+            elsif a == 38 then
+                try op(c, base + 2)
+            else
+                try op(c, base + 3)
+            end if
+        end if
+    elsif a >= 53 then
+        try num_pair(c, v)
+        base: usize = num_pick(wide, 0x51, 0x46)
+        offset: usize = comparisons[a - 53]
+        if offset < 2 then
+            try op(c, base + offset)
+        else
+            try op(c, base + 2 * offset - 2 + uns)
+        end if
+    elsif a == 39 or a == 40 then
+        try arg(c, v, 2)
+        try op(c, num_pick(wide, 0x50, 0x45))
+        try guard(c, v)
+        if sign and a == 39 then
+            try arg(c, v, 1)
+            try constant(c, num_min(k), wide)
+            try op(c, num_pick(wide, 0x51, 0x46))
+            try arg(c, v, 2)
+            try constant(c, 0xffffffffffffffff, wide)
+            try op(c, num_pick(wide, 0x51, 0x46))
+            try op(c, 0x71)
+            try guard(c, v)
+        end if
+        try num_pair(c, v)
+        try op(c, num_pick(a == 39, 0x6d, 0x6f) + shift + uns)
+    elsif a == 46 or a == 47 then
+        if sign then
+            try arg(c, v, 2)
+            try constant(c, 0, wide)
+            try op(c, num_pick(wide, 0x53, 0x48))
+            try guard(c, v)
+        end if
+        try num_pair(c, v)
+        try op(c, num_pick(a == 46, 0x74, 0x75 + uns) + shift)
+        try constant(c, 0, wide)
+        try arg(c, v, 2)
+        try constant(c, u64(bits), wide)
+        try op(c, num_pick(wide, 0x54, 0x49))
+        try op(c, 0x1b)
+    elsif a == 51 and bits < 32 then
+        try num_pair(c, v)
+        try op(c, 0x74)
+        try arg(c, v, 1)
+        try constant(c, u64(bits), false)
+        try arg(c, v, 2)
+        try op(c, 0x6b)
+        try op(c, 0x76)
+        try op(c, 0x72)
+    elsif a == 52 then
+        try num_product_high(c, v)
+    else
+        --  Arithmetic and bitwise opcodes indexed from Multiply.
+        codes: [14]usize = [0x6c, 0, 0, 0x6c, 0x6a, 0x6b, 0x6a, 0x6b, 0, 0, 0x71, 0x73, 0x72, 0x77]
+        code: usize = codes[a - 38]
+        if checked and not wide then
+            --  Extend both operands so the full product fits in i64.
+            temp: usize = c.fp + 4
+            mut i: usize = 1
+            while i < 3 do
+                try arg(c, v, i)
+                try op(c, 0xac + uns)
+                inc i
+            end while
+            try op(c, code + 18)
+            try indexed(c, 0x22, temp)
+            try constant(c, num_max(k), true)
+            try op(c, 0x55 + uns)
+            try guard(c, v)
+            if sign then
+                try get(c, temp)
+                try constant(c, num_min(k), true)
+                try op(c, 0x53)
+                try guard(c, v)
+            end if
+            try get(c, temp)
+            try op(c, 0xa7)
+        else
+            try num_pair(c, v)
+            try op(c, code + shift)
+            if checked then
+                try num_check_wide(c, v, sign)
+            end if
+        end if
+    end if
+end num_binary
+
+numeric: (c: context, v: instruction) -> none ! invalid =
+    a: usize = v.action
+    k: usize = v.kind
+    wide: bool = carrier(k) == 0x7e
+    uns: usize = num_pick(signed(k), 0, 1)
+    if a == 9 or a == 12 or a == 61 then
+        try num_convert(c, v)
+    elsif a == 10 then
+        try arg(c, v, 1)
+        if k == 8 or k == 9 then
+            try op(c, num_pick(k == 8, 0xbc, 0xbd))
+        elsif num_real(k) then
+            try op(c, num_pick(k == 18, 0xbe, 0xbf))
+        else
+            fail invalid
+        end if
+    elsif a == 11 then
+        try arg(c, v, 1)
+        try constant(c, v.x, wide)
+        try op(c, num_pick(wide, 0x53, 0x48) + uns)
+        try guard(c, v)
+        try arg(c, v, 1)
+        try constant(c, v.y, wide)
+        try op(c, num_pick(wide, 0x55, 0x4a) + uns)
+        try guard(c, v)
+        try arg(c, v, 1)
+    elsif a == 33 then
+        if num_real(k) then
+            try arg(c, v, 1)
+            try op(c, num_pick(k == 18, 0x8c, 0x9a))
+        else
+            if not v.loose then
+                try arg(c, v, 1)
+                try constant(c, num_min(k), wide)
+                try op(c, num_pick(wide, 0x51, 0x46) + uns)
+                try guard(c, v)
+            end if
+            try constant(c, 0, wide)
+            try arg(c, v, 1)
+            try op(c, num_pick(wide, 0x7d, 0x6b))
+        end if
+    elsif a == 34 then
+        try arg(c, v, 1)
+        try constant(c, 0xffffffffffffffff, wide)
+        try op(c, num_pick(wide, 0x85, 0x73))
+    elsif a == 35 then
+        try arg(c, v, 1)
+        try op(c, 0x45)
+    elsif a == 36 then
+        try arg(c, v, 1)
+        try op(c, num_pick(k == 18, 0x91, 0x9f))
+    elsif a >= 38 and a <= 58 then
+        try num_binary(c, v)
+    else
+        --  The checker rejects binary16 conversions on wasm32.
+        fail invalid
+    end if
+end numeric

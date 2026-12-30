@@ -1,0 +1,163 @@
+--  Private trusted input from wasm_reference. Integers are unsigned
+--  base-128, strings have byte lengths. The body workspace is reused
+--  between routines. Its capacities are separate from engine limits.
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+decoder_limit: (c: context, n: usize, maximum: usize) -> none ! invalid =
+    if n > maximum then
+        c.layout[4] = maximum
+        fail invalid
+    end if
+end decoder_limit
+
+byte: () -> (n: usize) ! invalid =
+    ch: i32 = getchar()
+    fail invalid when ch < 0
+    n = usize(ch)
+end byte
+
+read_word: () -> (n: u64) ! invalid =
+    n = 0
+    mut shift: u64 = 0
+    while true do
+        part: u64 = u64(try byte())
+        fail invalid when shift == 63 and part > 1
+        n = n | ((part & 127) << shift)
+        return when part < 128
+        shift = shift + 7
+    end while
+end read_word
+
+wide: (c: context) -> (n: u64) ! invalid =
+    n = try read_word()
+end wide
+
+num: (c: context) -> (n: usize) ! invalid =
+    n = usize(try wide(c))
+end num
+
+read_signatures: (c: context) -> none ! invalid =
+    if c.handler <> 0 then
+        mut reason: usize = 0
+        while reason < 5 do
+            c.codes[reason] = try num(c)
+            inc reason
+        end while
+    end if
+    mut first: usize = 0
+    mut id: usize = 1
+    while id < lenof c.signatures do
+        mut s: signature = zeroed
+        s.first = first
+        s.count = try num(c)
+        fail invalid when s.count > lenof c.parts - first
+        while first < s.first + s.count do
+            c.parts[first] = try num(c)
+            if try num(c) <> 0 then
+                c.parts[first] = 16
+            end if
+            inc first
+        end while
+        results: usize = try num(c)
+        if results == 1 then
+            s.result = try num(c)
+        elsif results > 1 then
+            s.result = 24
+        end if
+        s.errors = first
+        s.faults = try num(c)
+        fail invalid when s.faults > lenof c.parts - first
+        while first < s.errors + s.faults do
+            c.parts[first] = try num(c)
+            inc first
+        end while
+        c.signatures[id] = s
+        inc id
+    end while
+end read_signatures
+
+read_facts: (c: context, first: usize, count: usize) -> (stop: usize) ! invalid =
+    fail invalid when count > lenof c.facts - first
+    stop = first
+    while stop < first + count do
+        c.facts[stop] = try wide(c)
+        inc stop
+    end while
+end read_facts
+
+read_blocks: (c: context, count: usize) -> (dispatch: bool) ! invalid =
+    fail invalid when count + 2 > lenof c.blocks
+    dispatch = false
+    mut next: usize = 0
+    mut used: usize = 0
+    mut i: usize = 1
+    while i <= count do
+        c.blocks[i] = next
+        n: usize = try num(c)
+        fail invalid when n == 0 or n > lenof c.order - next
+        stop: usize = next + n
+        while next < stop do
+            id: usize = try num(c)
+            fail invalid when id >= lenof c.values
+            c.order[next] = id
+            inc next
+            c.ranks[id] = 0
+            mut v: instruction = zeroed
+            v.action = try num(c)
+            v.kind = try num(c)
+            v.loose = try num(c) <> 0
+            if c.handler <> 0 then
+                v.site = try num(c)
+                v.representation = try num(c) <> 0
+            end if
+            v.start = used
+            v.count = try num(c)
+            used = try read_facts(c, used, v.count)
+            v.validation = used
+            v.runs = try num(c)
+            if v.runs <> 0 then
+                used = try read_facts(c, used, v.runs * 2 - 1)
+            end if
+            v.detail = used
+            used = try read_facts(c, used, try num(c))
+            if used > v.detail then
+                v.x = c.facts[v.detail]
+            end if
+            if used > v.detail + 1 then
+                v.y = c.facts[v.detail + 1]
+            end if
+            if (v.action == 76 or v.action == 77) and (v.x <= u64(i) or (v.action == 77 and v.y <= u64(i))) then
+                dispatch = true
+            end if
+            c.values[id] = v
+        end while
+        inc i
+    end while
+    c.blocks[i] = next
+end read_blocks
+
+read_slots: (c: context) -> (count: usize) ! invalid =
+    n: usize = try num(c)
+    fail invalid when n >= lenof c.slots
+    mut i: usize = 1
+    while i <= n do
+        mut s: slot_info = zeroed
+        s.offset = try num(c)
+        s.kind = try num(c)
+        if s.kind == 0 then
+            s.size = try num(c)
+        else
+            s.home = try num(c)
+        end if
+        c.slots[i] = s
+        inc i
+    end while
+    count = try num(c)
+    fail invalid when count > lenof c.params
+    i = 0
+    while i < count do
+        c.params[i] = try num(c)
+        inc i
+    end while
+end read_slots

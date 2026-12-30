@@ -1,0 +1,354 @@
+--  Locations carry storage kind, identity, byte offset and byte count.
+storage_location: (c: context, p: usize) -> none ! invalid =
+    base: u64 = c.facts[p]
+    identity: usize = usize(c.facts[p + 1])
+    if base == 0 then
+        try datum_address(c, identity)
+    elsif base == 1 then
+        try slot_address(c, identity)
+    elsif base == 2 then
+        try read_slot(c, identity)
+    else
+        fail invalid
+    end if
+    try plus(c, usize(c.facts[p + 2]))
+end storage_location
+
+packed_recode: (c: context, v: instruction, writing: bool) -> none ! invalid =
+    p: usize = v.detail + 9
+    return when c.facts[p] == 0
+    high: usize = c.fp + 5
+    try save(c, high)
+    try indexed(c, 2, 0x7e)
+    mut i: usize = 0
+    while i < usize(c.facts[p + 1]) do
+        code: u64 = c.facts[p + 2 + i * 2]
+        raw: u64 = c.facts[p + 3 + i * 2]
+        if writing then
+            try constant(c, raw, true)
+            try get(c, high)
+            try constant(c, code, true)
+        else
+            try constant(c, code, true)
+            try get(c, high)
+            try constant(c, raw, true)
+        end if
+        try op(c, 0x51)
+        try indexed(c, 0x0d, 0)
+        try op(c, 0x1a)
+        inc i
+    end while
+    try trap(c, v, 2)
+    try op(c, 0x0b)
+end packed_recode
+
+packed_access: (c: context, v: instruction, element: bool, writing: bool) -> none ! invalid =
+    scratch: usize = c.fp + 2
+    wide_temp: usize = c.fp + 4
+    high: usize = c.fp + 5
+    bits: u64 = c.facts[v.detail + 6]
+    first: u64 = c.facts[v.detail + 7]
+    span: u64 = c.facts[v.detail + 8]
+    mut cell: usize = 9
+    if span <= 8 then
+        cell = 6
+    elsif span <= 16 then
+        cell = 7
+    elsif span <= 32 then
+        cell = 8
+    end if
+    mask: u64 = u64(0xffffffffffffffff) >> (64 - bits)
+    mut input: usize = 1
+    try save(c, scratch)
+    if element then
+        input = 2
+        try arg(c, v, 1)
+        try constant(c, bits, false)
+        try op(c, 0x6c)
+        try plus(c, usize(first))
+    else
+        try constant(c, first, false)
+    end if
+    try op(c, 0xad)
+    try save(c, wide_temp)
+    if writing then
+        try get(c, scratch)
+    end if
+    try get(c, scratch)
+    try access_cell(c, cell, false)
+    if cell <> 9 then
+        try op(c, 0xad)
+    end if
+    if writing then
+        try constant(c, mask, true)
+        try get(c, wide_temp)
+        try op(c, 0x86)
+        try constant(c, 0xffffffffffffffff, true)
+        try op(c, 0x85)
+        try op(c, 0x83)
+        try arg(c, v, input)
+        if carrier(kind(c, v, input)) <> 0x7e then
+            try op(c, 0xad)
+        end if
+        try packed_recode(c, v, true)
+        try indexed(c, 0x22, high)
+        try constant(c, mask, true)
+        try op(c, 0x56)
+        try check(c, v, 2)
+        try get(c, high)
+        try get(c, wide_temp)
+        try op(c, 0x86)
+        try op(c, 0x84)
+        if cell <> 9 then
+            try op(c, 0xa7)
+        end if
+        try access_cell(c, cell, true)
+    else
+        try get(c, wide_temp)
+        try op(c, 0x88)
+        try constant(c, mask, true)
+        try op(c, 0x83)
+        try packed_recode(c, v, false)
+        if carrier(v.kind) <> 0x7e then
+            try op(c, 0xa7)
+        end if
+    end if
+end packed_access
+
+storage_fill: (c: context, v: instruction) -> none ! invalid =
+    scratch: usize = c.fp + 2
+    temp: usize = c.fp + 3
+    start: usize = usize(c.facts[v.detail + 7]) - 1
+    k: usize = kind(c, v, 1)
+    step: usize = width(k)
+    try plus(c, start * step)
+    try save(c, scratch)
+    try constant(c, c.facts[v.detail + 5] - u64(start), false)
+    try save(c, temp)
+    try indexed(c, 2, 0x40)
+    try indexed(c, 3, 0x40)
+    try get(c, temp)
+    try op(c, 0x45)
+    try indexed(c, 0x0d, 1)
+    try get(c, scratch)
+    try arg(c, v, 1)
+    try access_cell(c, k, true)
+    try get(c, scratch)
+    try plus(c, step)
+    try save(c, scratch)
+    try get(c, temp)
+    try constant(c, 1, false)
+    try op(c, 0x6b)
+    try save(c, temp)
+    try indexed(c, 0x0c, 0)
+    try op(c, 0x0b)
+    try op(c, 0x0b)
+end storage_fill
+
+storage: (c: context, v: instruction) -> none ! invalid =
+    a: usize = v.action
+    p: usize = v.detail
+    writing: bool = a == 19 or a == 21 or a == 29
+    element: bool = c.facts[p + 4] <> 0
+    packed_bits: u64 = c.facts[p + 6]
+    try storage_location(c, p)
+    if element then
+        --  Even unchecked packed indexes must not wrap a shift count.
+        if packed_bits > 0 or not v.loose then
+            try arg(c, v, 1)
+            try constant(c, c.facts[p + 5], false)
+            try op(c, 0x4f)
+            try guard(c, v)
+        end if
+        if packed_bits > 0 then
+            try packed_access(c, v, true, writing)
+            return
+        end if
+        try arg(c, v, 1)
+        try constant(c, c.facts[p + 7], false)
+        try op(c, 0x6c)
+        try op(c, 0x6a)
+        if a <> 5 then
+            try plus(c, usize(c.facts[p + 8]))
+        end if
+    elsif packed_bits > 0 and (a == 18 or a == 19) then
+        try packed_access(c, v, false, writing)
+        return
+    end if
+    if a == 5 or a == 6 then
+        return
+    elsif a == 18 or a == 20 or a == 26 or a == 27 then
+        try access_cell(c, v.kind, false)
+    elsif writing then
+        mut i: usize = 1
+        if element then
+            i = 2
+        end if
+        try arg(c, v, i)
+        try access_cell(c, kind(c, v, i), true)
+    elsif a == 22 or a == 23 then
+        try storage_location(c, p + 7)
+        try transfer(c, usize(c.facts[p + 10]), false)
+    elsif a == 24 then
+        try transfer(c, usize(c.facts[p + 3]), true)
+    elsif a == 28 then
+        try plus(c, usize(c.facts[p + 8]))
+        try transfer(c, usize(c.facts[p + 9]), true)
+        try storage_location(c, p)
+        try constant(c, c.facts[p + 7] - 1, false)
+        try access_cell(c, usize(c.facts[p + 10]), true)
+    elsif a == 25 then
+        try storage_fill(c, v)
+    else
+        fail invalid
+    end if
+end storage
+
+stack_record_field: (c: context, v: instruction, offset: usize, i: usize) -> none ! invalid =
+    try get(c, c.fp + 3)
+    try plus(c, offset)
+    try arg(c, v, i)
+    try access_cell(c, 8, true)
+end stack_record_field
+
+prepare_stack: (c: context, v: instruction) -> none ! invalid =
+    wide_temp: usize = c.fp + 4
+    temp: usize = c.fp + 3
+    --  The exclusive end of the supplied slice may be 4 GiB.
+    try arg(c, v, 1)
+    try op(c, 0xad)
+    try arg(c, v, 2)
+    try op(c, 0xad)
+    try op(c, 0x7c)
+    try indexed(c, 0x22, wide_temp)
+    try indexed(c, 0x3f, 0)
+    try op(c, 0xad)
+    try constant(c, 16, true)
+    try op(c, 0x86)
+    try op(c, 0x56)
+    try check(c, v, 4)
+    try get(c, wide_temp)
+    try constant(c, 0xfffffffffffffff0, true)
+    try op(c, 0x83)
+    try indexed(c, 0x22, wide_temp)
+    try arg(c, v, 1)
+    try op(c, 0xad)
+    try constant(c, 16, true)
+    try op(c, 0x7c)
+    try op(c, 0x54)
+    try check(c, v, 4)
+    try get(c, wide_temp)
+    try constant(c, 16, true)
+    try op(c, 0x7d)
+    try op(c, 0xa7)
+    try save(c, temp)
+    --  Retire suspended calls before reusing the slice.
+    try arg(c, v, 1)
+    try arg(c, v, 2)
+    try indexed(c, 0x10, c.prepare_index)
+    try stack_record_field(c, v, 0, 1)
+    try stack_record_field(c, v, 4, 3)
+    try stack_record_field(c, v, 8, 4)
+    try get(c, temp)
+end prepare_stack
+
+atomic_op: (c: context, v: instruction, base: usize, k: usize) -> none ! invalid =
+    fail invalid when k < 6 or k > 9
+    alignment: usize = k - 6
+    --  Within each family the widths occur in order 32, 64, 8, 16.
+    form: usize = (alignment + 2) % 4
+    mut i: usize = 1
+    while i <= v.count do
+        try arg(c, v, i)
+        inc i
+    end while
+    try indexed(c, 0xfe, base + form)
+    try put(c.b, alignment)
+    try put(c.b, 0)
+end atomic_op
+
+memory_op: (c: context, v: instruction) -> none ! invalid =
+    m: u64 = v.x
+    k: usize = usize(v.y)
+    if m == 12 or m == 13 then
+        fail invalid when not c.browser
+        if m == 12 then
+            try prepare_stack(c, v)
+        else
+            try arg(c, v, 1)
+            try indexed(c, 0x23, 0)
+            try access_cell(c, 8, true)
+            try indexed(c, 0x23, 0)
+            try arg(c, v, 2)
+            try indexed(c, 0x10, c.switch_index)
+        end if
+        return
+    end if
+    if m >= 1 and m <= 7 and width(k) > 1 then
+        try arg(c, v, 1)
+        try constant(c, u64(width(k) - 1), false)
+        try op(c, 0x71)
+        try check(c, v, 2)
+    end if
+    if c.browser and ((m >= 1 and m <= 5) or m == 9) then
+        if m == 1 then
+            try atomic_op(c, v, 0x10, k)
+        elsif m == 2 then
+            try atomic_op(c, v, 0x17, k)
+        elsif m == 3 then
+            try atomic_op(c, v, 0x41, k)
+        elsif m == 4 then
+            try atomic_op(c, v, 0x1e, k)
+        elsif m == 5 then
+            try atomic_op(c, v, 0x48, k)
+        else
+            try indexed(c, 0xfe, 3)
+            try put(c.b, 0)
+        end if
+        return
+    end if
+    if m == 6 or m == 1 then
+        try arg(c, v, 1)
+        try access_cell(c, k, false)
+    elsif m == 7 or m == 2 then
+        try arg(c, v, 1)
+        try arg(c, v, 2)
+        try access_cell(c, k, true)
+    elsif m >= 3 and m <= 5 then
+        result_local: usize = local(c, c.id)
+        try arg(c, v, 1)
+        try access_cell(c, k, false)
+        try save(c, result_local)
+        if m == 5 then
+            try get(c, result_local)
+            try arg(c, v, 2)
+            if width(k) == 8 then
+                try op(c, 0x51)
+            else
+                try op(c, 0x46)
+            end if
+            try indexed(c, 4, 0x40)
+        end if
+        try arg(c, v, 1)
+        if m == 5 then
+            try arg(c, v, 3)
+        else
+            try arg(c, v, 2)
+        end if
+        if m == 4 then
+            try get(c, result_local)
+            if width(k) == 8 then
+                try op(c, 0x7c)
+            else
+                try op(c, 0x6a)
+            end if
+        end if
+        try access_cell(c, k, true)
+        if m == 5 then
+            try op(c, 0x0b)
+        end if
+        try get(c, result_local)
+    elsif m <> 8 and m <> 9 then
+        fail invalid
+    end if
+end memory_op
