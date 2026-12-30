@@ -223,7 +223,7 @@ aggregate: (w: table, id: usize) -> (yes: bool) =
 end aggregate
 
 aggregate_or_slice: (w: table, id: usize) -> (yes: bool) =
-    yes = w.rows[id].kind == slice or aggregate(w, id)
+    yes = w.rows[id].kind == slice or w.rows[id].kind == erased_type or aggregate(w, id)
 end aggregate_or_slice
 
 lifted: (w: table, key: usize, k: usize, a: usize, b: usize) -> (id: usize) ! syntax.no_room | unsupported =
@@ -836,6 +836,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     end if
     id = 0
     if kind == variant_kind then
+        if k == syntax.k_labeled_application and try bad_construction_arguments(w, key) then return end if
         id = try variant_value(w, key, want)
         return
     end if

@@ -20,12 +20,27 @@ field_named: (w: table, id: usize, name: usize) -> (field: usize) =
     end while
 end field_named
 
+--  A labelled application can carry positional values or static
+--  types in a call. Neither supplies a named construction field.
+bad_construction_arguments: (w: table, key: usize) -> (bad: bool) ! syntax.no_room =
+    bad = false
+    for i in usize(1)..<w.store.items[key - 1].slots do
+        arg := child(w, key, i + 1)
+        n := node(w, arg)
+        if (n.name == 0 and n.fill == 0) or w.store.items[child(w, arg, 1) - 1].kind >= syntax.k_error_type then
+            try report(w, 334, arg, key, false, false)
+            bad = true
+        end if
+    end for
+end bad_construction_arguments
+
 construction: (w: table, key: usize, target: usize, first: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     if w.rows[target].kind <> nominal then
         try report(w, 304, key, 0, false, false)
         return
     end if
+    return when first == 2 and try bad_construction_arguments(w, key)
     body: usize = w.rows[target].element
     mut i: usize = first
     mut valid: bool = true
@@ -502,7 +517,7 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             return
         end if
     end if
-    if kind == atoms or (kind <> callable and index <> 0 and not type_head) then
+    if (kind == atoms and w.rows[target].bits <> 0) or (kind <> callable and index <> 0 and not type_head) then
         try report(w, 301, callee, key, false, false)
         return
     end if
