@@ -1,0 +1,113 @@
+--  Standalone comparison boundary. The request uses big-endian integers
+--  and length-prefixed ELF and image bytes. A successful make returns the
+--  report members, a newline and the binary image.
+import compiler/landin/esp_image
+import core/mem
+import core/text
+
+extern(c) getchar: () -> (value: i32)
+extern(c) putchar: (value: i32) -> (written: i32)
+
+invalid: atom
+mut executable: [4194304]u8 = zeroed
+mut binary: [1048576]u8 = zeroed
+
+byte: () -> (n: u8) ! invalid =
+    value := getchar()
+    fail invalid when value < 0
+    n = u8(value)
+end byte
+
+half: () -> (n: u16) ! invalid =
+    high := try byte()
+    n = u16(high) * 256 + u16(try byte())
+end half
+
+word: () -> (n: u32) ! invalid =
+    high := try half()
+    n = u32(high) * 65536 + u32(try half())
+end word
+
+receive: (buffer: []mut u8) -> (n: usize) ! invalid =
+    n = usize(try word())
+    fail invalid when n > lenof buffer
+    for i in usize(0)..<n do
+        buffer[i] = try byte()
+    end for
+end receive
+
+send: (data: []u8) -> none ! invalid =
+    for b in data do
+        fail invalid when putchar(i32(b)) < 0
+    end for
+end send
+
+run: () -> none ! invalid | mem.out_of_memory | esp_image.read_error =
+    operation := try byte()
+    machine := try half()
+    chip := try half()
+    minimum := try half()
+    maximum := try half()
+    offset := try word()
+    mut regions: [16]esp_image.region = zeroed
+    count := usize(try byte())
+    fail invalid when operation > 1 or count == 0 or count > lenof regions
+    for i in usize(0)..<count do
+        regions[i].origin = u64(try word())
+        regions[i].length = u64(try word())
+    end for
+    p: esp_image.profile = (machine: machine, chip: chip, minimum: minimum,
+                            maximum: maximum, offset: u64(offset), regions: regions[0..<count])
+    length := try receive(executable)
+    elf: []u8 = executable[0..<length]
+    if operation == 1 then
+        size := try receive(binary)
+        fail invalid when getchar() >= 0
+        try esp_image.read_back(binary[0..<size], elf, p)
+        return
+    end if
+    fail invalid when getchar() >= 0
+    mut storage: [2048]u8 = zeroed
+    mut fields := text.over(storage)
+    n := try esp_image.make(elf, p, binary, fields)
+    try send(text.used(fields))
+    try send("\n")
+    try send(binary[0..<n])
+end run
+
+public main: () -> (code: i32) =
+    run() else (reason)
+        code = 2
+        if reason == esp_image.wrong_format then
+            code = 10
+        elsif reason == mem.out_of_bounds then
+            code = 11
+        elsif reason == esp_image.outside_sections then
+            code = 12
+        elsif reason == esp_image.outside_memory then
+            code = 13
+        elsif reason == esp_image.no_load then
+            code = 14
+        elsif reason == esp_image.too_many then
+            code = 15
+        elsif reason == esp_image.missing_entry then
+            code = 16
+        elsif reason == esp_image.wrong_entry then
+            code = 17
+        elsif reason == esp_image.bad_header then
+            code = 20
+        elsif reason == esp_image.bad_segment then
+            code = 21
+        elsif reason == esp_image.bad_data then
+            code = 22
+        elsif reason == esp_image.bad_padding then
+            code = 23
+        elsif reason == esp_image.bad_checksum then
+            code = 24
+        elsif reason == esp_image.bad_hash then
+            code = 25
+        end if
+        return
+    end
+    code = 0
+end main
