@@ -168,7 +168,7 @@ public json: (p: program, w: workspace, o: hosted.output) -> none ! syntax.no_ro
     for id in usize(1)..<lenof p.items do
         if p.items[id].emitted then
             n := w.nodes[id]
-            count := reach(g, id)
+            count := reach(g, id, id)
             if not first then
                 try hosted.append(o, ",")
             end if

@@ -276,7 +276,104 @@ def fit_cases(refine, out, program):
                 require(b"error[L0508]: " + message + b"\n" in diagnostic and
                         b"--> main.ldn:" + location + b"\n" in diagnostic,
                         (target, observed, diagnostic))
-    print("Stack fit: 12 prepared and 12 unprepared Ada comparisons")
+    print("Stack fit: 12 handler reports, 12 prepared and 12 unprepared Ada comparisons")
+
+
+def controls(program):
+    # Suppress only intra-component edges for depth. Reachability still
+    # crosses them and exposes all recursion sites after ordinary openings.
+    cycle = [
+        dict(name="root", stack_bytes=8, code=[dict(op="direct", callee=2)]),
+        dict(name="left", stack_bytes=16, code=[dict(op="direct", callee=3),
+                                                dict(op="direct", callee=4)]),
+        dict(name="right", stack_bytes=24, helpers=1, code=[dict(op="direct", callee=2),
+                                                           dict(op="switch")]),
+        dict(name="leaf", stack_bytes=32, naked=True),
+    ]
+    doc = json.loads(probe(program, items=cycle))
+    require([e["kind"] for e in doc["openings"]] ==
+            ["helper", "assembly", "recursion", "recursion"], doc)
+    root, left, right, leaf = doc["routines"]
+    require(root["path"] == ["root", "left", "leaf"] and root["depth_bytes"] == 56, root)
+    require(right["path"] == ["right", "(switch)"] and right["depth_bytes"] == 88, right)
+    require(all(r["openings"] == [1, 2, 3, 4] for r in (root, left, right)), doc)
+    require(leaf["openings"] == [2], leaf)
+    for capacity in (dict(edges=3), dict(openings=3), dict(limit=1)):
+        require(not probe(program, items=cycle, status=2, **capacity), capacity)
+
+    # Stable ties, startup calls, shared bodies and external link aliases.
+    linked = [
+        dict(name="start", code=[dict(op="direct", callee=2), dict(op="switch")]),
+        dict(name="decl", link="foo", external=True, emitted=False),
+        dict(name="def", link="foo", exported=True, shared_with=4),
+        dict(name="init", stack_bytes=64, frame_bytes=48),
+        dict(name="check", stack_bytes=64),
+    ]
+    doc = json.loads(probe(program, items=linked, main=1, initializer=4, check=5))
+    start, body = doc["routines"][:2]
+    require(start["path"] == ["start", "def"] and start["depth_bytes"] == 112, start)
+    require(body["frame_bytes"] == 48 and body["stack_bytes"] == 64, body)
+    linked[4]["stack_bytes"] = 80
+    doc = json.loads(probe(program, items=linked, main=1, initializer=4, check=5))
+    require(doc["routines"][0]["path"] == ["start", "check"], doc)
+
+    # A constant projection calls precisely that entry. A nonconstant
+    # one takes its family's column. A function value takes all agreeing
+    # exposures, including a projected entry with its dispatch signature.
+    tables = [(1, False, [(4, 1)]), (1, False, [(5, 1)]), (1, True, [(6, 2)])]
+    items = [
+        dict(name="constant", code=[dict(op="table", table=1),
+                                    dict(op="project", operand=1, table=2, which=1),
+                                    dict(op="indirect", operand=2)]),
+        dict(name="family", code=[dict(op="other"), dict(op="project", operand=1, table=1,
+                                                         which=1), dict(op="indirect", operand=2)]),
+        dict(name="projected", code=[dict(op="other"), dict(op="indirect", operand=1, sig=2)]),
+        dict(name="first", stack_bytes=10),
+        dict(name="second", stack_bytes=20),
+        dict(name="erased", stack_bytes=30),
+        dict(name="image", stack_bytes=40, sig=3),
+        dict(name="aggregate", code=[dict(op="other"), dict(op="indirect", operand=1, sig=3)]),
+    ]
+    doc = json.loads(probe(program, items=items, tables=tables, aggregates=[7]))
+    rows = doc["routines"]
+    require([rows[i]["path"][-1] for i in (0, 1, 2, 7)] ==
+            ["first", "second", "erased", "image"], doc)
+    require(all(r["address_taken"] for r in rows[3:6]) and not rows[6]["address_taken"], doc)
+
+    code = [dict(op="code"), dict(op="store", slot=1, operand=1), dict(op="load", slot=1),
+            dict(op="indirect", operand=3, sig=1), dict(op="indirect", operand=3, sig=1, c=True),
+            dict(op="project", operand=3, table=1, which=1), dict(op="indirect", operand=6),
+            dict(op="project", operand=3, table=2, which=1), dict(op="indirect", operand=8),
+            dict(op="other"), dict(op="indirect", operand=10, sig=1, c=True),
+            dict(op="assembly", text="callable.label"), dict(op="assembly", text="RSP_1 sp.x"),
+            dict(op="assembly", text="mov %RsP, %rax")]
+    doc = json.loads(probe(program, items=[dict(name="unknown", code=code)],
+                           tables=[(0, True, []), (0, False, [])]))
+    require([o["kind"] for o in doc["openings"]] ==
+            ["foreign", "foreign", "any", "evidence", "function value", "assembly", "assembly"], doc)
+
+    # At exactly the margin a handler fits. One byte further it fails.
+    handler = dict(name="panic", line=4, stack_bytes=488, code=[dict(op="prepare")])
+    fit = dict(items=[handler], handler=1, fit=True)
+    require(not probe(program, **fit), "exact margin")
+    handler["stack_bytes"] += 1
+    require(b"needs 641 bytes" in probe(program, **fit), "one byte over")
+    require(not probe(program, target="wasm32-browser", **fit), "separate browser stack")
+    handler["code"].extend([dict(op="direct", callee=1), dict(op="direct", callee=1)])
+    require(probe(program, **fit).endswith(b"and one more (D474)\n4:1"), "fallback origin")
+    handler["helpers"] = 1
+    require(probe(program, **fit).endswith(b"and 2 more (D474)\n4:1"), "opening precedence")
+    doc = json.loads(probe(program, items=[dict(name="switch", code=[dict(op="switch")])],
+                           target="cortex-m0", fp=True))
+    require((doc["switch_bytes"], doc["margin_bytes"], doc["handler_entry_bytes"]) ==
+            (120, 528, 260), doc)
+    doc = json.loads(probe(program, items=[dict(name="caller", panic=True, code=[dict(op="prepare")])],
+                           target="darwin-arm64"))
+    require(doc["trap"]["foreign_write"] and doc["trap"]["closed"] and
+            doc["routines"][0]["closed"], doc)
+    encoded = probe(program, items=[dict(name=b'bad\xff"\n\x1a', line=1, file="α.ldn")])
+    require(b'bad\\ufffd\\"\\n\\u001a' in encoded and "α.ldn".encode() in encoded, encoded)
+    print("Stack controls: components, fanout, aliases, limits, margin, target facts and escaping")
 
 
 def main():
@@ -294,6 +391,7 @@ def main():
                        check=True, cwd=ROOT, timeout=300)
         parity(args.refine, out, program)
         fit_cases(args.refine, out, program)
+        controls(program)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import compiler/landin/modules
 import compiler/landin/syntax
 import core/text
 
@@ -55,7 +56,7 @@ public node: type = struct
     low: usize
     component: usize
     cursor: usize
-    reached: bool
+    reached: usize
     offered: usize
     depth: u64
     next: usize
@@ -78,6 +79,7 @@ graph: type = struct
     edges: usize
     openings: usize
     count: usize
+    exposures: usize
     prepares: bool
     trap: u64
     trap_open: bool
@@ -91,10 +93,11 @@ end open
 
 call: (p: program, inout g: graph, id: usize, to: usize, at: site) -> none ! syntax.no_room =
     mut dest := to
-    if p.items[to].external and p.items[to].link <> 0 then
+    if p.items[to].external and lenof p.words[p.items[to].link] <> 0 then
         for i in usize(1)..<lenof p.items do
             d := p.items[i]
-            if d.emitted and not d.external and d.exported and d.link == p.items[to].link then
+            if d.emitted and not d.external and d.exported
+              and modules.same(p.words[d.link], p.words[p.items[to].link]) then
                 dest = i
                 break
             end if
@@ -130,41 +133,58 @@ end trace
 
 --  Stamp with the call instruction's unique id to keep the first
 --  occurrence, including when several tables have the same provider.
-offer: (p: program, inout g: graph, id: usize, index: usize, to: usize, signature: usize) -> none ! syntax.no_room =
+offer: (p: program, inout g: graph, id: usize, index: usize, to: usize) -> none ! syntax.no_room =
     return when to == 0 or g.w.nodes[to].offered == index
     return when not p.items[to].emitted and not p.items[to].external
     v := p.values[index]
-    return when signature <> v.signature
     g.w.nodes[to].offered = index
     try call(p, g, id, to, v.origin)
 end offer
 
-expose: (p: program, inout g: graph, id: usize, index: usize, to: usize) -> none ! syntax.no_room =
-    if to <> 0 then
-        try offer(p, g, id, index, to, p.items[to].signature)
-    end if
+--  Use the DFS path storage before traversal starts. Address exposure
+--  includes images and external declarations, unlike address_taken.
+expose: (inout g: graph, to: usize) -> none =
+    return when to == 0 or g.w.nodes[to].visit <> 0
+    g.w.nodes[to].visit = 1
+    g.w.path[g.exposures] = to
+    inc g.exposures
 end expose
 
-by_signature: (p: program, inout g: graph, id: usize, index: usize) -> none ! syntax.no_room =
+read_exposures: (p: program, inout g: graph) -> none =
     for i in usize(1)..<lenof p.items do
         r := p.items[i]
         if r.exposed or r.external then
-            try expose(p, g, id, index, i)
+            expose(g, i)
         end if
-        try expose(p, g, id, index, r.image)
+        expose(g, r.image)
     end for
     for target in p.aggregates do
-        try expose(p, g, id, index, target)
+        expose(g, target)
     end for
     for v in p.values do
         if v.op == function_address then
-            try expose(p, g, id, index, v.callee)
+            expose(g, v.callee)
+        end if
+    end for
+    for i in usize(0)..<g.exposures do
+        g.w.nodes[g.w.path[i]].visit = 0
+    end for
+end read_exposures
+
+by_signature: (p: program, inout g: graph, id: usize, index: usize) -> none ! syntax.no_room =
+    signature := p.values[index].signature
+    for i in usize(0)..<g.exposures do
+        to := g.w.path[i]
+        if p.items[to].signature == signature then
+            try offer(p, g, id, index, to)
         end if
     end for
     for table in p.tables do
         for j in table.start..<table.stop do
             e := p.entries[j]
-            try offer(p, g, id, index, e.target, e.signature)
+            if e.signature == signature then
+                try offer(p, g, id, index, e.target)
+            end if
         end for
     end for
 end by_signature
@@ -186,9 +206,10 @@ resolve: (p: program, inout g: graph, id: usize, index: usize) -> none ! syntax.
             kind = if t.erased then any_call else evidence_call end if
             if t.family <> 0 and f.which <> 0 then
                 for other in p.tables do
-                    if other.family == t.family and other.erased == t.erased and f.which <= other.stop - other.start then
+                    if other.family == t.family and other.erased == t.erased
+                      and f.which <= other.stop - other.start then
                         to := p.entries[other.start + f.which - 1].target
-                        try offer(p, g, id, index, to, v.signature)
+                        try offer(p, g, id, index, to)
                     end if
                 end for
             end if
@@ -225,7 +246,8 @@ moves_stack: (s: []u8) -> (yes: bool) =
             word: utf8 = (text.from_bytes(s[start..<i]) else "")
             return when text.starts_with_ascii_caseless(word, "push") or text.starts_with_ascii_caseless(word, "pop")
             return when text.starts_with_ascii_caseless(word, "call")
-            risks: [16]utf8 = ["enter", "leave", "bl", "blx", "blr", "jal", "jalr", "tail", "sp", "rsp", "esp", "wsp", "msp", "psp", "r13", "x2"]
+            risks: [16]utf8 = ["enter", "leave", "bl", "blx", "blr", "jal", "jalr", "tail",
+                               "sp", "rsp", "esp", "wsp", "msp", "psp", "r13", "x2"]
             for risky in risks do
                 return when text.equal_ascii_caseless(word, risky)
             end for

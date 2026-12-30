@@ -70,10 +70,12 @@ build: (p: program, w: workspace, m: machine, prepares: bool) -> (g: graph from 
     count := lenof p.items
     fail syntax.no_room when lenof w.nodes < count or lenof w.path < count
     fail syntax.no_room when lenof w.pending < count or lenof w.order < count
-    g = (w: w, edges: 0, openings: 0, count: 0, prepares: prepares, trap: 0, trap_open: false)
+    g = (w: w, edges: 0, openings: 0, count: 0, exposures: 0,
+         prepares: prepares, trap: 0, trap_open: false)
     for i in usize(0)..<count do
         w.nodes[i] = zeroed
     end for
+    read_exposures(p, g)
     for i in usize(1)..<count do
         if p.items[i].emitted then
             try read_routine(p, g, i, m)
@@ -124,18 +126,16 @@ measure: (g: graph, m: machine) -> none =
 end measure
 
 --  Unlike depth, reachability follows the edges inside a component.
---  The marks survive until the next walk.
-reach: (g: graph, root: usize) -> (count: usize) =
+--  Use the root id as the visit stamp and reserve lenof p.items for
+--  the separate handler walk. Marks survive until the next walk.
+reach: (g: graph, root: usize, stamp: usize) -> (count: usize) =
     w := g.w
-    for i in usize(0)..<g.count do
-        w.nodes[w.order[i]].reached = false
-    end for
     for i in usize(0)..<g.openings do
         w.openings[i].marked = false
     end for
     mut top: usize = 1
     w.pending[0] = root
-    w.nodes[root].reached = true
+    w.nodes[root].reached = stamp
     while top > 0 do
         dec top
         id := w.pending[top]
@@ -148,8 +148,8 @@ reach: (g: graph, root: usize) -> (count: usize) =
             if e.opened <> 0 then
                 w.openings[e.opened - 1].marked = true
             end if
-            if not w.nodes[e.to].reached then
-                w.nodes[e.to].reached = true
+            if w.nodes[e.to].reached <> stamp then
+                w.nodes[e.to].reached = stamp
                 w.pending[top] = e.to
                 inc top
             end if
@@ -171,7 +171,7 @@ handler_depth: (p: program, inout g: graph, m: machine) -> (count: usize) =
         g.trap = g.w.nodes[p.handler].own
         measure(g, m)
         g.trap = g.w.nodes[p.handler].depth
-        count = reach(g, p.handler)
+        count = reach(g, p.handler, lenof p.items)
         g.trap_open = count <> 0
     elsif p.reports_default then
         g.trap = m.report
