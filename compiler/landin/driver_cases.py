@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from files_cases import PLATFORM, ROOT
 import stack_reports_cases as stack
@@ -305,6 +306,75 @@ def negative_streams(refine, driver, out):
         raise SystemExit('\n'.join(failures) or 'no negative fixtures')
 
 
+def positive_products(refine, driver, out):
+    """Retain native emission and every recorded positive or end-to-end command."""
+    from assemble_targets import host_target
+
+    target = host_target()
+    if not target:
+        raise SystemExit('no native fixture lane for this host')
+    commands = []
+    for meta in fixture_meta.discover(['positive', 'end-to-end']):
+        base = '../tests/fixtures/' + meta.label
+        if meta.cls == 'positive' and meta.applies_to(target):
+            commands.append((meta, 'emit', ['compile', *meta.module_arguments(base),
+                                            '--emit=asm', '-o', 'output.s']))
+        if meta.get('expect'):
+            commands.append((meta, 'recorded', meta.verdict_arguments(base)))
+
+    def capture(command):
+        meta, mode, args = command
+        folder = out / mode / meta.label
+        folder.mkdir(parents=True)
+        (folder / 'arguments.json').write_text(json.dumps(args))
+        problems = []
+        # A fresh sibling of compiler/ada preserves both ../tests and
+        # --library=../.. while isolating even the default destinations.
+        for label, exe in [('ada', refine), ('landin', driver)]:
+            path = folder / label
+            path.mkdir()
+            products = path / 'products'
+            with tempfile.TemporaryDirectory(dir=ROOT / 'compiler') as work:
+                (Path(work) / 'build').mkdir()
+                run = subprocess.run([exe, *args], cwd=work, capture_output=True, timeout=120)
+                shutil.copytree(work, products, symlinks=True)
+            (path / 'stdout').write_bytes(run.stdout)
+            (path / 'stderr').write_bytes(run.stderr)
+            (path / 'status').write_text(str(run.returncode))
+            if mode == 'emit':
+                asm = products / 'output.s'
+                if run.returncode or not asm.is_file() or not asm.stat().st_size:
+                    problems.append(label + ' emission')
+                codes = re.findall(rb'(?m)^(?:error|warning)\[(L[0-9]+)\]', run.stderr)
+                if [code.decode() for code in codes] != meta.codes:
+                    problems.append(label + ' codes')
+            else:
+                report = run.stdout if meta.stream == 'output' else run.stdout + run.stderr
+                base = '../tests/fixtures/' + meta.label
+                if (run.returncode != meta.status or (meta.stream == 'output' and run.stderr)
+                        or fixture_meta.recorded_report(report, base) != (meta.directory / meta['expect']).read_bytes()):
+                    problems.append(label + ' recording')
+        left, right = folder / 'ada', folder / 'landin'
+        for stream in ('status', 'stdout', 'stderr'):
+            if (left / stream).read_bytes() != (right / stream).read_bytes():
+                problems.append(stream)
+        a, b = left / 'products', right / 'products'
+        for name in {f.relative_to(p) for p in (a, b) for f in p.rglob('*') if f.is_file() or f.is_symlink()}:
+            if not (a / name).is_file() or not (b / name).is_file():
+                problems.append(str(name))
+            elif (a / name).read_bytes() != (b / name).read_bytes():
+                problems.append(str(name) + ' bytes')
+        if problems:
+            return f'{mode} {meta.label}: {", ".join(problems)}'
+
+    with ThreadPoolExecutor(int(os.environ.get('LANDIN_TEST_JOBS', '1'))) as pool:
+        failures = [error for error in pool.map(capture, commands) if error]
+    emitted = sum(mode == 'emit' for _, mode, _ in commands)
+    print(f'{emitted} paired emissions, {len(commands) - emitted} paired recordings, {len(failures)} differences')
+    if failures or not emitted or emitted == len(commands):
+        raise SystemExit('\n'.join(failures) or 'empty comparison')
+
+
 def negative_products(refine, driver, out):
     """Check both an empty destination and a prior generation on refusal."""
     failures = []
@@ -356,6 +426,8 @@ def main():
                        help='retain and compare every negative report in a disposable checkout')
     modes.add_argument('--negative-products', action='store_true',
                        help='check publication on every shared negative compile refusal')
+    modes.add_argument('--positive-products', action='store_true',
+                       help='retain native positive assembly and recorded command products and streams')
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir()
@@ -364,6 +436,8 @@ def main():
         negative_streams(args.refine, driver, out)
     elif args.negative_products:
         negative_products(args.refine, driver, out)
+    elif args.positive_products:
+        positive_products(args.refine, driver, out)
     elif not args.build_only:
         compare(args.refine, driver, out)
 
