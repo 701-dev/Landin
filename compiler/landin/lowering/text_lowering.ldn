@@ -104,6 +104,10 @@ text_pool: (w: checking.table, t: table, key: usize, create: bool) -> (id: usize
         width = 2
     end if
     n: usize = try text_decode(w, t, checking.text_token(w, key), encoding)
+    id = try pool_units(w, t, key, create, n, width)
+end text_pool
+
+pool_units: (w: checking.table, t: table, key: usize, create: bool, n: usize, width: usize) -> (id: usize) ! syntax.no_room | unsupported =
     stop: usize = try text_append(t.text_work, n, 0, width == 2, false)
     units: usize = stop / width
     id = 1
@@ -143,7 +147,7 @@ text_pool: (w: checking.table, t: table, key: usize, create: bool) -> (id: usize
     t.items[id - 1] = made
     t.used[image_end] = first + units
     t.used[entries] = id
-end text_pool
+end pool_units
 
 scan_range: (w: checking.table, t: table, first: usize, last: usize, literals: bool) -> none ! syntax.no_room | unsupported =
     fail unsupported when last > lenof w.store.items or last >= lenof w.rows
@@ -158,6 +162,10 @@ scan_range: (w: checking.table, t: table, first: usize, last: usize, literals: b
         end if
         if literals and w.rows[key].reached <> 0 and (k == syntax.k_text_literal or k == syntax.k_raw_literal) and w.rows[key].typed <> 0 then
             _ = try text_pool(w, t, key, true)
+        elsif literals and k == syntax.k_call and w.rows[key].reached <> 0 and names_declaration(w, key) then
+            for i in usize(1)..named_count(w, key) do
+                _ = try named_datum(w, t, key, i, true)
+            end for
         end if
         inc key
     end while

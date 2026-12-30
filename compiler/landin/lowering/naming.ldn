@@ -1,0 +1,170 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/text/scanning
+
+names_declaration: (w: checking.table, key: usize) -> (yes: bool) =
+    head := checking.child(w, key, 1)
+    yes = false
+    return when w.store.items[head - 1].kind <> syntax.k_member_selection
+    base := checking.child(w, head, 1)
+    yes = w.store.items[base - 1].kind == syntax.k_name_reference and
+          modules.same(ops_word(w, base), "compiler") and modules.among(ops_word(w, head), "name summary")
+end names_declaration
+
+--  Only a value of atom type varies at run time. A spelled atom is
+--  already a declaration, just like a type or an ordinary routine.
+named_count: (w: checking.table, key: usize) -> (count: usize) =
+    part := checking.child(w, key, 2)
+    id := w.rows[part].typed
+    count = 1
+    if w.rows[id].kind == checking.atoms then count = w.rows[id].members end if
+end named_count
+
+--  Find the adjacent doc lines, then copy their first paragraph in
+--  source order, folding runs of blanks and line ends to one space.
+summary_bytes: (w: checking.table, key: usize, out: []mut u8) -> (n: usize) ! syntax.no_room =
+    n = 0
+    base := w.slots[w.rows[key].source - 1].text_at
+    data := w.bytes[base..<base + w.store.items[key - 1].first]
+    mut start := lenof data
+    while start > 0 and (data[start - 1] == 32 or data[start - 1] == 9) do dec start end while
+    return when start == 0 or (data[start - 1] <> 10 and data[start - 1] <> 13)
+    stop := start
+    while start > 0 do
+        mut last := start - 1
+        if data[last] == 10 and last > 0 and data[last - 1] == 13 then dec last end if
+        mut first := last
+        while first > 0 and data[first - 1] <> 10 and data[first - 1] <> 13 do dec first end while
+        mut lead := first
+        while lead < last and (data[lead] == 32 or data[lead] == 9) do inc lead end while
+        break when last - lead < 3 or not modules.same(data[lead..<lead + 3], "---")
+        start = first
+    end while
+    while start < stop do
+        while data[start] == 32 or data[start] == 9 do inc start end while
+        start += 3
+        before := n
+        mut gap := n > 0
+        while start < stop and data[start] <> 10 and data[start] <> 13 do
+            c := data[start]
+            if c == 32 or c == 9 then
+                gap = n > 0
+            else
+                if gap then n = try text_append(out, n, 32, false, true) end if
+                n = try text_append(out, n, usize(c), false, true)
+                gap = false
+            end if
+            inc start
+        end while
+        return when n == before and n > 0
+        while start < stop and (data[start] == 10 or data[start] == 13) do inc start end while
+    end while
+end summary_bytes
+
+--  A directly selected import has no qualifier. Without an explicit
+--  binding use the last component of the declaring module's path.
+named_prefix: (w: checking.table, source: usize, index: usize) -> (prefix: []u8 from w) =
+    prefix = w.bytes[0..<0]
+    d := w.declarations[index - 1]
+    return when d.sort > 4 or d.source > lenof w.owners or source > lenof w.owners
+    owner := w.owners[d.source - 1].owner
+    return when owner == w.owners[source - 1].owner or owner == 0 or owner > lenof w.units
+    for binding in w.imports do
+        continue when binding.source <> source or binding.refused <> 0
+        return when binding.member == index
+        if binding.member == 0 and binding.target == owner then
+            prefix = (scanning.spelling(w.names, binding.name) else [])
+            return
+        end if
+    end for
+    path := (scanning.spelling(w.names, w.units[owner - 1].logical) else [])
+    mut i := lenof path
+    while i > 0 and path[i - 1] <> 47 do dec i end while
+    prefix = path[i..<lenof path]
+end named_prefix
+
+named_datum: (w: checking.table, t: table, key: usize, pos: usize, create: bool) -> (target: usize) ! syntax.no_room | unsupported =
+    part := checking.child(w, key, 2)
+    source := w.rows[key].source
+    id := w.rows[part].typed
+    mut index := w.meanings[part - 1].bound
+    if w.rows[id].kind == checking.atoms then
+        index = checking.atom_at(w, id, pos)
+        fail unsupported when index == 0
+    end if
+    mut name := w.store.items[part - 1].name
+    mut site_key: usize = 0
+    if index <> 0 then
+        site_key = checking.declared(w, index)
+        name = w.declarations[index - 1].name
+    elsif w.store.items[part - 1].kind == syntax.k_member_selection then
+        parent := checking.child(w, part, 1)
+        site_key = checking.field_named(w, w.rows[parent].typed, name)
+    else
+        for binding in w.imports do
+            if binding.source == source and binding.name == name and binding.target <> 0 and binding.refused == 0 then
+                name = w.units[binding.target - 1].logical
+                break
+            end if
+        end for
+    end if
+    mut n: usize = 0
+    if site_key <> 0 and modules.same(ops_word(w, checking.child(w, key, 1)), "summary") then
+        n = try summary_bytes(w, site_key, t.text_work)
+    end if
+    if n == 0 then
+        if index <> 0 then
+            prefix := named_prefix(w, source, index)
+            for c in prefix do n = try text_append(t.text_work, n, usize(c), false, true) end for
+            if n > 0 then n = try text_append(t.text_work, n, 46, false, true) end if
+        end if
+        spelling := (scanning.spelling(w.names, name) else [])
+        fail unsupported when lenof spelling == 0
+        for c in spelling do n = try text_append(t.text_work, n, usize(c), false, true) end for
+    end if
+    target = try pool_units(w, t, key, create, n, 1)
+end named_datum
+
+--  Evaluate a held atom once, including a one-member set whose value
+--  needs no test but whose expression can still have effects.
+named_into: (b: builder, key: usize, scope: usize, into: sh_place) -> none ! syntax.no_room | unsupported =
+    w := b.w
+    part := checking.child(w, key, 2)
+    id := w.rows[part].typed
+    count := named_count(w, key)
+    fail unsupported when count == 0
+    mut saved: usize = 0
+    if w.rows[id].kind == checking.atoms then
+        actual := try expression(b, part, scope)
+        return when current(b) == 0
+        if count > 1 then
+            saved = try allocate(b, key, 0, 8)
+            spill_type(b, saved, id)
+            _ = try put(b, key, store, no_type, saved, [actual])
+        end if
+    end if
+    mut join: usize = 0
+    for i in usize(1)..count do
+        mut next: usize = 0
+        if i < count then
+            taken := try fresh(b, key, scope)
+            next = try fresh(b, key, scope)
+            got := try reload(b, key, saved)
+            wanted := try put(b, key, atom_op, 8, checking.atom_at(w, id, i), [])
+            test := try put(b, key, equal, 20, 0, [got, wanted])
+            try choose(b, key, test, taken, next)
+            open(b, taken)
+        end if
+        target := try named_datum(w, b.code, key, i, false)
+        address := try sh_emit(b, key, 5, 16, sh_root(sh_module, target), 0, 0, [])
+        length := try put(b, key, number, 16, b.code.items[target - 1].image_count - 1, [])
+        try sh_store(b, key, try sh_child(b, into, 1, false), address, 0)
+        try sh_store(b, key, try sh_child(b, into, 2, false), length, 0)
+        if count > 1 then
+            join = try merge(b, key, scope, join)
+            open(b, next)
+        end if
+    end for
+    if join <> 0 then open(b, join) end if
+end named_into
