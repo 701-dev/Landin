@@ -3113,24 +3113,37 @@ python3 compiler/landin/command_cases.py --refine "$refine" \
     --driver "$out/pairs/independent" "$out/commands"
 ```
 
-At `1d1d916d20` the release Ada compiler built the independent driver
-from its full import closure in 29.85 seconds with a peak child RSS of
-2,820 MiB. The build used the pinned Linux x86-64 environment and
-the bootstrap compiler from `7a44b89d68`. These are observations on a
-shared host. No translation or fixed point is claimed.
+At `f3b478436e` the release Ada compiler built the independent driver
+from its full import closure in 29.17 seconds with a peak child RSS of
+2,821 MiB. Both builds used that revision in the pinned Linux x86-64
+environment. These are observations on a shared host. No translation
+or fixed point is claimed.
 
-All 115 driver pairs matched. With `--target=synthetic-32` first,
+All 117 driver pairs matched. With `--target=synthetic-32` first,
 `--identify` prints the identity, `compile` receives a placement error,
 a source receives the missing command suggestion and
 `--diagnostics=json compile` receives the placement error as JSON.
 The [installation comparison](../../compiler/landin/command_cases.py)
-ran 60 pairs through a symlink to one prefix containing spaces. It
+ran 84 pairs through a symlink to one prefix containing spaces. It
 compared status, both streams and the contributed tools' call records.
 The cases cover exact names, PATH order, empty components, missing
 and incompatible tools, code claims, quoting, cancellation, signals,
 the ten-second deadline and lookup with each library root alone.
 The first run exposed a missing space before a JSON fault offset and
 a misleading hosted target requirement for an unscoped platform module.
+
+Review found that the dispatcher guessed a reason from the cursor
+when parsing failed. The JSON reader now supplies the reason and byte.
+Nine malformed answers exercise both the direct L0695 refusal and the
+incompatible listing in help. The comparison also covers 5,000 extra
+members and a 1.1 MB answer. Above 2 MiB per answer or 8,192 keys in
+simultaneously open objects the independent driver refuses the tool.
+These are limits of the trial. The two comparison scripts run by hand.
+
+A separate replay of the reviewer's 277 probes matched 265, up from
+239. The remaining twelve differences involve the built-in help,
+explanation and version commands. For example, the trial still calls
+`help` unknown for `refine help help` and cannot explain `L0002`.
 
 A local `scripts/package.sh` archive held the independent driver,
 the four Ada commands, the library and citations. Its Nix interpreter

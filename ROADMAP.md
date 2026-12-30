@@ -6504,10 +6504,13 @@ Exercise installed and contributed commands. Distinguish testing a
 dispatcher with the current tools from testing their replacements.
 
 Done: Under the Q-1953 default, the [independent dispatcher](roadmap/inputs/backends.md#installed-and-contributed-commands)
-matched 115 driver and 60 installed and contributed command pairs.
-The four placement differences from review are fixed. Installed
-lookup now recognizes numeric and strings alone and explains an
-unscoped platform module. Both dispatchers produced identical bindings,
+matched 117 driver and 84 installed and contributed command pairs.
+It fixes four placement errors, validates targets for `--identify`,
+rejects empty help operands and forwards explanations with `--full`.
+Malformed descriptions now report the reason and byte from `core/json`.
+Oversized answers receive a named refusal. Installed lookup recognizes
+numeric and strings alone and explains an unscoped platform module.
+Both dispatchers produced identical bindings,
 SVD and site results and matched four GDB transcripts with the same Ada
 split tools. The command bodies remain prerequisites of R37.38.
 Ada remains in production.
