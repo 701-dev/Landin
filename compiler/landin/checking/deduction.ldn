@@ -355,12 +355,14 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 elsif phase == 2 then
                     want: usize = try substitute(w, env, pattern)
                     actual: usize = try contextual(w, part, want, p, true)
-                    if actual == 0 and w.rows[want].kind <> slice and w.count[0] == before + 1 and w.issues[before].code == 301 then
+                    if actual == 0 and (w.rows[want].kind <> slice or w.store.items[part - 1].kind <> syntax.k_array_literal) and w.count[0] == before + 1 and w.issues[before].code == 301 then
                         w.count[0] = before
                         mut related: usize = pattern
                         at: usize = lookup(w, env, pattern)
                         if at <> 0 and explicit <> 0 then
                             related = w.cells[at].site
+                            try report_values(w, 340, part, related, false, false, w.contexts[before].actual, u64(at))
+                            return
                         elsif w.store.items[pattern - 1].kind == syntax.k_array_type then
                             related = child(w, pattern, 1)
                         end if
