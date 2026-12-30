@@ -85,6 +85,8 @@ def cases():
             ('source', ['main.ldn'], 2), ('json', ['--diagnostics=json', 'compile'], 2),
             ('version', ['--version'], 2), ('alone', [], 2)):
         yield 'placement-' + name, ['--target=synthetic-32', *tail], simple, expected
+    yield 'placement-unknown-target', ['--target=x', '--identify'], simple, 1
+    yield 'help-empty', ['help', ''], simple, 2
     yield 'placement-output', ['-o', 'out', 'check'], simple, 2
     yield 'placement-quoted', ['--emit=asm', "one's file.ldn"], simple, 2
     yield 'before-unknown', ['--target=synthetic-32', '--wat'], simple, 2

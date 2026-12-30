@@ -18,8 +18,8 @@ end heading
 
 listing: (host: context, name: []u8, path: []u8, shipped: bool, found: bool, prefix: []u8)
          -> (claim: bool) ! failure =
-    mut bytes: [1048576]u8 = zeroed
-    mut detail: [1048576]u8 = zeroed
+    mut bytes: [answer_limit + 512]u8 = zeroed
+    mut detail: [answer_limit]u8 = zeroed
     mut used: [2]usize = zeroed
     reason: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
     summary: hosted.output = (bytes: detail[0..<lenof detail], used: used[1..<2])

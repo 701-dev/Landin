@@ -62,23 +62,17 @@ end read_codes
 --  core/json permits duplicate keys and deeper nesting than the tool
 --  protocol. Check every object, including extensions we do not interpret.
 --  A child borrows the unused suffix of the parent's key table.
-protocol_value: (r: ptr mut json.reader, source: []u8, keys: []mut sources.span,
+protocol_value: (r: ptr mut json.reader, keys: []mut sources.span,
                  store: hosted.output, depth: usize, inout d: description)
                 -> none ! data.refused | syntax.no_room =
-    kind := json.peek(r) else (e)
-        pos := json.position(r)
-        d.offset = pos.offset
-        d.problem = if pos.offset == lenof source then "a value is missing" else "not a JSON value" end if
-        fail e
-    end
-    opened := json.position(r)
-    d.offset = opened.offset
-    d.problem = "not a JSON value"
+    kind := try json.peek(r)
     if kind <> data.record and kind <> data.list then
         try json.skip(r)
         return
     end if
     if depth == 64 then
+        opened := json.position(r)
+        d.offset = opened.offset
         d.problem = "nested deeper than 64"
         fail data.refused
     end if
@@ -86,28 +80,13 @@ protocol_value: (r: ptr mut json.reader, source: []u8, keys: []mut sources.span,
     mut frame := if object then try json.begin_record(r) else try json.begin_list(r) end if
     mut count: usize = 0
     mark := store.used[0]
-    loop do
-        more := json.more(r, frame) else (e)
-            pos := json.position(r)
-            d.offset = pos.offset
-            if pos.offset == lenof source and count > 0 then
-                d.offset = opened.offset
-                d.problem = if object then "an object is not closed" else "an array is not closed" end if
-            elsif count == 0 then
-                d.problem = if object then "a member needs a string name" else "a value is missing" end if
-            else
-                d.problem = if object then "expected ',' or '}'" else "expected ',' or ']'" end if
-            end if
-            fail e
-        end
-        break when not more
+    while try json.more(r, frame) do
         if object then
             pos := json.position(r)
-            d.offset = pos.offset
-            d.problem = "a member needs a string name"
             name := try json.key(r)
             for previous in keys[0..<count] do
                 if modules.same(name, slice(store, previous)) then
+                    d.offset = pos.offset
                     d.problem = "a member is named twice"
                     fail data.refused
                 end if
@@ -115,28 +94,23 @@ protocol_value: (r: ptr mut json.reader, source: []u8, keys: []mut sources.span,
             fail syntax.no_room when count == lenof keys
             keys[count] = try saved(store, name)
             inc count
-            try protocol_value(r, source, keys[count..<lenof keys], store, depth + 1, d)
+            try protocol_value(r, keys[count..<lenof keys], store, depth + 1, d)
         else
-            inc count
-            try protocol_value(r, source, keys, store, depth + 1, d)
+            try protocol_value(r, keys, store, depth + 1, d)
         end if
-    end loop
+    end while
     if object then try json.end_record(r, frame) else try json.end_list(r, frame) end if
     store.used[0] = mark
 end protocol_value
 
+validate_description: (r: ptr mut json.reader, keys: []mut sources.span, store: hosted.output, inout d: description)
+                       -> none ! data.refused | syntax.no_room =
+    try protocol_value(r, keys, store, 0, d)
+    try json.finish(r)
+end validate_description
+
 read_description: (source: []u8, scratch: []mut u8, store: hosted.output, prefix: []u8, inout d: description)
                    -> none ! data.refused | syntax.no_room =
-    mut keys: [4096]sources.span = zeroed
-    mut check := json.read(source, scratch)
-    try protocol_value(addr check, source, keys, store, 0, d)
-    json.finish(addr check) else (e)
-        pos := json.position(addr check)
-        d.problem = "text follows the value"
-        d.offset = pos.offset
-        fail e
-    end
-    d.problem = ""
     mut input := json.read(source, scratch)
     reader := addr input
     kind := try json.peek(reader)
@@ -203,21 +177,24 @@ check_description: (o: hosted.output, store: hosted.output, d: description, name
     end if
 end check_description
 
+answer_limit: usize = 2097152
+
 --  Only stdout describes a tool. Never parse the output of a failed
 --  process or run a command on the strength of a previous description.
 describe: (host: context, name: []u8, path: []u8, shipped: bool, prefix: []u8,
            reason: hosted.output, summary: hosted.output) -> (claim: bool) ! syntax.no_room =
     claim = false
-    mut bytes: [1048576]u8 = zeroed
-    mut scratch: [1048576]u8 = zeroed
+    mut bytes: [answer_limit]u8 = zeroed
+    mut scratch: [answer_limit]u8 = zeroed
     args: [1][]u8 = ["--describe"]
     mut q := processes.tool(path, args[0..<1])
     q.action = processes.description
     q.separate = true
     q.limit_ns = 10000000000
     ran := host.tools.run(q, bytes, scratch)
-    fail syntax.no_room when ran.status == processes.exhausted
-    if ran.status <> processes.ok then
+    if ran.status == processes.exhausted then
+        try hosted.append(reason, "its description exceeds the capture buffer")
+    elsif ran.status <> processes.ok then
         try hosted.append(reason, "it could not be started: ")
         try hosted.append(reason, bytes[0..<ran.size])
     elsif ran.ended == processes.timed_out then try hosted.append(reason, "it did not answer within 10 seconds")
@@ -226,17 +203,30 @@ describe: (host: context, name: []u8, path: []u8, shipped: bool, prefix: []u8,
         try hosted.append(reason, "it exited with status ")
         try hosted.decimal(reason, u128(ran.code))
     else
-        mut data_bytes: [1048576]u8 = zeroed
+        mut data_bytes: [answer_limit]u8 = zeroed
         mut used: [1]usize = zeroed
         store: hosted.output = (bytes: data_bytes[0..<lenof data_bytes], used: used[0..<1])
         mut d: description = (fields: zeroed, object: false, codes: false, claim: false,
             first: zeroed, problem: "", offset: 0)
-        read_description(bytes[0..<ran.size], scratch, store, prefix, d) else (e)
-            fail syntax.no_room when e == syntax.no_room
+        source := bytes[0..<ran.size]
+        mut keys: [8192]sources.span = zeroed
+        mut check := json.read(source, scratch)
+        validate_description(addr check, keys, store, d) else (e)
+            if e == syntax.no_room then
+                try hosted.append(reason, "too many member names in its description")
+                return
+            end if
+            fault := json.fault(addr check)
+            protocol := lenof d.problem > 0
             try hosted.append(reason, "its answer is not JSON: ")
-            try hosted.append(reason, d.problem)
+            try hosted.append(reason, if protocol then d.problem else fault.reason end if)
             try hosted.append(reason, " at byte ")
-            try hosted.decimal(reason, u128(d.offset))
+            try hosted.decimal(reason, u128(if protocol then d.offset else fault.offset end if))
+            return
+        end
+        read_description(source, scratch, store, prefix, d) else (e)
+            _ = e
+            try hosted.append(reason, "could not read its validated description")
             return
         end
         try check_description(reason, store, d, name, shipped, host.digest)

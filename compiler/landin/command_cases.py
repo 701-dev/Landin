@@ -100,6 +100,8 @@ def compare(refine, driver, out):
     pair('help-tool', ['help', 'demo'], 17, calls=2)
     pair('unclaimed', ['explain', 'OTHER9'], 2)
     pair('forward', ['explain', 'EXT42'], 17)
+    pair('forward-full', ['explain', '--full', 'EXT42'], 17)
+    pair('forward-full-after', ['explain', 'EXT42', '--full'], 17)
     contribution(tools / 'refine-another')
     pair('ambiguous', ['explain', 'EXT42'], 2)
     pair('placement', ['-v', 'demo'], 2, calls=0)
@@ -115,6 +117,28 @@ def compare(refine, driver, out):
         contribution(tool, **changes)
         pair(name, ['demo'], 1, calls=1)
     pair('listing', ['help'], 0)
+    for name, changes in [('many-keys', {f'k{i}': i for i in range(5000)}),
+                          ('large-answer', dict(pad='x' * 1_100_000))]:
+        contribution(tool, **changes)
+        pair(name, ['demo'], 17, calls=2)
+        pair(name + '-list', ['help'], 0)
+    # Keep extensions after valid fields. Even a value the dispatcher
+    # never consumes must report the reader's exact fault in both views.
+    start = b'{"format":"landin-command-1","name":"demo","summary":"s","codes":["EXT"]'
+    for name, raw in [
+            ('bad-number', start + b',"n":01}'),
+            ('bad-escape', start + br',"n":"\q"}'),
+            ('surrogate', start + br',"n":"\ud800"}'),
+            ('control', start + b',"n":"a\tb"}'),
+            ('object-comma', start + b',}'),
+            ('list-comma', start + b',"n":[1,]}'),
+            ('missing-colon', b'{"a" 1}'),
+            ('unclosed-string', b'{"a":"x'),
+            ('invalid-utf8', b'{"format":"landin-command-1","name":"demo","summary":"\xff","codes":[]}')]:
+        answer = raw + b'\n'
+        executable(tool, f'#!{sys.executable}\nimport sys\nsys.stdout.buffer.write({answer!r})\n')
+        pair(name, ['demo'], 1)
+        pair(name + '-list', ['help'], 0)
     for name, body in [('bad-json', 'echo bogus'), ('not-object', 'echo "[]"'),
                        ('duplicate', """echo '{"name":"demo","name":"wrong"}'"""),
                        ('trailing', 'echo "{} bad"'), ('open', 'echo "{"'),

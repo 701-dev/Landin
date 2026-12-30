@@ -8,8 +8,9 @@ import core/text
 import hosted/blocking
 import hosted/heap
 
-mut plans: [1048576]u8 = zeroed
-mut messages: [1048576]u8 = zeroed
+--  Leave room for a full description plus the rest of the listing.
+mut plans: [4194304]u8 = zeroed
+mut messages: [4194304]u8 = zeroed
 
 drive: () -> (code: i32) =
     system := blocking.new()

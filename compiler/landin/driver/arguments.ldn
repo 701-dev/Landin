@@ -222,6 +222,8 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
                 --  Placement is decided at the command or at end of input.
                 --  Check intervening options without applying their effects.
                 if lenof command == 0 then
+                    --  An identity query still resolves the target.
+                    if modules.same(key, "--target") then p.target = value end if
                     if lenof misplaced == 0 then
                         misplaced = stem
                         misplaced_value = value
@@ -234,6 +236,8 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
                 try hosted.append(errors, stem)
                 try usage_tail(errors, " is not an option of ", command)
             end if
+            --  A contributed explainer receives only the code, even for --full.
+            continue when modules.same(command, "explain") and modules.same(key, "--full")
             if modules.among(key, "--keep-asm --depfile --firmware-layout --warnings --warn --allow --deny")
               or modules.among(key, other_flags) or modules.among(key, other_values) then
                 try usage(errors, "unsupported option: ", stem)
@@ -286,8 +290,9 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
                 if not modules.among(value, "full none") then try usage(errors, "unknown debug mode: ", value) end if
                 p.debug = modules.same(value, "full")
             end if
+        elsif lenof word == 0 then
+            try usage(errors, "empty operand", "")
         elsif lenof command == 0 then
-            if lenof word == 0 then try usage(errors, "empty operand", "") end if
             if literal or not builtin(word) or lenof unknown_name > 0 then
                 if lenof unknown_name == 0 then unknown_name = word end if
                 continue
@@ -331,6 +336,16 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     if verbose then try usage(errors, "unsupported option: --verbose", "") end if
     if identity then
         if files_given > 0 then try usage(errors, "version takes no operands", "") end if
+        mut known := false
+        for name in described do
+            if modules.same(name, p.target) then known = true end if
+        end for
+        if not known then
+            try hosted.append(errors, "error[L0004]: unknown target: ")
+            try hosted.append(errors, p.target)
+            try hosted.append(errors, "\n")
+            fail refused
+        end if
         try identify(host.output)
         status = 0
         return
