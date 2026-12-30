@@ -246,7 +246,14 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     for i in usize(0)..<files do
         ordered[i] = fs.slots[cfg.g.files[i].snapshot - 1]
     end for
-    status = try check_types(host, r, cfg, fs, ordered[0..<files], data, n)
+    --  Loading and resolution may need a larger store than checking.
+    --  Pass on only published nodes, with room for checking's extra rows.
+    last := cfg.store.trees[files - 1]
+    used := last.start + last.nodes
+    fail syntax.no_room when used + 32769 > lenof type_rows
+    mut resolved := cfg
+    resolved.store.items = cfg.store.items[0..<used]
+    status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n)
 end resolve
 
 check_types: (host: context, r: request, configuration: modules.request, fs: modules.host,
