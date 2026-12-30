@@ -57,7 +57,7 @@ literal_id: (c: directive_context, s: directive_site) -> (id: usize) ! failure =
             data[j] = u8(cursor.scalar)
             inc j
         elsif cursor.scalar <= 1114111 then
-            size := text.encode(u32(cursor.scalar), data[j..<lenof data]) else begin fail syntax.no_room end
+            size := (text.encode(u32(cursor.scalar), data[j..<lenof data]) else begin fail syntax.no_room end)
             j = j + size
         end if
     end while
@@ -189,9 +189,11 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                 if issue.code == 532 and n.kind == syntax.k_import_declaration then try shadow_report(c, s) end if
                 continue when n.kind <> syntax.k_tool_directive
                 member := try part_at(c, try part_at(c, s, 1), 1)
-                name := try scanning.spelling(cfg.names, directive_node(c, member).name)
+                selected := directive_node(c, member)
+                name := try scanning.spelling(cfg.names, selected.name)
                 if issue.code == 391 then try bad_directive(c, s, name) end if
-                base := try scanning.spelling(cfg.names, directive_node(c, try part_at(c, member, 1)).name)
+                receiver := directive_node(c, try part_at(c, member, 1))
+                base := try scanning.spelling(cfg.names, receiver.name)
                 if modules.same(base, "compiler") and modules.among(name, "device core cache float_unit boot vectors esp_image") then
                     if modules.same(name, "device") then d.named = s
                     elsif modules.same(name, "core") then d.core = s
@@ -244,7 +246,8 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
             s: directive_site = (source: t.source, id: i)
             if state.directive <> 0 then
                 member := try part_at(c, try part_at(c, s, 1), 1)
-                if modules.same(try scanning.spelling(cfg.names, directive_node(c, member).name), "directory") then
+                selected := directive_node(c, member)
+                if modules.same(try scanning.spelling(cfg.names, selected.name), "directory") then
                     try directory_check(c, host, s)
                 end if
             end if
@@ -265,7 +268,8 @@ end field_text
 
 earlier_site: (c: directive_context, s: directive_site) -> none ! failure =
     snap := try snapshot_at(c, s)
-    place := try sources.position(snap, directive_node(c, s).first)
+    n := directive_node(c, s)
+    place := try sources.position(snap, n.first)
     try hosted.append(c.errors, snap.name)
     try hosted.append(c.errors, ":")
     try hosted.decimal(c.errors, u128(place.line))

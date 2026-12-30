@@ -7,7 +7,8 @@ check_boot: (c: directive_context, r: request, d: device, core: []u8) -> none ! 
     o := c.errors
     boot := try field_text(c, d.boot, 1)
     if d.stage.id <> 0 then
-        if directive_node(c, d.stage).machine <> 2 then
+        stage := directive_node(c, d.stage)
+        if stage.machine <> 2 then
             try hosted.append(o, "error[L0533]: link(boot_stage) marks a naked routine, and this is an ordinary routine")
             try end_problem(c, d.stage, false, "D587: a boot stage is `link(boot_stage) extern(naked) NAME: () -> none`, whose body is the one assembler.block the boot ROM enters")
         elsif d.named.id == 0 or c.cfg.g.files[d.stage.source - 1].owner <> c.cfg.g.files[d.named.source - 1].owner then
