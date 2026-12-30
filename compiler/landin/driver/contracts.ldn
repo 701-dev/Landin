@@ -113,14 +113,48 @@ prepares_stack: (t: lowering.table) -> (yes: bool) =
     yes = false
 end prepares_stack
 
+--  Checking also visits every imported type, including the default
+--  expressions in types no routine uses. Those visits do not make a
+--  module datum part of the executable. Follow resolved uses from the
+--  program and the linked roots before counting their images.
+image_uses: (w: checking.table, key: usize, seen: []mut bool) -> none =
+    return when key == 0 or w.configuration[key - 1].inactive <> 0
+    n := checking.node(w, key)
+    bound := w.meanings[key - 1].bound
+    if bound <> 0 and not seen[bound - 1] then
+        sort := w.declarations[bound - 1].sort
+        if sort == 0 or sort == 4 then
+            seen[bound - 1] = true
+            image_uses(w, checking.declared(w, bound), seen)
+        end if
+    end if
+    for i in usize(1)..n.slots do
+        image_uses(w, checking.child(w, key, i), seen)
+    end for
+    if n.recovery <> 0 then
+        image_uses(w, w.store.trees[w.rows[key].source - 1].start + n.recovery, seen)
+    end if
+end image_uses
 
 --  Count the full extent of repeated images, before optimization or
 --  section collection. Only mutable, uninitialized aggregates reserve.
 image_budget: (r: request, w: checking.table, t: lowering.table, errors: hosted.output) -> none ! failure =
     mut written: u128 = 0
     mut reserved: u128 = 0
+    mut included: [32768]bool = zeroed
     for item in t.items[0..<t.used[0]] do
-        continue when item.datum == 0
+        id := item.declaration
+        continue when id == 0 or included[id - 1]
+        key := checking.declared(w, id)
+        n := checking.node(w, key)
+        if w.owners[w.declarations[id - 1].source - 1].owner == 1 or n.c_abi <> 0 or n.machine <> 0
+          or n.symbol_end <> 0 or n.section_end <> 0 or n.region_end <> 0 or n.keep <> 0 or n.vector_end <> 0 then
+            included[id - 1] = true
+            image_uses(w, key, included)
+        end if
+    end for
+    for item in t.items[0..<t.used[0]] do
+        continue when item.datum == 0 or (item.declaration <> 0 and not included[item.declaration - 1])
         if item.text_width <> 0 then
             written = written + u128(item.text_width) * u128(item.image_count)
         else

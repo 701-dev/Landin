@@ -161,6 +161,7 @@ device: type = struct
     cache: directive_site
     boot: directive_site
     esp: directive_site
+    stack: directive_site
     stage: directive_site
     second: directive_site
     regions: [128]directive_site
@@ -176,6 +177,7 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
     c: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
     mut d: device = zeroed
     mut outside: directive_site = zeroed
+    mut elsewhere: directive_site = zeroed
     mut kept: usize = 0
     mut counts := cfg.g.used[0]
     for issue in cfg.g.reports[0..<counts.reports] do
@@ -194,7 +196,11 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                 if issue.code == 391 then try bad_directive(c, s, name) end if
                 receiver := directive_node(c, try part_at(c, member, 1))
                 base := try scanning.spelling(cfg.names, receiver.name)
-                if modules.same(base, "compiler") and modules.among(name, "device core cache float_unit boot vectors esp_image") then
+                compiler_base := modules.same(base, "compiler") and modules.among(name, "device core cache float_unit boot vectors esp_image interrupt")
+                linker_base := modules.same(base, "linker") and modules.among(name, "region place")
+                break when not compiler_base and not linker_base
+                try description_arguments(c, s, base, name)
+                if compiler_base then
                     if modules.same(name, "device") then d.named = s
                     elsif modules.same(name, "core") then d.core = s
                     elsif modules.same(name, "cache") then d.cache = s
@@ -202,7 +208,7 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                     elsif modules.same(name, "boot") then d.boot = s
                     elsif modules.same(name, "esp_image") then d.esp = s
                     end if
-                elsif modules.same(base, "linker") and modules.among(name, "region place") then
+                else
                     if modules.same(name, "region") then
                         fail syntax.no_room when d.count == lenof d.regions
                         d.regions[d.count] = s
@@ -210,13 +216,14 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
                     else
                         part := try field_text(c, s, 1)
                         if modules.same(part, "text") then d.text = s
+                        elsif modules.same(part, "stack") then d.stack = s
                         elsif modules.same(part, "data") then d.data = s
                         end if
                     end if
-                else
-                    break
                 end if
-                if outside.id == 0 then outside = s end if
+                if outside.id == 0 then outside = s
+                elsif cfg.g.files[outside.source - 1].owner <> cfg.g.files[s.source - 1].owner then elsewhere = s
+                end if
                 recognized = true
                 break
             end for
@@ -231,7 +238,10 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
     counts.reports = kept
     cfg.g.used[0] = counts
     return when counts.errors <> 0
-    if outside.id <> 0 and d.named.id == 0 then
+    if elsewhere.id <> 0 and d.named.id <> 0 and cfg.g.files[d.named.source - 1].owner == cfg.g.files[outside.source - 1].owner then
+        outside = elsewhere
+    end if
+    if outside.id <> 0 and (d.named.id == 0 or cfg.g.files[d.named.source - 1].owner <> cfg.g.files[outside.source - 1].owner) then
         snap := try snapshot_at(c, outside)
         member := directive_node(c, try part_at(c, try part_at(c, outside, 1), 1))
         try hosted.append(c.errors, "error[L0513]: ")
@@ -257,6 +267,7 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
             end if
         end for
     end for
+    if d.stack.id <> 0 then r.reservation[0] = try dimension(c, d.stack, 3) end if
     try check_device(c, r, d)
 end validate_directives
 
@@ -274,3 +285,43 @@ earlier_site: (c: directive_context, s: directive_site) -> none ! failure =
     try hosted.append(c.errors, ":")
     try hosted.decimal(c.errors, u128(place.line))
 end earlier_site
+
+description_arguments: (c: directive_context, s: directive_site, base: []u8, name: []u8) -> none ! failure =
+    call := directive_node(c, try part_at(c, s, 1))
+    count := call.slots - 1
+    mut required: usize = 1
+    if modules.among(name, "interrupt place cache") then required = 2
+    elsif modules.among(name, "region esp_image") then required = 4
+    end if
+    return when count == required or (modules.same(name, "place") and count == 3)
+    o := c.errors
+    try hosted.append(o, "error[L0399]: ")
+    try hosted.append(o, base)
+    try hosted.append(o, ".")
+    try hosted.append(o, name)
+    try hosted.append(o, " takes ")
+    try hosted.decimal(o, u128(required))
+    if modules.same(name, "place") then try hosted.append(o, " or 3") end if
+    try hosted.append(o, if required == 1 then " argument, and this has " else " arguments, and this has " end if)
+    if count == 0 then try hosted.append(o, "none") else try hosted.decimal(o, u128(count)) end if
+    try hosted.append(o, "\n")
+    try site_label(c, s, false, "")
+    try hosted.append(o, "  = note: D542: write it as ")
+    try hosted.append(o, base)
+    try hosted.append(o, ".")
+    try hosted.append(o, name)
+    mut shape: []u8 = "(\"text\", \"REGION\")"
+    if modules.same(name, "device") then shape = "(\"name\")"
+    elsif modules.same(name, "core") then shape = "(\"cortex-m0plus\")"
+    elsif modules.same(name, "vectors") then shape = "(count)"
+    elsif modules.same(name, "interrupt") then shape = "(\"NAME\", irq)"
+    elsif modules.same(name, "boot") then shape = "(\"vector-table\")"
+    elsif modules.same(name, "float_unit") then shape = "(\"fpv5-d16\")"
+    elsif modules.same(name, "cache") then shape = "(\"armv7-m-l1\", 32)"
+    elsif modules.same(name, "esp_image") then shape = "(chip, min_revision, max_revision, flash_offset)"
+    elsif modules.same(name, "region") then shape = "(\"NAME\", origin, length, \"rx\")"
+    end if
+    try hosted.append(o, shape)
+    try hosted.append(o, "\n")
+    fail refused
+end description_arguments
