@@ -78,10 +78,12 @@ asm_hex: (c: u8) -> (v: usize) =
 end asm_hex
 
 --  Decode the scanner-validated token. Only printable ASCII, HT and
---  LF can survive Text_Error, even in comments. An invalid byte returns a count above capacity.
+--  LF are admitted, even in comments. Stop at capacity (one beyond
+--  the target limit) and reserve a larger count for an invalid byte.
 public asm_decode: (w: table, key: usize, data: []mut u8) -> (count: usize) =
     n: syntax.node = node(w, key)
     count = lenof data + 1
+    return when lenof data == 0
     raw: bool = n.kind == syntax.k_raw_literal
     return when not raw and n.kind <> syntax.k_text_literal
     start: usize = w.slots[w.rows[key].source - 1].text_at
@@ -156,9 +158,10 @@ public asm_decode: (w: table, key: usize, data: []mut u8) -> (count: usize) =
                 return when c <> 92 and c <> 34 and c <> 39
             end if
         end if
-        return when (c < 32 and c <> 9 and c <> 10) or c > 126 or used == lenof data
+        return when (c < 32 and c <> 9 and c <> 10) or c > 126
         data[used] = c
         inc used
+        if used == lenof data then break end if
         leading = c == 10
     end while
     count = used
@@ -298,7 +301,8 @@ end asm_fault
 asm_lines: (data: []u8, naked: bool, facts: modules.target) -> (fault: asm_fault) =
     fault = zeroed
     cortex := facts.arm and facts.bits == 32
-    mut clean: [4096]u8 = zeroed
+    --  A single line can fill a naked Xtensa block.
+    mut clean: [32768]u8 = zeroed
     mut seen: bool = false
     mut i: usize = 0
     while i < lenof data do
@@ -322,8 +326,6 @@ asm_lines: (data: []u8, naked: bool, facts: modules.target) -> (fault: asm_fault
             if c >= 65 and c <= 90 then c = c + 32 end if
             if n == 0 or not asm_word(clean[n - 1]) then first = n end if
             if c == 95 and first < n and asm_digit(clean[first]) and digits == 0 then digits = first + 1 end if
-            fault.reason = asm_length
-            return when n == lenof clean
             clean[n] = c
             inc n
         end while

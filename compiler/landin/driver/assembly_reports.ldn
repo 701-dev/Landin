@@ -25,28 +25,6 @@ assembly_target: (w: checking.table, errors: hosted.output) -> none ! failure =
     end if
 end assembly_target
 
---  The template admits register aliases. A clobber declaration always
---  uses the full-width name, including for a single half of a VFP pair.
-assembly_clobber: (facts: modules.target, name: []u8, errors: hosted.output) -> none ! failure =
-    reg := checking.asm_target_register(facts, name, true)
-    if facts.arm and reg >= 65 then
-        try hosted.append(errors, if facts.bits == 32 then "d" else "v" end if)
-        try hosted.decimal(errors, u128(reg - 65))
-    elsif facts.arm then
-        try hosted.append(errors, "x")
-        try hosted.decimal(errors, u128(reg - 1))
-    elsif facts.riscv <> 0 and reg >= 32 then
-        try hosted.append(errors, "f")
-        try hosted.decimal(errors, u128(reg - 32))
-    elsif facts.riscv <> 0 then
-        try hosted.append(errors, "x")
-        try hosted.decimal(errors, if reg == 16 then 9 else u128(reg + 1) end if)
-    else
-        saved: [5][]u8 = ["rbx", "r12", "r13", "r14", "r15"]
-        try hosted.append(errors, saved[reg - 10])
-    end if
-end assembly_clobber
-
 assembly_comment: (facts: modules.target, reason: usize, errors: hosted.output) -> none ! failure =
     cortex := facts.arm and facts.bits == 32
     if reason == checking.asm_semicolon or reason == checking.asm_percent then
@@ -137,7 +115,9 @@ assembly_message: (w: checking.table, reason: usize, detail: usize, call: usize,
     elsif reason == checking.asm_ascii then
         try hosted.append(errors, "assembly text requires ASCII instructions and LF lines")
     elsif reason == checking.asm_length then
-        try hosted.append(errors, "one assembly block exceeds 4096 bytes")
+        try hosted.append(errors, "one assembly block exceeds ")
+        try hosted.decimal(errors, u128(detail))
+        try hosted.append(errors, " bytes")
     elsif reason == checking.asm_empty then
         try hosted.append(errors, "assembly block must contain instructions")
     elsif reason == checking.asm_directive then
@@ -274,7 +254,7 @@ assembly_note: (facts: modules.target, reason: usize, detail: usize, name: []u8,
         try hosted.append(errors, "[1630]: `{name}` is replaced by the register of the operand of that name")
     elsif reason == checking.asm_preserved_word then
         try hosted.append(errors, "[1630]: declare it with `out _ at ")
-        try assembly_clobber(facts, word, errors)
+        try hosted.append(errors, checking.asm_saved_name(facts, word))
         try hosted.append(errors, "` so the routine saves it")
     elsif reason == checking.asm_unused_slot then
         try hosted.append(errors, "[1630]: write `{")
