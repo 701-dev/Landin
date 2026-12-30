@@ -1,0 +1,130 @@
+--  As in the driver, one request owns the workspace. All fields retained
+--  across a traversal point into this append-only store, never into a host
+--  scratch buffer. A new invocation invalidates the previous build plan.
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text/locations
+
+public misuse: atom
+public reported: atom
+public failure: type = syntax.no_room | misuse | reported
+public host: type = struct
+    fs: any files.filesystem
+    tools: any processes.runner
+    output: hosted.output
+    errors: hosted.output
+    trace: hosted.output
+    verbose: bool
+end host
+
+mut pool: [134217728]u8 = zeroed
+mut used: usize = 0
+
+public cat: (parts: [][]u8) -> (s: []u8) ! syntax.no_room =
+    first := used
+    for part in parts do
+        mem.copy(pool[used..<lenof pool], part) else begin fail syntax.no_room end
+        used = used + lenof part
+    end for
+    s = pool[first..<used]
+end cat
+
+number: (n: usize) -> (s: []u8) ! syntax.no_room =
+    mut size: [1]usize = zeroed
+    o: hosted.output = (bytes: pool[used..<lenof pool], used: size[0..<1])
+    try hosted.decimal(o, u128(n))
+    s = pool[used..<used + size[0]]
+    used = used + size[0]
+end number
+
+say: (out: hosted.output, parts: [][]u8) -> none ! syntax.no_room =
+    for part in parts do try hosted.append(out, part) end for
+end say
+
+bad: (h: host, parts: [][]u8) -> none ! failure =
+    try hosted.append(h.errors, "error[L0002]: ")
+    try say(h.errors, parts)
+    try hosted.append(h.errors, "\n")
+    fail misuse
+end bad
+
+public problem: (h: host, code: []u8, path: []u8, data: []u8, first: usize, n: usize, parts: [][]u8) -> none ! failure =
+    try say(h.errors, ["error[", code, "]: "])
+    try say(h.errors, parts)
+    try hosted.append(h.errors, "\n")
+    mut lines: [131073]usize = zeroed
+    count := locations.index_lines(data, lines) else begin fail syntax.no_room end
+    snap: sources.snapshot = (id: 1, name: path, text: data, starts: lines[0..<count])
+    o := h.errors
+    o.used[0] = diagnostics.finish(o.bytes, diagnostics.label(o.bytes, o.used[0], snap, first, first + n, ""))
+    fail reported
+end problem
+
+starts: (s: []u8, prefix: []u8) -> (yes: bool) =
+    yes = lenof s >= lenof prefix and modules.same(s[0..<lenof prefix], prefix)
+end starts
+
+public joined: (base: []u8, leaf: []u8) -> (path: []u8) ! syntax.no_room =
+    whole := try cat([base, "/", leaf])
+    absolute := whole[0] == 47
+    first := used
+    if absolute then _ = try cat(["/"]) end if
+    root := used
+    mut at: usize = 0
+    while at < lenof whole do
+        stop := at + mem.find(whole[at..<lenof whole], 47)
+        part := whole[at..<stop]
+        at = stop + 1
+        continue when lenof part == 0 or modules.same(part, ".")
+        if modules.same(part, "..") then
+            mut i := used
+            while i > root and pool[i - 1] <> 47 do dec i end while
+            if used > root and not modules.same(pool[i..<used], "..") then
+                used = if i == root then root else i - 1 end if
+                continue
+            end if
+            continue when absolute
+        end if
+        if used > root then _ = try cat(["/"]) end if
+        _ = try cat([part])
+    end while
+    if used == first then path = "." else path = pool[first..<used] end if
+end joined
+
+predicate: (h: host, op: files.operation, path: []u8) -> (yes: bool) =
+    r := files.ask(h.fs, op, path)
+    yes = r.flag
+end predicate
+
+public change: (h: host, op: files.operation, path: []u8, other: []u8) -> (ok: bool) =
+    mut why: [4096]u8 = zeroed
+    r := h.fs.request(op, path, other, 0, why)
+    ok = r.status == files.ok
+end change
+
+read: (h: host, op: files.operation, path: []u8) -> (s: []u8) ! syntax.no_room =
+    r := h.fs.request(op, path, "", 0, pool[used..<lenof pool])
+    fail syntax.no_room when r.status == files.exhausted
+    s = ""
+    if r.status == files.ok then
+        s = pool[used..<used + r.size]
+        used = used + r.size
+    end if
+end read
+
+same_text: (h: host, path: []u8, data: []u8) -> (ok: bool) =
+    mut bytes: [65536]u8 = zeroed
+    r := h.fs.request(files.snapshot, path, "", 0, bytes)
+    ok = r.status == files.ok and not predicate(h, files.link, path) and modules.same(data, bytes[0..<r.size])
+end same_text
+
+unlock: (h: host, handle: i32) -> none =
+    mut empty: [1]u8 = zeroed
+    if handle >= 0 then _ = h.fs.request(files.unlock, "", "", handle, empty) end if
+end unlock

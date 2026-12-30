@@ -61,11 +61,20 @@ end directory
 --  Check the listed spelling of each segment, including on hosts with
 --  case-insensitive lookup. A refused listing stops fallback in modules.load.
 candidate: (inout s: search, root: usize, logical: []u8) -> (index: usize) ! failure =
-    mut parent := root
-    mut first: usize = 0
+    raw := try scanning.spelling(s.names, root)
+    m := modules.mapped(raw, logical)
     index = 0
+    return when not m.serves
+    base := raw[m.directory..<lenof raw]
+    mut parent := try scanning.intern(s.names, base)
+    mut first := m.consumed
+    if first == lenof logical then
+        dir := files.ask(s.fs, files.directory, base)
+        return when not dir.flag
+    end if
     while first < lenof logical do
         path := try scanning.spelling(s.names, parent)
+        current := m.directory > 0 and modules.same(path, ".")
         r := s.fs.request(files.list, path, "", 0, s.listing)
         fail syntax.no_room when r.status == files.exhausted
         return when r.status == files.missing or r.status == files.not_directory
@@ -85,7 +94,8 @@ candidate: (inout s: search, root: usize, logical: []u8) -> (index: usize) ! fai
             i = stop + 1
         end while
         return when i == r.size
-        parent = try joined(s.names, parent, segment)
+        parent = if current then try scanning.intern(s.names, segment)
+                 else try joined(s.names, parent, segment) end if
         child := files.ask(s.fs, files.directory, try scanning.spelling(s.names, parent))
         return when not child.flag
         first = last + 1

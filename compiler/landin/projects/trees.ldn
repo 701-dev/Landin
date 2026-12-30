@@ -1,0 +1,147 @@
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/cmp
+import core/mem
+import core/sha2
+import core/sort
+
+mut contents: [67108864]u8 = zeroed
+
+hex: (inout state: sha2.state_256) -> (s: []u8) ! syntax.no_room =
+    alphabet: []u8 = "0123456789abcdef"
+    mut digest: [32]u8 = zeroed
+    sha2.finalize_256(state, digest)
+    fail syntax.no_room when lenof pool - used < 64
+    for b in digest do
+        pool[used] = alphabet[usize(b / 16)]
+        pool[used + 1] = alphabet[usize(b % 16)]
+        used = used + 2
+    end for
+    s = pool[used - 64..<used]
+end hex
+
+fold: (s: []u8) -> (lower: []u8) ! syntax.no_room =
+    first := used
+    fail syntax.no_room when lenof pool - used < lenof s
+    for b in s do
+        pool[used] = if b >= 65 and b <= 90 then b + 32 else b end if
+        inc used
+    end for
+    lower = pool[first..<used]
+end fold
+
+path_error: (s: []u8) -> (why: []u8) ! syntax.no_room =
+    why = "a path in a fetched package is 1 to 1024 bytes"
+    return when lenof s == 0 or lenof s > 1024
+    mut i: usize = 0
+    while i <= lenof s do
+        j := i + mem.find(s[i..<lenof s], 47)
+        name := s[i..<j]
+        for b in name do
+            if b < 32 or b > 126 or b == 92 or b == 58 or b == 42 or b == 63 or b == 34 or b == 60 or b == 62 or b == 124 then
+                why = "a name in a fetched package is printable ASCII without \\ : * ? \" < > or |, which every host's files can hold"
+                return
+            end if
+        end for
+        if j == i then why = "a path in a fetched package has no empty name" return
+        elsif modules.among(name, ". ..") then why = "a path in a fetched package has no . or .. name" return
+        elsif j - i > 255 then why = "a name in a fetched package is at most 255 bytes" return
+        elsif s[j - 1] == 46 or s[j - 1] == 32 then why = "a name in a fetched package ends with neither a space nor a ., which Windows takes away" return
+        elsif modules.same(try fold(name), ".git") then why = "a fetched package holds no .git" return
+        elsif device(name) then why = try cat(["a name in a fetched package is no Windows device's, as ", name, " is"]) return end if
+        i = j + 1
+    end while
+    why = ""
+end path_error
+
+file_sum: type = struct
+    path: []u8
+    sum: []u8
+    folded: []u8
+end file_sum
+
+before: (folded: bool, a: file_sum, b: file_sum) -> (yes: bool) =
+    if folded then yes = cmp.compare(a.folded, b.folded) == cmp.less
+    else yes = cmp.compare(a.path, b.path) == cmp.less end if
+end before
+
+mut sums: [20000]file_sum = [of (path: "", sum: "", folded: "")]
+mut entries: usize = 0
+mut total: usize = 0
+mut leaves: usize = 0
+mut tree_error: []u8 = ""
+
+--  Verification and vendor copying visit the same entries. A symlink or
+--  special file must be diagnosed even when no module imports its name.
+visit: (h: host, dir: []u8, below: []u8, depth: usize, copy: []u8) -> none ! failure =
+    if depth > 32 then tree_error = try cat(["it is more than 32 directories deep at ", below]) return end if
+    mut listing: [1048576]u8 = zeroed
+    listed := h.fs.request(files.every, dir, "", 0, listing)
+    if listed.status <> files.ok then tree_error = try cat([dir, " cannot be listed"]) return end if
+    if lenof copy > 0 and not change(h, files.mkdir, copy, "") then tree_error = try cat(["cannot make ", copy]) return end if
+    mut at: usize = 0
+    while at < listed.size and lenof tree_error == 0 do
+        stop := at + mem.find(listing[at..<listed.size], 0)
+        fail syntax.no_room when stop == listed.size
+        leaf := listing[at..<stop]
+        relative := try cat([below, if lenof below > 0 then "/" else "" end if, leaf])
+        path := try joined(dir, leaf)
+        into: []u8 = if lenof copy == 0 then "" else try joined(copy, leaf) end if
+        at = stop + 1
+        why := try path_error(relative)
+        if lenof why > 0 then tree_error = try cat([relative, ": ", why]) return end if
+        if predicate(h, files.link, path) then
+            tree_error = try cat([relative, " is a link; a fetched package holds files and directories alone, so nothing in it reads outside it"])
+            return
+        end if
+        fail syntax.no_room when entries == lenof sums
+        index := entries
+        inc entries
+        sums[index] = (path: relative, sum: "", folded: try fold(relative))
+        if predicate(h, files.directory, path) then try visit(h, path, relative, depth + 1, into)
+        elsif not predicate(h, files.regular, path) then
+            tree_error = try cat([relative, " is neither a file nor a directory; a fetched package holds files and directories alone"])
+        else
+            r := h.fs.request(files.snapshot, path, "", 0, contents)
+            if r.status <> files.ok then tree_error = try cat([relative, " cannot be read"]) return end if
+            total = total + r.size
+            inc leaves
+            if leaves > 10000 or total > lenof contents then tree_error = "the tree exceeds 10000 files or 64 MiB" return end if
+            if lenof into > 0 and not change(h, files.create, into, contents[0..<r.size]) then
+                tree_error = try cat(["cannot write ", into])
+                return
+            end if
+            mut state := sha2.new_256()
+            sha2.update_256(state, contents[0..<r.size])
+            sums[index].sum = try hex(state)
+        end if
+    end while
+end visit
+
+tree_sum: (h: host, dir: []u8, copy: []u8) -> (result: []u8) ! failure =
+    entries = 0
+    total = 0
+    leaves = 0
+    tree_error = ""
+    result = ""
+    try visit(h, dir, "", 0, copy)
+    return when lenof tree_error > 0
+    sort.sort_by(sums[0..<entries], true, before)
+    for i in usize(1)..<entries do
+        if modules.same(sums[i].folded, sums[i - 1].folded) then
+            tree_error = try cat([sums[i].path, " and another path differ only in case, which name one file on some hosts"])
+            return
+        end if
+    end for
+    sort.sort_by(sums[0..<entries], false, before)
+    mut state := sha2.new_256()
+    for item in sums[0..<entries] do
+        continue when lenof item.sum == 0
+        sha2.update_256(state, item.sum)
+        sha2.update_256(state, "  ")
+        sha2.update_256(state, item.path)
+        sha2.update_256(state, "\n")
+    end for
+    result = try cat(["sha256:", try hex(state)])
+end tree_sum

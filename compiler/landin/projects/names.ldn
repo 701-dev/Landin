@@ -1,0 +1,74 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+
+public name_problem: (s: []u8) -> (why: []u8) ! syntax.no_room =
+    split := mem.find(s, 47)
+    owner := s[0..<split]
+    if not modules.import_path(s) then
+        why = "a package is named owner/name, each a lower-case letter followed by lower-case letters, digits and _ [1420]"
+    elsif split == lenof s or mem.find(s[split + 1..<lenof s], 47) <> lenof s - split - 1 then
+        why = "a package is named by two segments, owner/name [1470]"
+    elsif modules.library_root(owner) then
+        why = try cat([owner, " is a root of refine's library, whose modules come from the library alone [1480]"])
+    elsif modules.same(owner, "landin") then
+        why = "landin holds the toolchain modules, which no package supplies [1560]"
+    else why = "" end if
+end name_problem
+
+digit: (b: u8) -> (yes: bool) =
+    yes = b >= 48 and b <= 57
+end digit
+
+plain: (s: []u8, upper: bool) -> (yes: bool) =
+    yes = false
+    return when lenof s == 0
+    for i in usize(0)..<lenof s do
+        b := s[i]
+        continue when (b >= 97 and b <= 122) or (upper and b >= 65 and b <= 90)
+        continue when (upper or i > 0) and digit(b)
+        return when i == 0 or (b <> 46 and b <> 45 and b <> 95)
+    end for
+    yes = true
+end plain
+
+executable: (s: []u8) -> (yes: bool) =
+    yes = false
+    return when not plain(s, true) or lenof s > 64 or s[lenof s - 1] == 46
+    yes = not device(s)
+end executable
+
+device: (s: []u8) -> (yes: bool) =
+    mut word: [7]u8 = zeroed
+    n := mem.find(s, 46)
+    yes = false
+    return when n < 3 or n > 7
+    for i in usize(0)..<n do
+        b := s[i]
+        word[i] = if b >= 65 and b <= 90 then b + 32 else b end if
+    end for
+    yes = modules.among(word[0..<n], "con prn aux nul conin$ conout$")
+        or (n == 4 and digit(word[3]) and modules.among(word[0..<3], "com lpt"))
+end device
+
+local_path: (s: []u8) -> (ok: bool) =
+    ok = modules.among(s, ". ..") or starts(s, "./") or starts(s, "../")
+end local_path
+
+location: (s: []u8) -> (ok: bool) ! syntax.no_room =
+    ok = false
+    split := mem.find(s, 47)
+    return when split == lenof s or split == 0 or mem.find(s, 46) >= split
+    mut at: usize = 0
+    while at < split do
+        limit := at + mem.find(s[at..<split], 46)
+        return when limit == at or s[at] == 45 or s[limit - 1] == 45
+        for c in s[at..<limit] do return when not digit(c) and (c < 97 or c > 122) and c <> 45 end for
+        at = limit + 1
+    end while
+    why := try name_problem(s[split + 1..<lenof s])
+    return when lenof why > 0
+    slash := split + 1 + mem.find(s[split + 1..<lenof s], 47)
+    return when device(s[0..<split]) or device(s[split + 1..<slash]) or device(s[slash + 1..<lenof s])
+    ok = s[split - 1] <> 46 and lenof s <= 255
+end location

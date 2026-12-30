@@ -1,0 +1,245 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/cmp
+import core/mem
+import core/sort
+
+pin: type = struct
+    loc: []u8
+    version: []u8
+    hash: []u8
+    sum: []u8
+    tree: []u8
+    wanted: []u8
+    at: usize
+end pin
+empty_pin: pin = (loc: "", version: "", hash: "", sum: "", tree: "", wanted: "", at: 0)
+mut old: [256]pin = [of empty_pin]
+mut chosen: [256]pin = [of empty_pin]
+mut floors: [256]pin = [of empty_pin]
+mut held: usize = 0
+mut selected: usize = 0
+mut previous: usize = 0
+mut lock_path: []u8 = ""
+mut lock_text: []u8 = ""
+mut present: bool = false
+mut invalid_lock: bool = false
+mut cache: []u8 = ""
+mut vendor: []u8 = ""
+mut vendored: bool = false
+mut vendor_fault: []u8 = ""
+heading: []u8 = "refine fetch --vendor wrote this vendor/ from this landin.lock:\n"
+
+lookup: (items: []pin, loc: []u8) -> (i: usize) =
+    i = 0
+    while i < lenof items and not modules.same(items[i].loc, loc) do inc i end while
+end lookup
+
+ordered: (unused: bool, a: pin, b: pin) -> (yes: bool) =
+    _ = unused
+    yes = cmp.compare(a.loc, b.loc) == cmp.less
+end ordered
+
+render: () -> (text: []u8) ! syntax.no_room =
+    sort.sort_by(chosen[0..<selected], false, ordered)
+    start := used
+    _ = try cat(["-- Written by refine fetch from the landin.package files: what each\n-- remote package was locked at, and its tree's SHA-256.\n-- Edit the landin.package files and run refine fetch, not this.\nlock 1\n"])
+    for p in chosen[0..<selected] do _ = try cat(["fetched ", p.loc, " ", p.version, " ", p.hash, " ", p.sum, "\n"]) end for
+    text = pool[start..<used]
+end render
+
+parse_lock: (h: host, online: bool) -> none ! failure =
+    mut at: usize = 0
+    if lenof lock_text > 131072 then try problem(h, "L0706", lock_path, lock_text, 0, 0, ["a landin.lock is at most 131072 bytes"]) end if
+    mut header := false
+    while at < lenof lock_text do
+        r := try words(h, 0, lock_text, lock_path, at, true)
+        at = r.after
+        continue when r.count == 0
+        key := lock_text[r.first[0]..<r.limit[0]]
+        loc := lock_text[r.first[1]..<r.limit[1]]
+        v := lock_text[r.first[2]..<r.limit[2]]
+        hash := lock_text[r.first[3]..<r.limit[3]]
+        sum := lock_text[r.first[4]..<r.limit[4]]
+        mut why: []u8 = ""
+        mut k: usize = 0
+        if not header then
+            header = true
+            if not modules.same(key, "lock") then why = "a landin.lock begins with its form's version: lock 1"
+            elsif r.count <> 2 or not modules.same(loc, "1") then
+                if r.count > 1 then k = 1 end if
+                why = "this refine reads the lock of form 1, lock 1; a lock of another form is another refine's, and refine fetch writes this one's"
+            end if
+        elsif not modules.same(key, "fetched") then
+            why = try cat([key, " is not a word of a landin.lock, whose lines after lock 1 are fetched LOCATION VERSION COMMIT SHA256"])
+        elsif r.count <> 5 then
+            k = if r.count > 5 then 5 else r.count - 1 end if
+            why = "fetched takes a remote package, its version, its commit and its tree's SHA-256: fetched HOST/OWNER/NAME v1.2.3 COMMIT sha256:HEX"
+        elsif not try location(loc) then k = 1 why = try cat([loc, " is no remote package"])
+        elsif not modules.same(version_problem(v), "") then k = 2 why = try cat([v, " is no version: ", version_problem(v)])
+        elsif not commit(hash) then k = 3 why = try cat([hash, " is no commit: 40 or 64 lower-case hexadecimal digits"])
+        elsif commit(v) and not modules.same(v, hash) then k = 3 why = try cat(["a package needed at a commit is locked at that commit, ", v])
+        elsif lenof sum <> 71 or not starts(sum, "sha256:") or not commit(sum[7..<71]) then
+            k = 4
+            why = try cat([sum, " is no tree sum: sha256: and 64 lower-case hexadecimal digits"])
+        elsif lookup(old[0..<held], loc) < held then k = 1 why = try cat([loc, " is locked twice; a program holds one version of each package [1470]"])
+        elsif held == lenof old then why = "a landin.lock holds at most 256 packages"
+        else
+            old[held] = (loc: loc, version: v, hash: hash, sum: sum, tree: "", wanted: "", at: r.first[1])
+            inc held
+        end if
+        if lenof why > 0 then
+            if online then held = 0 return end if
+            try problem(h, "L0706", lock_path, lock_text, r.first[k], r.limit[k] - r.first[k], [why])
+        end if
+    end while
+    if not header and not online then try problem(h, "L0706", lock_path, lock_text, 0, 0, ["the landin.lock is empty; refine fetch writes it, beginning lock 1"]) end if
+end parse_lock
+
+open_lock: (h: host, dir: []u8, online: bool, require_vendor: bool) -> none ! failure =
+    invalid_lock = false
+    previous = 0
+    held = 0
+    lock_path = try joined(dir, "landin.lock")
+    lock_text = ""
+    if predicate(h, files.link, lock_path) then try bad(h, [lock_path, " is a link; refine fetch writes the lock in the project's directory itself"]) end if
+    present = predicate(h, files.exists, lock_path)
+    if present then
+        if predicate(h, files.directory, lock_path) then try bad(h, [lock_path, " is a directory, and refine fetch writes the project's lock there"]) end if
+        r := h.fs.request(files.snapshot, lock_path, "", 0, pool[used..<lenof pool])
+        if r.status <> files.ok then try bad(h, [lock_path, " cannot be read"]) end if
+        lock_text = pool[used..<used + r.size]
+        used = used + r.size
+        start := h.errors.used[0]
+        mark := diagnostics.checkpoint()
+        parse_lock(h, online) else (e)
+            fail e when e <> reported
+            if online then
+                h.errors.used[0] = start
+                diagnostics.rewind(mark, true)
+            else
+                invalid_lock = true
+                present = false
+            end if
+            held = 0
+        end
+    end if
+    cache = try read(h, files.variable, "LANDIN_CACHE")
+    if lenof cache == 0 then
+        xdg := try read(h, files.variable, "XDG_CACHE_HOME")
+        home := try read(h, files.variable, "HOME")
+        if starts(xdg, "/") then cache = try joined(xdg, "landin")
+        elsif lenof home > 0 then cache = try joined(home, ".cache/landin") end if
+    end if
+    vendor = try joined(dir, "vendor")
+    marker := try joined(vendor, "locked")
+    vendored = predicate(h, files.exists, marker) or predicate(h, files.link, marker)
+    vendor_fault = ""
+    if vendored then
+        if predicate(h, files.link, vendor) then vendor_fault = try cat([vendor, " is a link; vendor/ is a directory of the project's own, which refine fetch --vendor writes"])
+        elsif not predicate(h, files.regular, marker) or predicate(h, files.link, marker) then vendor_fault = try cat([marker, " is not a file; refine fetch --vendor writes it"])
+        else
+            data := try read(h, files.snapshot, marker)
+            if not starts(data, heading) then vendor_fault = try cat([marker, " does not open with the line refine fetch --vendor writes, so it is not one refine wrote"])
+            elsif not online and not modules.same(data[lenof heading..<lenof data], lock_text) then
+                vendor_fault = try cat([vendor, " was written for another landin.lock: ", marker, " holds the lock vendor/ was written from, and it is not this one"])
+            end if
+        end if
+        if online and lenof vendor_fault > 0 then try bad(h, [vendor_fault, "; refine fetch replaces only a vendor/ it wrote: move vendor/ away, or remove the marker if vendor/ is the project's own"]) end if
+    elsif require_vendor then
+        if not online then try bad(h, ["the project in ", dir, " has no vendor/ that refine fetch --vendor wrote, holding its locked, to check; refine fetch --vendor writes it"])
+        elsif predicate(h, files.exists, vendor) or predicate(h, files.link, vendor) then
+            try bad(h, [vendor, " is there and holds no locked, so refine fetch --vendor did not write it, and it writes only a vendor/ of its own: move that directory away, or fetch without --vendor"])
+        end if
+    end if
+end open_lock
+
+mut fetch_error: []u8 = ""
+
+verified: (h: host, i: usize, p: pin, online: bool, written: []u8) -> (tree: []u8) ! failure =
+    tree = ""
+    remedy: []u8 = if vendored then "refine fetch --vendor" else "refine fetch" end if
+    for attempt in usize(0)..<2 do
+        continue when attempt == 0 and not vendored
+        continue when attempt == 1 and vendored and not online
+        mut path: []u8 = ""
+        mut why: []u8 = ""
+        if attempt == 0 then
+            path = try joined(vendor, p.loc)
+            for k in lenof vendor + 1..lenof path do
+                if (k == lenof path or path[k] == 47) and predicate(h, files.link, path[0..<k]) then
+                    why = try cat([path[0..<k], " is a link; vendor/ holds the trees refine fetch --vendor wrote, and nothing it leads to elsewhere"])
+                    break
+                end if
+            end for
+        elsif lenof cache == 0 then
+            why = "this host names no cache directory: neither LANDIN_CACHE nor the host's own is set; set LANDIN_CACHE, or keep the trees in the project with refine fetch --vendor"
+        else path = try joined(cache, try cat(["trees/", p.loc, "/", p.hash])) end if
+        if lenof why == 0 then
+            if not predicate(h, files.directory, path) then
+                why = try cat(["its tree, locked at ", p.version, ", is not in ", path, "; ", remedy, " puts it there"])
+            else
+                sum := try tree_sum(h, path, "")
+                if lenof tree_error > 0 then why = try cat(["the tree in ", path, " cannot be verified: ", tree_error, "; ", remedy, " fetches it again"])
+                elsif not modules.same(sum, p.sum) then
+                    why = try cat(["the tree in ", path, " is not the one landin.lock holds: its SHA-256 is ", sum, ", and the lock's ", p.sum, "; something changed it after it was fetched, and ", remedy, " fetches it again"])
+                else tree = path return end if
+            end if
+        end if
+        if not online then try fault(h, "L0707", i, 1, ["needs ", written, ": ", why]) end if
+    end for
+end verified
+
+resolve_remote: (h: host, i: usize, written: []u8, loc: []u8, version: []u8, online: bool, update: bool) -> (index: usize) ! failure =
+    prior := lookup(old[0..<held], loc)
+    index = lookup(chosen[0..<selected], loc)
+    mut want := try cat([version])
+    remedy: []u8 = if vendored then "refine fetch --vendor" else "refine fetch" end if
+    if not online then
+        if not present then try fault(h, "L0707", i, 1, ["needs ", written, ": the project has no landin.lock that says which tree serves it; ", remedy, " writes one, and fetches what it names"])
+        elsif lenof vendor_fault > 0 then try fault(h, "L0707", i, 1, ["needs ", written, ": ", vendor_fault, "; ", remedy, " writes it again"])
+        elsif prior == held then try fault(h, "L0707", i, 1, ["needs ", written, ": ", lock_path, " holds no ", loc, "; ", remedy, " adds it"])
+        elsif not compatible(old[prior].version, version) or higher(version, old[prior].version) then
+            try fault(h, "L0707", i, 1, ["needs ", written, ": ", lock_path, " holds ", loc, " at ", old[prior].version, ", which ", if compatible(old[prior].version, version) then "is lower than " else "cannot stand for " end if, version, "; ", remedy, " chooses again"])
+        end if
+        return when index < selected
+    elsif update and not commit(version) then
+        want = newest(h, loc, version) else (reason) _ = reason try fault(h, "L0708", i, 1, ["needs ", written, ": ", fetch_error]) fail reported end
+    elsif prior < held and compatible(version, old[prior].version) and higher(old[prior].version, version) then want = old[prior].version end if
+    if index < selected then
+        other := chosen[index].wanted
+        if not compatible(want, other) then
+            try fault(h, "L0703", i, 1, ["needs ", written, ": ", loc, " is needed at ", version, " here and at ", other, " by another package; a program holds one version of each package [1470], and ",
+                if commit(version) or commit(other) then "a commit stands for no other version" else "two major versions are two packages of one name" end if, ": make the needs lines agree, or choose one with an instead line in the project's landin.package"])
+        end if
+        if higher(want, other) then chosen[index].wanted = want end if
+        return when lenof chosen[index].tree > 0
+        want = chosen[index].wanted
+    else
+        fail syntax.no_room when selected == lenof chosen
+        inc selected
+    end if
+    floor := lookup(floors[0..<previous], loc)
+    mut picked := want
+    if floor < previous and compatible(floors[floor].wanted, want) and higher(floors[floor].wanted, want) then picked = floors[floor].wanted end if
+    mut p := empty_pin
+    p.loc = try cat([loc])
+    p.version = picked
+    p.wanted = want
+    chosen[index] = p
+    if prior < held and not update and (not online or modules.same(picked, old[prior].version)) then
+        p = old[prior]
+        p.tree = try verified(h, i, p, online, written)
+    end if
+    p.wanted = want
+    if lenof p.tree == 0 then
+        fail reported when not online
+        obtain(h, p, update) else (e)
+            fail e when e <> reported
+            try fault(h, "L0708", i, 1, ["needs ", written, ": ", fetch_error])
+        end
+    end if
+    chosen[index] = p
+end resolve_remote

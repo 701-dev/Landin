@@ -1,0 +1,137 @@
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/publication
+import compiler/landin/syntax
+import core/mem
+
+public product: type = struct
+    name: []u8
+    entry: []u8
+end product
+mut jobs: [10000]product = [of (name: "", entry: "")]
+mut scheduled: usize = 0
+mut visited: usize = 0
+
+protect: (h: host, inout inputs: publication.inputs, path: []u8) -> none ! failure =
+    r := files.ask(h.fs, files.existing_identity, path)
+    publication.protect(inputs, path, r.object) else begin fail syntax.no_room end
+end protect
+
+walk: (h: host, inout inputs: publication.inputs, owner: usize, dir: []u8, logical: []u8, depth: usize) -> none ! failure =
+    inc visited
+    if visited > 10000 or depth > 32 then
+        try fault(h, "L0703", 0, 1, ["the package in ", packages[owner].dir, " exceeds the directory limit at ", dir])
+    end if
+    mut listing: [131072]u8 = zeroed
+    listed := h.fs.request(files.list, dir, "", 0, listing)
+    if listed.status <> files.ok then
+        try fault(h, "L0703", 0, 1, ["the package in ", packages[owner].dir, " has a directory it cannot list, ", dir, " (its contents cannot be read), and a build reads no part of a package it cannot read whole; let the build list it, or move it out of the package"])
+    end if
+    return when depth > 0 and predicate(h, files.exists, try joined(dir, "landin.package"))
+    mut holds := false
+    mut at: usize = 0
+    while at < listed.size do
+        stop := at + mem.find(listing[at..<listed.size], 0)
+        fail syntax.no_room when stop == listed.size
+        leaf := listing[at..<stop]
+        at = stop + 1
+        n := lenof leaf
+        continue when n <= 4 or not modules.same(leaf[n - 4..<n], ".ldn")
+        path := try joined(dir, leaf)
+        continue when predicate(h, files.directory, path)
+        try protect(h, inputs, path)
+        if n <= 9 or not modules.same(leaf[n - 9..<n], "_test.ldn") then holds = true end if
+    end while
+    if owner == 0 and packages[0].library and holds then
+        jobs[scheduled] = (name: try cat([logical]), entry: try cat([dir]))
+        inc scheduled
+    end if
+    at = 0
+    while at < listed.size do
+        stop := at + mem.find(listing[at..<listed.size], 0)
+        leaf := listing[at..<stop]
+        at = stop + 1
+        continue when not modules.import_path(leaf)
+        child := try joined(dir, leaf)
+        if predicate(h, files.directory, child) then
+            try walk(h, inputs, owner, child, try cat([logical, "/", leaf]), depth + 1)
+        end if
+    end while
+end walk
+
+public plan: (h: host, inout inputs: publication.inputs) -> (items: []product) ! failure =
+    scheduled = 0
+    root := packages[0]
+    for i in root.first..<root.limit do
+        continue when not modules.same(word(i, 0), "program")
+        entry := word(i, 2)
+        for k in usize(1)..lenof entry do
+            continue when k < lenof entry and entry[k] <> 47
+            dir := try joined(root.dir, entry[0..<k])
+            if not modules.same(entry, ".") and predicate(h, files.exists, try joined(dir, "landin.package")) then
+                fault(h, "L0705", i, 2, ["program ", word(i, 1), " starts in ", entry, ", which is in ", dir, ", a package of its own: ", dir, " holds a landin.package"]) else (e)
+                    try say(h.errors, ["  = note: D6370: a directory that holds a landin.package is another package, never a module of the one around it; build that package from its own directory\n"])
+                    fail e
+                end
+            end if
+        end for
+        jobs[scheduled] = (name: word(i, 1), entry: try joined(root.dir, entry))
+        inc scheduled
+    end for
+    for i in usize(0)..<count do
+        visited = 0
+        try protect(h, inputs, packages[i].path)
+        try walk(h, inputs, i, packages[i].dir, packages[i].name, 0)
+    end for
+    try protect(h, inputs, lock_path)
+    if scheduled == 0 then try bad(h, [root.name, " has no module to check: no directory of ", root.dir, " holds a .ldn source"]) end if
+    items = jobs[0..<scheduled]
+end plan
+
+--  A profile replaces a package option in its original slot. Keep
+--  command-line duplicates for the ordinary argument checks to reject.
+public settings: (h: host, profile: []u8, keys: [][]u8, values: [][]u8, args: []mut []u8) -> (n: usize) ! failure =
+    root := packages[0]
+    mut chosen_profile: usize = 0
+    mut names: []u8 = ""
+    mut last: []u8 = ""
+    for i in root.first..<root.limit do
+        continue when not modules.same(word(i, 0), "profile")
+        if modules.same(profile, word(i, 1)) then chosen_profile = i end if
+        if lenof last > 0 then names = try cat([names, if lenof names > 0 then ", " else "" end if, last]) end if
+        last = word(i, 1)
+    end for
+    if lenof profile > 0 and chosen_profile == 0 then
+        try bad(h, ["no profile ", profile, " in ", root.path, ", which declares ", names, if lenof names > 0 then " and " else "" end if, if lenof last == 0 then "none" else last end if])
+    end if
+    n = 0
+    for pass in usize(0)..<2 do
+        break when pass == 1 and chosen_profile == 0
+        for i in root.first..<root.limit do
+            continue when rows[i].profile <> (if pass == 0 then 0 else chosen_profile end if)
+            key := word(i, 0)
+            continue when (pass == 0 and not modules.same(key, "option")) or modules.among(key, "runner end")
+            a := word(i, 1)
+            mut stem := try cat(["--", key])
+            mut value := a
+            if modules.same(key, "layout") then stem = "--firmware-layout"
+            elsif modules.same(key, "entry") then stem = "--firmware-entry"
+            elsif modules.same(key, "option") then value = try cat([a, "=", word(i, 2)]) end if
+            mut replaced := false
+            for j in usize(0)..<lenof keys do
+                continue when not modules.same(keys[j], stem)
+                if not modules.same(key, "option") or starts(values[j], try cat([a, "="])) then replaced = true end if
+            end for
+            continue when replaced
+            if pass == 0 and chosen_profile > 0 then
+                for j in chosen_profile + 1..<root.limit do
+                    if rows[j].profile == chosen_profile and modules.same(word(j, 0), "option") and modules.same(a, word(j, 1)) then replaced = true end if
+                end for
+            end if
+            continue when replaced
+            fail syntax.no_room when n == lenof args
+            args[n] = try cat([stem, "=", value])
+            inc n
+        end for
+    end for
+end settings

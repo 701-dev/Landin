@@ -1,0 +1,75 @@
+import compiler/landin/files
+import compiler/landin/modules
+import core/mem
+
+public argument: (keys: [][]u8, values: [][]u8, key: []u8) -> (s: []u8 from values) =
+    s = ""
+    for i in usize(0)..<lenof keys do
+        if modules.same(keys[i], key) then s = values[i] return end if
+    end for
+end argument
+
+has: (keys: [][]u8, key: []u8) -> (yes: bool) =
+    yes = true
+    for s in keys do return when modules.same(s, key) end for
+    yes = false
+end has
+
+public execute: (h: host, cmd: []u8, args: [][]u8, keys: [][]u8, values: [][]u8) -> none ! failure =
+    used = 0
+    fetch_error = ""
+    first: []u8 = if lenof args > 0 then args[0] else "" end if
+    second: []u8 = if lenof args > 1 then args[1] else "" end if
+    mut dir := first
+    check := has(keys, "--check")
+    update := has(keys, "--update")
+    vend := has(keys, "--vendor")
+    if modules.same(cmd, "init") then
+        if lenof args == 0 or lenof args > 2 then try bad(h, ["init takes the new package's name and, if it is not the working directory, its directory: refine init OWNER/NAME [DIR]"]) end if
+        dir = second
+    elsif modules.same(cmd, "add") then
+        if lenof args == 0 or lenof args > 2 then try bad(h, ["add takes the package to need: refine add ../DIR, or refine add HOST/OWNER/NAME [VERSION]"]) end if
+        dir = argument(keys, values, "--project")
+        try validate_add(h, first, second)
+    elsif lenof args > 1 then try bad(h, [cmd, " takes one project directory, which holds its landin.package, or none for the working directory"])
+    elsif check and update then try bad(h, ["--check writes nothing and --update chooses afresh; give one of them"]) end if
+    if lenof dir == 0 then dir = "."
+    elsif lenof dir > 1 and dir[lenof dir - 1] == 47 then dir = dir[0..<lenof dir - 1] end if
+    mut named := false
+    mut at: usize = 0
+    while at < lenof dir do
+        last := at + mem.find(dir[at..<lenof dir], 47)
+        part := dir[at..<last]
+        if modules.same(part, "..") and named then
+            try bad(h, [dir, " goes back with .. past a directory it names, and a link there would lead elsewhere than the path reads; refine ", if modules.same(cmd, "add") then "add --project" else cmd end if, " takes a directory named without a .. after a name"])
+        elsif lenof part > 0 and not modules.among(part, ". ..") then named = true end if
+        at = last + 1
+    end while
+    if modules.same(cmd, "init") then
+        try initialize(h, first, dir, modules.same(argument(keys, values, "--kind"), "library"))
+    elsif modules.same(cmd, "add") or (modules.same(cmd, "fetch") and not check) then
+        private := try joined(dir, ".landin")
+        path := try joined(dir, "landin.package")
+        mut handle: i32 = -1
+        if predicate(h, files.regular, path) and not (modules.same(cmd, "add") and predicate(h, files.link, path)) then
+            if predicate(h, files.link, private) then try bad(h, [private, " is a link; refine ", cmd, " stages what it writes in the project's own .landin/"]) end if
+            if not change(h, files.mkdir, private, "") then try bad(h, ["cannot make ", private]) end if
+            lease := files.ask(h.fs, files.lock, try joined(private, "fetching"))
+            if lease.status <> files.ok then try bad(h, ["cannot hold ", private, ", where refine ", cmd, " stages what it writes, against another fetch"]) end if
+            handle = lease.handle
+        end if
+        defer unlock(h, handle)
+        if modules.same(cmd, "add") then try add(h, dir, first, second)
+        else try fetch(h, dir, vend, update) end if
+    else
+        try open_lock(h, dir, false, vend)
+        try load(h, dir, false, false)
+        fail reported when invalid_lock
+        if check then try check_lock(h)
+        elsif modules.same(cmd, "tree") then
+            mut seen: [256]u8 = zeroed
+            try say(h.output, [packages[0].name, "  ", dir, "\n"])
+            try show(h, 0, "", seen)
+        end if
+    end if
+end execute

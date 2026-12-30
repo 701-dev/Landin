@@ -1,0 +1,141 @@
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/scanner
+import core/mem
+
+initialize: (h: host, name: []u8, dir: []u8, library: bool) -> none ! failure =
+    why := try name_problem(name)
+    if lenof why > 0 then try bad(h, [name, " is no package name: ", why, "; a package is named OWNER/NAME, as refine init me/hello names one"]) end if
+    slash := mem.find(name, 47)
+    owner := name[0..<slash]
+    short := name[slash + 1..<lenof name]
+    if lenof name > 255 then
+        try bad(h, ["a package's name is at most 255 bytes, one word of its landin.package, and ", name[0..<16], "... is ", try number(lenof name)])
+    end if
+    if scanner.keyword(owner) <> scanner.identifier or scanner.keyword(short) <> scanner.identifier then
+        try bad(h, [if scanner.keyword(owner) <> scanner.identifier then owner else short end if,
+            " is a reserved word [1760], and the starter's import ", name, "/greeting could not be written; choose another name"])
+    end if
+    if not library and lenof short > 64 then
+        try bad(h, ["a program's name is at most 64 bytes, so that its executable is named alike on every host, and ", short, " is ", try number(lenof short), "; choose a shorter NAME, or start a library with --kind=library"])
+    elsif not library and not executable(short) then
+        try bad(h, [short, " is a Windows device's name, so it cannot name the program's executable on every host; choose another NAME, or start a library with --kind=library"])
+    end if
+    kind: []u8 = if library then "library" else "program" end if
+    named: []u8 = if modules.same(dir, ".") then "the working directory" else dir end if
+    main := try cat(["cmd/", short])
+    folders: [3][]u8 = ["greeting", "cmd", main]
+    paths: [4][]u8 = ["landin.package", "greeting/greeting.ldn", "greeting/greeting_test.ldn", try cat([main, "/main.ldn"])]
+    n: usize = if library then 3 else 4 end if
+    dirs: usize = if library then 1 else 3 end if
+    contents: [4][]u8 = [
+        try cat(["-- The package ", name, ". docs/commands.md says what each statement\n-- means: refine build builds it, refine test runs its tests, and\n-- refine add adds a package it needs.\npackage  ", name, "\nkind     ", kind, "\n",
+            if library then "" else try cat(["program  ", short, "  ", main, "\n"]) end if]),
+        try cat(["--  What the package says, in a module of its own so that a test\n--  can check it.\npublic line: () -> (result: []u8) =\n    result = \"hello from ", name, "\"\nend line\n"]),
+        try cat(["--  refine test runs each test_ routine of this file, which no other\n--  command reads.\nimport core/test\n\ntest_line: (inout each: test.case) -> none =\n    test.equal_bytes(each, line(), \"hello from ", name, "\")\nend test_line\n"]),
+        try cat(["--  The program refine build makes: it prints the greeting and returns 0.\nimport core/io\nimport hosted/blocking\nimport ", name, "/greeting\n\npublic main: () -> (code: i32) =\n    host := blocking.new()\n    line := greeting.line()\n    io.write_format(host, io.out(host), \"{}\\n\", [any(addr line)]) else none\n    code = 0\nend main\n"])]
+    if predicate(h, files.link, dir) and not predicate(h, files.exists, dir) then
+        try bad(h, [dir, " is a link that leads nowhere; refine init writes into a directory that is there, or makes one"])
+    elsif predicate(h, files.exists, dir) and not predicate(h, files.directory, dir) then
+        try bad(h, [dir, " is there and is no directory; refine init writes the package into a directory"])
+    end if
+    mut taken: []u8 = ""
+    mut conflicts: usize = 0
+    for i in usize(0)..dirs + n do
+        part := if i < dirs then folders[i] elsif i == dirs + n then ".landin" else paths[i - dirs] end if
+        path := try joined(dir, part)
+        mut reason: []u8 = ""
+        if predicate(h, files.link, path) then reason = " (a link)"
+        elsif not predicate(h, files.exists, path) then continue
+        elsif i < dirs or i == dirs + n then
+            continue when predicate(h, files.directory, path)
+            reason = " (no directory)"
+        end if
+        taken = try cat([taken, if conflicts == 0 then "" else ", " end if, part, reason])
+        inc conflicts
+    end for
+    if conflicts > 0 then
+        try bad(h, ["refine init writes only what is not there, and ", named, " holds ", taken, "; nothing was written: start the package in another directory, or move ", if conflicts == 1 then "that" else "those" end if, " away"])
+    end if
+    private := try joined(dir, ".landin")
+    stage := try joined(private, "init")
+    mut staged: [4][]u8 = [of ""]
+    mut target: [4][]u8 = [of ""]
+    mut below: [3][]u8 = [of ""]
+    for i in usize(0)..<n do
+        staged[i] = try joined(stage, try number(i + 1))
+        target[i] = try joined(dir, paths[i])
+    end for
+    for i in usize(0)..<dirs do below[i] = try joined(dir, folders[i]) end for
+    hold := try joined(private, "fetching")
+    made := not predicate(h, files.directory, dir)
+    if made and not change(h, files.new_directory, dir, "") then
+        try bad(h, ["cannot make ", dir, "; refine init makes the package's directory when its parent is there"])
+    end if
+    made_private := change(h, files.new_directory, private, "")
+    mut lease: i32 = -1
+    mut made_stage := false
+    mut created: [3]bool = zeroed
+    mut written: usize = 0
+    mut moved: usize = 0
+    mut message: []u8 = ""
+    if not made_private and (predicate(h, files.link, private) or not predicate(h, files.directory, private)) then
+        message = try cat(["cannot make ", private])
+    else
+        held := files.ask(h.fs, files.lock, hold)
+        lease = held.handle
+        if held.status <> files.ok then
+            message = try cat(["cannot hold ", private, ", where refine init stages what it writes, against a fetch"])
+        else
+            made_stage = change(h, files.new_directory, stage, "")
+            if not made_stage then
+                message = try cat([stage, ", which an earlier refine init left, is in the way; refine init removes nothing it did not make: look at it, remove it and run refine init again"])
+            end if
+        end if
+    end if
+    if made_stage then
+        while written < n do
+            if not change(h, files.create, staged[written], contents[written]) then
+                message = try cat(["cannot write ", paths[written], " into ", stage])
+                break
+            end if
+            inc written
+        end while
+        for i in usize(0)..<dirs do
+            break when lenof message > 0
+            created[i] = change(h, files.new_directory, below[i], "")
+            if not created[i] and (predicate(h, files.link, below[i]) or not predicate(h, files.directory, below[i])) then
+                message = try cat(["cannot make ", below[i]])
+            end if
+        end for
+        while lenof message == 0 and moved < n do
+            if h.tools.cancellation() <> 0 or not change(h, files.move, staged[moved], target[moved]) then
+                message = try cat(["cannot move ", paths[moved], " into place in ", dir, ", since refine init moves a file only where the move cannot replace one, which a filesystem without hard links, as FAT is, cannot do"])
+                break
+            end if
+            inc moved
+        end while
+        if moved < n then
+            for i in usize(0)..<moved do
+                if same_text(h, target[i], contents[i]) then _ = files.ask(h.fs, files.remove, target[i]) end if
+            end for
+            for i in moved..<written do _ = files.ask(h.fs, files.remove, staged[i]) end for
+            for j in usize(0)..<dirs do
+                i := dirs - j - 1
+                if created[i] then _ = files.ask(h.fs, files.remove_empty, below[i]) end if
+            end for
+        end if
+        _ = files.ask(h.fs, files.remove_empty, stage)
+    end if
+    if made_private then _ = files.ask(h.fs, files.remove_empty, private) end if
+    unlock(h, lease)
+    if lenof message > 0 then
+        if made then _ = files.ask(h.fs, files.remove_empty, dir) end if
+        try bad(h, [message, "; refine init took back what it wrote", if made then "" else try cat([" in ", named]) end if])
+    end if
+    try say(h.output, ["started ", kind, " package ", name, " in ", named, ":\n"])
+    for i in usize(0)..<n do try say(h.output, ["  ", paths[i], "\n"]) end for
+    if not modules.same(dir, ".") then try say(h.output, ["cd ", dir, ", then "]) end if
+    if library then try say(h.output, ["refine build checks the module and refine test runs its test\n"])
+    else try say(h.output, ["refine build makes .landin/build/default/", short, " and refine test runs greeting's test\n"]) end if
+end initialize

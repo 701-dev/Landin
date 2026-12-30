@@ -3,6 +3,7 @@ import compiler/landin/files
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/processes
+import compiler/landin/projects
 import compiler/landin/publication
 import compiler/landin/responses
 import compiler/landin/sources
@@ -32,6 +33,8 @@ request: type = struct
     stack: []u8
     args: [][]u8
     cpu: usize
+    project: bool
+    ram: bool
     dry: bool
     panic: bool
     color: bool
@@ -119,7 +122,7 @@ valid_setting: (value: []u8, earlier: [][]u8) -> (yes: bool) =
     yes = true
 end valid_setting
 
-parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expansion, protected: publication.inputs) -> (status: i32) ! failure =
+parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expansion, protected: publication.inputs, project: bool) -> (status: i32) ! failure =
     errors := host.errors
     mut identity := false
     mut filter: [10000]u8 = zeroed
@@ -159,7 +162,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut reservation: [1]usize = [4096]
     mut r: request = (plan: p, source: "", operands: [], roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
-        args: [], cpu: 0, dry: false, panic: false, color: forced_color(args), verbose: false)
+        args: [], cpu: 0, project: project, ram: false, dry: false, panic: false, color: forced_color(args), verbose: false)
     mut command: []u8 = ""
     mut misplaced: []u8 = ""
     mut misplaced_value: []u8 = ""
@@ -309,6 +312,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             elsif identity and modules.same(key, "--target") then p.target = value
             elsif identity and modules.same(key, "--library") then r.library = value
             elsif identity then continue
+            elsif modules.same(key, "--firmware-layout") and project then r.ram = modules.same(value, "ram")
             elsif modules.among(key, "--keep-asm --depfile --firmware-layout")
               or modules.among(key, other_flags) or modules.among(key, other_values) then
                 continue
@@ -317,6 +321,23 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             elsif modules.same(key, "--dry-run") then r.dry = true
             elsif modules.same(key, "--panic-map") then r.panic = true
             elsif modules.same(key, "--root") then
+                --  D6370: the first mapping for a package owns every
+                --  module below it, even those it does not supply.
+                mapping := modules.mapped(value, "")
+                if mapping.directory > 0 then
+                    name := value[0..<mapping.directory - 1]
+                    why := try projects.name_problem(name)
+                    if lenof why > 0 then
+                        try usage(errors, "--root=", try projects.cat([value, ": ", name, " is no package name: ", why, "; a directory whose name holds = is written with ./ in front"]))
+                    elsif mapping.directory == lenof value then
+                        try usage(errors, "--root=", try projects.cat([value, " names no directory for ", name, "; write --root=", name, "=DIR"]))
+                    end if
+                    mut shadowed := false
+                    for earlier in roots[0..<paths] do
+                        if lenof earlier >= mapping.directory and modules.same(earlier[0..<mapping.directory], value[0..<mapping.directory]) then shadowed = true end if
+                    end for
+                    continue when shadowed
+                end if
                 fail syntax.no_room when paths == lenof roots
                 roots[paths] = value
                 inc paths
@@ -434,7 +455,12 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         try version(host, r.library, structured)
         return
     end if
+    if modules.among(command, "init add tree fetch build") then
+        status = try project_command(host, command, operands[0..<files_given], forwarded[0..<saved], values[0..<saved], protected, verbose)
+        return
+    end if
     for key in seen[0..<count] do
+        continue when project and modules.same(key, "--firmware-layout")
         if modules.among(key, "--keep-asm --depfile --firmware-layout") or modules.among(key, other_flags) or modules.among(key, other_values) then
             try usage(errors, "unsupported option: ", key)
         end if
@@ -605,7 +631,7 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
     diagnostics.collect(not human)
     defer diagnostics.collect(false)
     defer color_report(host.errors, paths, human and forced_color(args_view))
-    status = parse(host, args_view, args, expanded, protected) else (reason)
+    status = parse(host, args_view, args, expanded, protected, false) else (reason)
         try present(host.errors, host.rules, style, host.trace)
         fail reason
     end
