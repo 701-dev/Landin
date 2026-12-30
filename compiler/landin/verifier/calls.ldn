@@ -650,7 +650,11 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
         return when input.kind <> 16
         source: usize = calls_witness(w, t, v.payload)
         return when not calls_parent(w, t, v, source)
-        if input.op == 18 then
+        if input.op == 62 then
+            --  Forwarding the pair's second field can expose the
+            --  erased table address itself. Its identity must agree.
+            ok = input.payload == v.payload
+        elsif input.op == 18 then
             --  In-place parameters keep the pair behind an address.
             --  storage_root checks that the mode agrees with the slot.
             return when input.mode == 0 or input.base <> 2 or input.path <> 0
