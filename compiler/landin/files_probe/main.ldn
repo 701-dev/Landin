@@ -1,0 +1,190 @@
+import compiler/landin/files
+import compiler/landin/native_files
+import compiler/landin/sources
+import core/text
+
+extern(c) putchar: (b: i32) -> (rc: i32)
+extern(c) getchar: () -> (rc: i32)
+extern(c) landin_cancellation_begin: () -> (rc: i32)
+extern(c) landin_cancellation_hold: () -> none
+extern(c) landin_cancellation_release: () -> none
+extern(c) landin_cancellation_end: () -> none
+extern(c) raise: (number: i32) -> (rc: i32)
+
+bit: (yes: bool) -> none =
+    if yes then _ = putchar(49) else _ = putchar(48) end if
+end bit
+
+show: (r: files.reply, bytes: []u8) -> none =
+    _ = putchar(i32(r.status) + 48)
+    bit(r.flag)
+    bit(r.object.valid)
+    mut i: usize = 0
+    while i < r.size do
+        _ = putchar(i32(bytes[i]))
+        inc i
+    end while
+    _ = putchar(10)
+end show
+
+call: (h: any files.filesystem, op: files.operation, path: []u8, other: []u8, token: i32) -> (r: files.reply) =
+    mut out: [8192]u8 = zeroed
+    r = h.request(op, path, other, token, out)
+    show(r, out)
+end call
+
+one: (h: any files.filesystem, op: files.operation, path: []u8) -> none =
+    _ = call(h, op, path, "", 0)
+end one
+
+bad: atom
+
+exercise: (h: any files.filesystem, s: ptr mut state, real: bool) -> none ! bad =
+    mut slots: [8]sources.record = zeroed
+    mut objects: [8]files.identity = zeroed
+    mut data: [256]u8 = zeroed
+    mut lines: [64]usize = zeroed
+    mut scratch: [8192]u8 = zeroed
+    mut t: files.table = (slots: slots[0..<8], data: data[0..<256], lines: lines[0..<64], objects: objects[0..<8], count: 0)
+    one(h, files.variable, "LANDIN_HOST_TEST")
+    one(h, files.variable, "LANDIN_HOST_UNSET")
+    one(h, files.list, "d")
+    one(h, files.every, "d")
+    one(h, files.list, "d/file")
+    one(h, files.list, "absent")
+    one(h, files.inspect, "d/sym")
+    one(h, files.inspect, "d/file")
+    one(h, files.observe, "d/missing")
+    one(h, files.observe, "d/file")
+    _ = call(h, files.same_file, "d/sym", "d/hard", 0)
+    _ = call(h, files.overlap, "d/file", "d/hard", 0)
+    _ = call(h, files.overlap, "d/file", "d/other", 0)
+    one(h, files.snapshot, "d/missing")
+    one(h, files.snapshot, "d/denied")
+    one(h, files.open_update, "d/missing")
+    first := files.load(h, t, "d/sym", false, scratch)
+    show(first, scratch)
+    fail bad when not first.object.valid or t.count <> 1
+    held: [3]files.buffer = [(path: "d/new", content: "fresh"),
+                             (path: "d/dir/nested", content: "nested"),
+                             (path: "d/file", content: "edited")]
+    mut o: files.overlay = (under: h, held: held[0..<3], writes_through: false)
+    editor: any files.filesystem = any(addr o)
+    one(editor, files.list, "d")
+    one(editor, files.list, "d/dir")
+    one(editor, files.directory, "d/dir")
+    one(editor, files.snapshot, "d/hard")
+    one(editor, files.snapshot, "alias/new")
+    one(editor, files.open_update, "d/file")
+    _ = call(editor, files.rename, "d/file", "d/hard", 0)
+    _ = call(editor, files.replace, "d/file", "discard", 0)
+    edited := files.load(editor, t, "d/file", false, scratch)
+    show(edited, scratch)
+    fail bad when t.count <> 2 or t.objects[1].valid
+    o.held = held[0..<2]
+    one(editor, files.snapshot, "d/file")
+    rights: [2][]u8 = ["d/new", "d/hard"]
+    fail bad when not files.overlaps_any(editor, "d/file", rights)
+    fail bad when files.overlaps_any(editor, "d/file", rights[0..<1])
+    locked := call(h, files.lock, "d/out", "", 0)
+    fail bad when locked.handle < 0
+    if not real then one(h, files.lock, "d/out") end if
+    _ = call(h, files.unlock, "", "", locked.handle)
+    again := call(h, files.lock, "d/out", "", 0)
+    _ = call(h, files.unlock, "", "", again.handle)
+    open := files.load(h, t, "d/file", true, scratch)
+    show(open, scratch)
+    fail bad when t.count <> 3 or not files.same(t.objects[0], t.objects[2])
+    lease := call(h, files.update_identity, "", "", open.handle)
+    fail bad when not files.same(lease.object, first.object)
+    _ = call(h, files.replace_update, "", "next", open.handle)
+    _ = call(h, files.close_update, "", "", open.handle)
+    next := files.load(h, t, "d/hard", false, scratch)
+    show(next, scratch)
+    fail bad when t.count <> 4 or not files.same(t.objects[3], first.object)
+    source := sources.get(t.slots, t.data, t.lines, t.count, 1) else (e)
+        _ = e
+        fail bad
+    end
+    fail bad when not text.equal_bytes(source.name, "d/sym") or lenof source.starts <> 2
+    fail bad when not text.equal_bytes(source.text, "old\r\n\x00!")
+    race := call(h, files.open_update, "d/file", "", 0)
+    _ = call(h, files.write, "d/hard", "peer", 0)
+    _ = call(h, files.replace_update, "", "lost", race.handle)
+    _ = call(h, files.close_update, "", "", race.handle)
+    one(h, files.snapshot, "d/file")
+    one(h, files.cancelled, "")
+    if real then
+        try native_checks(h)
+    else
+        s.val.refuse = true
+        _ = call(h, files.replace, "d/file", "lost", 0)
+        s.val.cancel = true
+    end if
+    one(h, files.cancelled, "")
+    one(h, files.snapshot, "d/file")
+    t.count = lenof t.slots
+    full := files.load(h, t, "d/file", true, scratch)
+    fail bad when full.status <> files.exhausted or full.handle <> 0 or s.val.opened
+    short := h.request(files.open_update, "d/file", "", 0, scratch[0..<1])
+    fail bad when short.status <> files.exhausted or short.handle <> 0 or s.val.opened
+end exercise
+
+native_checks: (h: any files.filesystem) -> none ! bad =
+    one(h, files.inspect, "d/broken")
+    one(h, files.link, "d/broken")
+    one(h, files.regular, "d/sym")
+    one(h, files.observe, "d/broken")
+    one(h, files.observe, "absent/child")
+    _ = call(h, files.overlap, "alias/new", "d/new", 0)
+    _ = call(h, files.overlap, "alias/../d/file", "d/hard", 0)
+    _ = call(h, files.create, "d/broken", "blocked", 0)
+    one(h, files.new_directory, "work")
+    one(h, files.mkdir, "work")
+    _ = call(h, files.create, "work/tmp", "peer", 0)
+    one(h, files.remove_empty, "work")
+    _ = call(h, files.move, "work/tmp", "d/file", 0)
+    _ = call(h, files.move, "work/tmp", "work/new", 0)
+    race := call(h, files.open_update, "d/file", "", 0)
+    _ = call(h, files.rename, "work/new", "d/file", 0)
+    _ = call(h, files.replace_update, "", "lost", race.handle)
+    _ = call(h, files.close_update, "", "", race.handle)
+    one(h, files.remove_empty, "work")
+    _ = call(h, files.same_file, "d/file", "d/hard", 0)
+    _ = call(h, files.replace, "d/sym", "final", 0)
+    one(h, files.snapshot, "d/file\x00suffix")
+    one(h, files.lock, "absent/out")
+    mut buf: [8192]u8 = zeroed
+    made := h.request(files.private_directory, "probe", "", 0, buf)
+    fail bad when made.status <> files.ok or made.size == 0
+    one(h, files.remove_tree, buf[0..<made.size])
+    fail bad when landin_cancellation_begin() <> 0
+    landin_cancellation_hold()
+    _ = raise(2)
+    _ = call(h, files.replace, "d/file", "lost", 0)
+end native_checks
+
+public main: () -> (code: i32) =
+    mut memory: state = zeroed
+    simulated: fake = (s: addr memory)
+    native: native_files.host = zeroed
+    real := getchar() == 78
+    code = 0
+    if real then
+        h: any files.filesystem = any(addr native)
+        exercise(h, addr memory, true) else (e)
+            _ = e
+            code = 2
+        end
+        landin_cancellation_end()
+        landin_cancellation_release()
+    else
+        h: any files.filesystem = any(addr simulated)
+        mut empty: [1]u8 = zeroed
+        _ = h.request(files.write, "d/file", "old\r\n\x00!", 0, empty)
+        exercise(h, addr memory, false) else (e)
+            _ = e
+            code = 2
+        end
+    end if
+end main

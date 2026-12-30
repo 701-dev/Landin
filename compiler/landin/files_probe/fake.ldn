@@ -1,0 +1,116 @@
+--  In-memory provider for the comparison tree. One mutable object has
+--  two names and a relative link. A second entry refuses reads. A single
+--  lease keeps a byte copy so an in-place write is a real race.
+import compiler/landin/files
+import core/text
+import core/mem
+
+state: type = struct
+    content: [256]u8
+    used: usize
+    saved: [256]u8
+    length: usize
+    opened: bool
+    locked: bool
+    cancel: bool
+    refuse: bool
+end state
+
+fake: type = struct
+    s: ptr mut state
+end fake
+
+identify: (path: []u8) -> (id: files.identity) =
+    id = zeroed
+    id.device = 1
+    id.valid = true
+    if text.equal_bytes(path, "d") or text.equal_bytes(path, "alias") then
+        id.inode = 1
+    elsif text.equal_bytes(path, "d/file") or text.equal_bytes(path, "d/hard")
+      or text.equal_bytes(path, "d/sym") or text.equal_bytes(path, "alias/file") then
+        id.inode = 4294967297
+    elsif text.equal_bytes(path, "d/denied") then
+        id.inode = 3
+    elsif text.equal_bytes(path, "d/pipe") then
+        id.inode = 4
+    else
+        id.valid = false
+    end if
+end identify
+
+perform: (self: fake, op: files.operation, path: []u8, other: []u8,
+          token: i32, into: []mut u8) -> (r: files.reply) =
+    s := self.s
+    id := identify(path)
+    r = zeroed
+    if op == files.cancelled then r.flag = s.val.cancel
+    elsif op == files.variable then
+        if text.equal_bytes(path, "LANDIN_HOST_TEST") then files.put(r, into, "value") end if
+    elsif op == files.lock then
+        if s.val.locked then
+            r.status = files.refused
+            r.handle = -1
+        else s.val.locked = true end if
+    elsif op == files.unlock then s.val.locked = false
+    elsif op == files.exists then r.flag = id.valid
+    elsif op == files.directory then r.flag = id.inode == 1
+    elsif op == files.observe or op == files.identity_of or op == files.existing_identity then
+        r.object = id
+        if op == files.observe and not id.valid then
+            r.status = files.missing
+            r.flag = true
+        end if
+    elsif op == files.overlap or op == files.same_file then
+        r.flag = files.same(id, identify(other)) or (op == files.overlap and text.equal_bytes(path, other))
+    elsif op == files.link or op == files.inspect then
+        r.flag = text.equal_bytes(path, "d/sym")
+        if op == files.inspect and r.flag then files.put(r, into, "file") end if
+    elsif op == files.every or op == files.list then
+        if not id.valid then r.status = files.missing
+        elsif id.inode <> 1 then r.status = files.not_directory
+        else
+            files.include(r, into, "sym")
+            files.include(r, into, "hard")
+            files.include(r, into, "denied")
+            if op == files.every then files.include(r, into, "pipe") end if
+            files.include(r, into, "file")
+        end if
+    elsif op == files.snapshot or op == files.open_update then
+        if not id.valid then r.status = files.missing
+        elsif id.inode <> 4294967297 then r.status = files.refused
+        else
+            files.put(r, into, s.val.content[0..<s.val.used])
+            return when r.status <> files.ok
+            r.object = id
+            if op == files.open_update then
+                s.val.saved = s.val.content
+                s.val.length = s.val.used
+                s.val.opened = true
+                r.handle = 1
+            end if
+            return
+        end if
+        if op == files.open_update then files.put(r, into, "cannot read original update object") end if
+    elsif op == files.close_update then s.val.opened = false
+    elsif op == files.update_identity then
+        if s.val.opened then r.object = identify("d/file") end if
+    elsif op == files.replace_update or op == files.write or op == files.replace then
+        if op == files.replace_update and (not s.val.opened or token <> 1 or
+          not text.equal_bytes(s.val.content[0..<s.val.used], s.val.saved[0..<s.val.length])) then
+            r.status = files.refused
+            files.put(r, into, "original read object changed; rerun or use fmt --stdout")
+        elsif s.val.refuse then
+            r.status = files.refused
+            files.put(r, into, "the fake host refuses writes")
+        else
+            mem.copy(s.val.content, other) else (problem)
+                _ = problem
+                r.status = files.exhausted
+                return
+            end
+            s.val.used = lenof other
+        end if
+    else r.status = files.refused end if
+end perform
+
+fake is files.filesystem (request: perform)
