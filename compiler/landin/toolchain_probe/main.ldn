@@ -50,6 +50,8 @@ plan: (v: toolchain.vector, r: toolchain.request) -> none ! toolchain.space | to
     try toolchain.candidates(v, r)
     try boundary(v)
     return when toolchain.wasm(r)
+    try toolchain.install_advice(v, r)
+    try boundary(v)
     try toolchain.settings(v, r)
     try boundary(v)
     try toolchain.linked_image(v, r)

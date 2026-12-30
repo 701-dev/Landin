@@ -1,0 +1,77 @@
+import compiler/landin/modules
+
+--  Only the missing-tool case needs this diagnostic. A tool that ran
+--  and failed has its own output, even when it returned status 127.
+public install_advice: (v: vector, r: request) -> none ! space | invalid =
+    if microsoft(r) then
+        try install_named(v, r.driver)
+        try part(v, ", a Clang for ")
+        try part(v, machine(r))
+        try part(v, "-pc-windows-msvc (Visual Studio's C++ Clang tools or LLVM's release, under")
+        try part(v, " that name), with Visual Studio's linker and the Windows SDK")
+        try part(v, " (--linker=lld uses LLVM's lld-link, with the SDK's import")
+        try part(v, " libraries where the LIB variable names them); or leave out")
+        try part(v, " --toolchain for the default llvm-mingw link")
+    elsif lenof r.driver <> 0 then
+        try install_named(v, r.driver)
+        try part(v, ", or name another driver with --toolchain=NAME")
+    elsif darwin(r) then
+        try part(v, "install Apple's command line tools with")
+        try part(v, " `xcode-select --install`, or name a driver with --toolchain=NAME")
+    elsif modules.same(r.target, "cortex-m0") then
+        try part(v, "install the Arm embedded GCC (Debian and Ubuntu:")
+        try part(v, " `apt install gcc-arm-none-eabi`; Fedora:")
+        try part(v, " `dnf install arm-none-eabi-gcc-cs`; or the gcc-arm-eabi")
+        try part(v, " that refine is tested with, from 701-dev/nix-packages,")
+        try part(v, " which gives arm-eabi-gcc), or name a driver with --toolchain=NAME")
+    elsif modules.same(r.target, "rv32") then
+        try part(v, "install a bare-metal RISC-V GCC (Debian and Ubuntu:")
+        try part(v, " `apt install gcc-riscv64-unknown-elf`, which gives")
+        try part(v, " riscv64-unknown-elf-gcc; or the gcc-riscv64-elf that")
+        try part(v, " refine is tested with, from 701-dev/nix-packages, which")
+        try part(v, " gives riscv64-elf-gcc), or name a driver with --toolchain=NAME")
+    elsif windows(r) then
+        try part(v, "install llvm-mingw, which gives ")
+        try part(v, machine(r))
+        try part(v, "-w64-mingw32-clang (on Windows, MSYS2's mingw-w64-clang-")
+        try part(v, machine(r))
+        try part(v, "-toolchain does too), or name a Clang with LLD and")
+        try part(v, " MinGW-w64's import libraries with --toolchain=NAME")
+    elsif freebsd(r) and r.native then
+        try part(v, "FreeBSD's own cc links")
+        if modules.same(machine(r), "x86_64") then
+            try part(v, " and binutils' as assembles: install it with `pkg install binutils`")
+        end if
+        try part(v, ", or name a driver with --toolchain=NAME")
+    elsif linux(r) and r.native then
+        try part(v, "install GCC (Debian and Ubuntu: `apt install gcc`;")
+        try part(v, " Fedora: `dnf install gcc`; Nix: `nix-shell -p gcc`), or")
+        try part(v, " name a driver with --toolchain=NAME")
+    elsif linux(r) then
+        try part(v, "install a GCC that targets ")
+        try part(v, machine(r))
+        try part(v, " Linux (Debian and Ubuntu: `apt install gcc-")
+        if modules.same(machine(r), "x86_64") then
+            try part(v, "x86-64")
+        else
+            try part(v, machine(r))
+        end if
+        try part(v, "-linux-gnu`), or name a driver with --toolchain=NAME")
+    else
+        try part(v, "install ")
+        if freebsd(r) then
+            try part(v, machine(r))
+            try part(v, "-unknown-freebsd14.4-clang")
+        else
+            try part(v, "xtensa-esp32-elf-gcc")
+        end if
+        try part(v, ", or name another driver with --toolchain=NAME")
+    end if
+    try part(v, "; refine check, fmt and lsp, and compile --emit=asm or --emit=ir,")
+    try arg(v, " need no C driver")
+end install_advice
+
+install_named: (v: vector, driver: []u8) -> none ! space | invalid =
+    try part(v, "install ")
+    try part(v, driver)
+end install_named

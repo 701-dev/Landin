@@ -80,6 +80,7 @@ def cases(target, level):
 def decode(raw, requests):
     """Split only at vector and argument boundaries. Require exact framing."""
     fields = iter(raw.split(b"\0"))
+
     def vector():
         result = []
         while True:
@@ -91,7 +92,7 @@ def decode(raw, requests):
             result.append(word)
 
     for request in requests:
-        count = 1 if request.target.startswith("wasm") else 7
+        count = 1 if request.target.startswith("wasm") else 8
         yield [vector() for _ in range(count)]
     if list(fields) != [b""]:
         raise ValueError("trailing or missing argument data")
@@ -164,7 +165,7 @@ def execute(refine, programs, out, target, policy):
                    check=True, cwd=ROOT, timeout=90)
     plans = compare(programs, [r], work, "link")
     for name in ("ada", "x86_64"):
-        drivers, settings, images, _, _, args, _ = plans[name][0]
+        drivers, _, settings, images, _, _, args, _ = plans[name][0]
         child = env | dict(s.decode().split("=", 1) for s in settings)
         subprocess.run([drivers[0], *args], env=child, cwd=work, check=True, timeout=90)
         image, = images
@@ -197,7 +198,7 @@ def firmware(refine, programs, out, target, level, module, hard=False):
     # Keep the original publication separate from the two raw tool runs.
     for name in ("published", "ada", "x86_64"):
         if name != "published":
-            drivers, _, _, _, assemble, link, _ = plans[name][0]
+            drivers, _, _, _, _, assemble, link, _ = plans[name][0]
             for args in (assemble, link):
                 subprocess.run([drivers[0], *args], cwd=work, check=True, timeout=90)
         (work / name).mkdir()

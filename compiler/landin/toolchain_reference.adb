@@ -123,6 +123,8 @@ procedure Toolchain_Reference is
       if Drivers.Is_Empty then
          return;
       end if;
+      Argument (Tools.Install_Advice (Facts, Driver, Native));
+      Put (ASCII.NUL);
       Vector (Tools.Link_Settings (Facts, Static));
       Argument (Tools.Linked_Image (Output, Facts, Driver));
       Put (ASCII.NUL);
