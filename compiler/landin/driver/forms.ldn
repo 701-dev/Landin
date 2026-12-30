@@ -1,0 +1,161 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+case_application: (w: checking.table, key: usize) -> (yes: bool) =
+    k := expression_kind(w, key)
+    yes = false
+    return when k <> syntax.k_labeled_application and k <> syntax.k_call
+    head := checking.child(w, key, 1)
+    d := w.meanings[head - 1].bound
+    yes = d <> 0 and w.declarations[d - 1].sort == 5
+end case_application
+
+--  A storage read can be several operators below the element or
+--  field that must fold. The innermost image supplies the context.
+image_context: (w: checking.table, parent: usize) -> (text: []u8) =
+    text = ""
+    mut owner := parent
+    while owner <> 0 do
+        k := expression_kind(w, owner)
+        if k == syntax.k_array_literal then
+            text = "a module array literal element"
+        elsif k == syntax.k_array_repetition then
+            text = "a module repetition element"
+        elsif k == syntax.k_mixed_array_repetition then
+            text = "a module mixed repetition element"
+        elsif k == syntax.k_field_value or k == syntax.k_call_argument then
+            if case_application(w, expression_parent(w, owner)) then
+                text = "a module variant payload field"
+            else
+                text = "a module struct literal field"
+            end if
+        elsif k == syntax.k_call or (k >= syntax.k_negation and k <= syntax.k_logical_or) then
+            owner = expression_parent(w, owner)
+            continue
+        end if
+        return
+    end while
+end image_context
+
+--  The checker also validates unused parameterized types. Their
+--  unresolved names have a different report from retired builtins.
+template_body: (w: checking.table, parent: usize) -> (yes: bool) =
+    yes = false
+    mut owner := parent
+    while owner <> 0 do
+        n := checking.node(w, owner)
+        if n.kind == syntax.k_type_declaration then
+            yes = n.slots > 1
+            return
+        end if
+        owner = expression_parent(w, owner)
+    end while
+end template_body
+
+form_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    mut issue := w.issues[index]
+    return when issue.code <> 304 or w.contexts[index].expected == u64(syntax.k_offset_of)
+    key := expression_site(w, issue.source, issue.first, issue.limit)
+    return when key == 0
+    parent := expression_parent(w, key)
+    use := expression_kind(w, parent)
+    k := expression_kind(w, key)
+    other := expression_site(w, issue.related, issue.start, issue.stop)
+    role := expression_kind(w, other)
+    mut site := key
+    mut tour: []u8 = "[0520]"
+    mut context: []u8 = ""
+    mut message: []u8 = ""
+    mut label: []u8 = ""
+    mut repair: []u8 = ""
+    if k == syntax.k_mixed_array_repetition then
+        message = "mixed repetition needs an explicitly typed destination"
+    elsif k == syntax.k_array_repetition then
+        if use == syntax.k_discard or (use == syntax.k_binding and checking.child(w, parent, 1) == 0) then
+            message = "an uncounted repetition takes its length from an array destination"
+        else
+            message = "repetition needs a nonzero length"
+        end if
+    elsif k == syntax.k_integer_literal and use == syntax.k_array_repetition and checking.child(w, parent, 1) == key then
+        message = "an inferred repetition needs a nonzero count"
+    elsif k == syntax.k_array_literal and use <> syntax.k_call and use <> syntax.k_call_argument then
+        message = "an array literal takes its shape from an array destination, an inferred binding or a slice parameter whose element type names no generic formal"
+    elsif k == syntax.k_labeled_application and use == syntax.k_block then
+        tour = "[0670]"
+        message = "a construction is a value, not a statement"
+        repair = "discard one with `_ =`"
+    elsif case_application(w, key) then
+        tour = "[0680]"
+        message = "a variant case is written where its variant part is the destination"
+    elsif k == syntax.k_member_selection and use == syntax.k_assignment and checking.child(w, parent, 1) == key then
+        tour = "[0680]"
+        site = checking.child(w, parent, 2)
+        message = "a variant part is written with a case, not copied from another part or value"
+    elsif k == syntax.k_field_value or k == syntax.k_call_argument then
+        site = checking.child(w, key, 1)
+        message = "a module struct array field takes a literal, a repetition, `zeroed`, a module array or one field of one [1940]"
+    elsif k == syntax.k_element_index or (k == syntax.k_member_selection and w.meanings[key - 1].bound == 0) then
+        context = image_context(w, parent)
+        return when lenof context == 0
+        message = if k == syntax.k_element_index then "an array index [1940]" else "a field selection [1940]" end if
+    else
+        tour = "[1350]"
+        if use == syntax.k_fixed_formal then
+            message = "this fixed formal's declared type is not an integer type"
+        elsif role == syntax.k_fixed_formal then
+            if k == syntax.k_type_reference then
+                message = "this fixed argument is a type, not an integer"
+            else
+                --  Show the complete application against the formal's
+                --  written carrier, preserving the checker's own spans.
+                site = parent
+                carrier := checking.node(w, checking.child(w, other, 1))
+                issue.start = carrier.first
+                issue.stop = carrier.limit
+                label = "the fixed formal type"
+                message = "this fixed argument does not fit its declared integer type"
+            end if
+        elsif k == syntax.k_function_type or k == syntax.k_slice_type or k == syntax.k_any_type then
+            message = "this parameterized alias cannot produce a scalar, fixed-array, aggregate, atom-set or pointer type"
+        elsif role == syntax.k_type_declaration then
+            message = "this parameterized type alias requires arguments"
+        elsif use == syntax.k_type_application and checking.child(w, parent, 1) == key then
+            message = "a parameterized type application targets a type alias"
+        elsif k == syntax.k_type_application or k == syntax.k_call then
+            message = "this parameterized alias does not normalize to a scalar, fixed-array, aggregate, atom-set or pointer type"
+        elsif k == syntax.k_type_reference and template_body(w, parent) then
+            if w.meanings[key - 1].bound == 0 then
+                message = "this type argument names no type"
+            else
+                message = "this positional argument is not a type"
+            end if
+        else
+            return
+        end if
+    end if
+    if site <> key then
+        return when site == 0
+        n := checking.node(w, site)
+        issue.first = n.first
+        issue.limit = n.limit
+    end if
+    try module_prefix(errors, issue.code)
+    if lenof context <> 0 then
+        try hosted.append(errors, context)
+        try hosted.append(errors, " folds literals and known names, not ")
+    end if
+    try hosted.append(errors, message)
+    try hosted.append(errors, "\n")
+    try type_labels(w, issue, errors, label)
+    try hosted.append(errors, "  = note: the tour describes it at ")
+    try hosted.append(errors, tour)
+    try hosted.append(errors, "\n  = note: this is a recorded source-form boundary\n")
+    if lenof repair <> 0 then
+        try hosted.append(errors, "  = note: instead, ")
+        try hosted.append(errors, repair)
+        try hosted.append(errors, "\n")
+    end if
+    handled = true
+end form_report
