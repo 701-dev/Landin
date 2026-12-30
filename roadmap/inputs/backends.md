@@ -2188,3 +2188,16 @@ lines. RV32 can retain loads across debug labels and stores to frame
 slots, so the two modes can differ in size. Each mode must reproduce
 Ada's image and both must give the same observations. These emulator
 runs do not establish physical board behaviour.
+
+At `339a8dd01` all 132 linked pairs matched Ada. Of 96 debugger
+sessions, 48 ran from SRAM and 36 exercised the stack switch.
+The 42 Thumb comparisons between plain and line builds had identical
+loads. All 24 RV32 comparisons differed in loaded bytes. For example,
+the RV32IMAC boot build of the bindings program at `none` used 3,388
+bytes of code without lines and 3,492 with them. Both returned to
+the trap with the result 63. The fibre program produced 61.
+
+The placement comparison matched 55 linked pairs and 16 refusals.
+Four new controls across the two reference profiles cover the call
+to a panic handler on entry return, alignment, a shared read-only
+section retained by one of its contributors and a named BSS section.

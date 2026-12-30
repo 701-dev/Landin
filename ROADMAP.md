@@ -6193,7 +6193,7 @@ assignments inside strings and repeated records with slice fields.
 
 ### R37.336 — RV32 and Cortex-M debugging and execution
 
-Status: active
+Status: complete
 Depends on: R37.335
 
 Complete firmware debug and unwind emission and run both targets
@@ -6204,6 +6204,14 @@ Exit evidence: compare ABI peers, traps, linked images, maps, size
 and stack limits with Ada. Run RV32 and Cortex-M emulator workloads,
 GDB and all affected boards in boot and SRAM modes. Check interrupt
 entry, source locations and debug transparency.
+
+Done: Four readers matched Ada on 132 [linked firmware pairs](roadmap/inputs/backends.md#firmware-debugging-and-execution).
+The 96 QEMU and GDB sessions checked C callbacks, interrupts, source
+locations, stack switches and traps in boot and SRAM layouts. Thumb
+loads stayed identical with lines. RV32 can retain extra memory
+operations. The guide now explains how a discarded constant can
+read as the initial stack pointer (`SR-4436`). Ada remains in
+production. Physical board evidence belongs to the batch.
 
 ### R37.34 — Xtensa and ESP images
 
