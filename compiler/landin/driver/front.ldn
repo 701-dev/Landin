@@ -250,6 +250,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try next_stage(r, "loading")
     try next_stage(r, "syntax")
     try modules.configure(cfg)
+    try validate_directives(host, r, cfg, fs)
     try next_stage(r, "configuration")
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors > 0
