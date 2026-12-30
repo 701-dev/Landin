@@ -234,7 +234,19 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             --  must supply the call's value. A noreturn tail cannot.
             if recovered.state <> 0 and e.quiet == 0 and not w.rows[key].discarded
               and w.rows[key].typed <> 0 and w.rows[w.rows[key].typed].kind <> 3 then
-                try check_arm_value(w, key, body)
+                if w.store.items[arm - 1].fill <> 0 then
+                    mut missing := ret
+                    if missing == 0 and w.rows[w.rows[callee].typed].kind == callable then
+                        signature := signature_node(w, w.rows[callee].typed)
+                        returns := child(w, signature, 1)
+                        if returns <> 0 and w.store.items[returns - 1].slots > 0 then
+                            missing = child(w, returns, 1)
+                        end if
+                    end if
+                    try flow_report(w, 331, arm, missing, false)
+                else
+                    try check_arm_value(w, key, body)
+                end if
             end if
             if w.rows[key].diverges <> 0 then
                 e = recovered

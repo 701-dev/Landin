@@ -123,7 +123,7 @@ end escape_report
 source_report: (w: checking.table, issue: modules.issue, errors: hosted.output, param: usize, outside: usize, result: usize) -> none ! failure =
     name := flow_name(w, result)
     source := flow_name(w, param)
-    label := "the named return and its declared sources"
+    label: []u8 = "the named return and its declared sources"
     if outside <> 0 and outside == param then
         try hosted.append(errors, "the returned reference views `")
         try hosted.append(errors, source)
@@ -179,7 +179,7 @@ loan_report: (w: checking.table, issue: modules.issue, errors: hosted.output, fo
     mut loop_view: bool = false
     if not named and other <> 0 then
         tree := w.store.trees[issue.related - 1]
-        parent := syntax.enclosing(w.store, tree, other - tree.start) else 0
+        parent := (syntax.enclosing(w.store, tree, other - tree.start) else 0)
         loop_view = parent <> 0 and w.store.items[tree.start + parent - 1].kind == syntax.k_for_statement
     end if
     if sink_mode then
@@ -363,6 +363,9 @@ control_report: (w: checking.table, issue: modules.issue, errors: hosted.output,
             try hosted.append(errors, "this control block can fall through without producing a value")
             try flow_labels(w, issue, errors, "this control expression needs a value", "D124: an early return needs no joined value, but every fallthrough edge does")
         end if
+    elsif k == syntax.k_recovery_clause then
+        try hosted.append(errors, "this call returns a value, so `else none` leaves nothing in its place")
+        try flow_labels(w, issue, errors, "the result `else none` would leave unset", "D376, D406: give the result a value with `else value`, handle the error with `else (problem) ... end`, or pass it on with `try`; to ignore both the failure and the result, write `_ = f() else none`")
     elsif related == syntax.k_discard then
         try hosted.append(errors, "this hands back nothing, so there is no result to discard")
         try flow_labels(w, issue, errors, "the discard", "[1930]: discarding is for a result, and that call has none")
