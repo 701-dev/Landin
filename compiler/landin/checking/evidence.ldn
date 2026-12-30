@@ -92,7 +92,8 @@ provider_mismatch: (w: table, required: instance, supplied: instance) -> (blame:
     a = child(w, required.routine, 2)
     b = child(w, supplied.routine, 2)
     if a <> 0 and b <> 0 then
-        return when not agrees(w, try describe(w, a), try describe(w, b))
+        --  The error set can be a concept input or a provider formal.
+        return when not agrees(w, try substitute(w, required, a), try substitute(w, supplied, b))
     elsif a <> b then
         return
     end if
