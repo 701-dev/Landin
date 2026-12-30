@@ -1,0 +1,72 @@
+import compiler/landin/build_reports
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  The x86 allocator uses one namespace, GP 1..11 and SSE 12..26.
+--  A register shared by several live intervals contributes only once.
+note: (places: []frames.location, held: []mut bool) -> none ! syntax.no_room =
+    for i in usize(0)..<lenof places do
+        if places[i].kind == 2 or places[i].kind == 3 then
+            reg := places[i].reg
+            fail syntax.no_room when reg == 0 or reg >= lenof held
+            held[reg] = true
+        end if
+    end for
+end note
+
+--  Reference emission can write a generic alias before opening a code
+--  range. Read its final .set while it is still the last output line.
+reference_alias: (c: hosted.context, item: usize) -> (owner: usize) ! syntax.no_room =
+    end_at := c.o.used[0]
+    fail syntax.no_room when end_at == 0 or c.o.bytes[end_at - 1] <> 10
+    mut start := end_at - 1
+    while start > 0 and c.o.bytes[start - 1] <> 10 do dec start end while
+    line := c.o.bytes[start..<end_at - 1]
+    name := hosted.name(c, item)
+    prefix: []u8 = "\t.set "
+    comma := lenof prefix + lenof name
+    fail syntax.no_room when lenof line <= comma + 2 or not starts(line, prefix)
+      or not modules.same(line[lenof prefix..<comma], name) or not modules.same(line[comma..<comma + 2], ", ")
+    target := line[comma + 2..<lenof line]
+    owner = 1
+    while owner < item do
+        return when modules.same(hosted.name(c, owner), target)
+        inc owner
+    end while
+    fail syntax.no_room
+end reference_alias
+
+public collect: (c: hosted.context, item: usize, plan: frames.context, frame: frames.frame, depth: usize)
+                -> (row: build_reports.routine) ! syntax.no_room =
+    fail syntax.no_room when item == 0 or item > lenof c.names.symbols
+    symbol := c.names.symbols[item - 1]
+    row = zeroed
+    row.item = item
+    row.shared_with = symbol.shared_with
+    --  Combining optimized bodies discards the original code range.
+    return when row.shared_with <> 0
+    if not c.arm and plan.reference and symbol.code_end == 0 then
+        row.shared_with = try reference_alias(c, item)
+        return
+    end if
+    row.frame_bytes = u64(frame.size)
+    row.stack_bytes = u64(depth)
+    row.spill_bytes = u64(frame.spill_total)
+    row.save_bytes = u64(frame.save_total)
+    row.spill_count = frame.spill_count
+    if c.arm then
+        row.register_count = frame.save_count
+        return
+    end if
+    mut held: [27]bool = zeroed
+    fail syntax.no_room when plan.r.slots > lenof plan.slots or plan.r.values > lenof plan.values
+    try note(plan.slots[0..<plan.r.slots], held[0..<27])
+    try note(plan.values[0..<plan.r.values], held[0..<27])
+    for i in usize(1)..<lenof held do
+        if held[i] then inc row.register_count end if
+    end for
+    fail syntax.no_room when symbol.code_start > symbol.code_end or symbol.code_end > c.o.used[0]
+    instructions(row, c.o.bytes[symbol.code_start..<symbol.code_end])
+end collect

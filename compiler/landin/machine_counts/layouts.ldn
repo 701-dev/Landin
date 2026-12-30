@@ -1,0 +1,45 @@
+import compiler/landin/build_reports
+import compiler/landin/checking
+import compiler/landin/syntax
+
+append: (w: checking.table, shape: checking.row, nominal: usize, rows: []mut build_reports.layout,
+         offsets: []mut u64, inout count: usize, inout used: usize) -> none ! syntax.no_room =
+    return when shape.progress <> 2
+    fields := w.store.items[shape.element - 1].slots
+    fail syntax.no_room when count >= lenof rows or fields > lenof offsets - used
+    rows[count] = (nominal: nominal, policy: shape.policy, size: shape.size,
+                   alignment: usize(shape.alignment), start: used, count: fields)
+    for i in usize(0)..<fields do
+        offsets[used + i] = checking.field_offset(w, shape, i + 1)
+    end for
+    used += fields
+    inc count
+end append
+
+--  Ordinary declarations receive identities before any application.
+--  An identity without a completed layout still occupies its position.
+public layouts: (w: checking.table, rows: []mut build_reports.layout, offsets: []mut u64)
+                -> (count: usize) ! syntax.no_room =
+    count = 0
+    mut used: usize = 0
+    mut nominal: usize = 0
+    for i in usize(0)..<lenof w.declarations do
+        break when w.declarations[i].source == 0
+        key := checking.declared(w, i + 1)
+        node := w.store.items[key - 1]
+        if node.kind == syntax.k_type_declaration and node.slots == 1 then
+            body := checking.child(w, key, 1)
+            if body <> 0 and (w.store.items[body - 1].kind == syntax.k_struct_body
+              or w.store.items[body - 1].kind == syntax.k_distinct_body) then
+                inc nominal
+                try append(w, w.rows[key], nominal, rows, offsets, count, used)
+            end if
+        end if
+    end for
+    for id in usize(1)..<w.count[checking.high] + 1 do
+        if w.rows[id].kind == checking.nominal and w.rows[id].arity <> 0 then
+            inc nominal
+            try append(w, w.rows[id], nominal, rows, offsets, count, used)
+        end if
+    end for
+end layouts
