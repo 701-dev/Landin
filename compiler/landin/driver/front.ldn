@@ -182,7 +182,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut progress: [1]modules.counts = zeroed
     mut options: [4096]modules.option_row = zeroed
     g: modules.graph = (units: units[0..<257], files: owners[0..<257], nodes: states[0..<lenof states], reports: reports[0..<4096], used: progress[0..<1])
-    cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
+    mut cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
         overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
     observers: [1]any modules.listener = [any(addr r.watch)]
     modules.load_with_startup(fs, cfg, work, startup, observers) else (problem)
@@ -202,7 +202,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try next_stage(r, "loading")
     try next_stage(r, "syntax")
     try modules.configure(cfg)
-    try validate_directives(host, r, cfg, fs)
+    cfg.facts.vfp = try validate_directives(host, r, cfg, fs)
     try next_stage(r, "configuration")
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors > 0

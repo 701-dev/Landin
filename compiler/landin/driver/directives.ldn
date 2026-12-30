@@ -173,7 +173,8 @@ end device
 --  Only the configuration pass knows which tool directives were active.
 --  Take ownership of its unknown-builtin report for description directives
 --  we recognize, retaining all other reports in their original order.
-validate_directives: (host: context, r: request, cfg: modules.request, fs: modules.host) -> none ! failure =
+validate_directives: (host: context, r: request, cfg: modules.request, fs: modules.host) -> (vfp: bool) ! failure =
+    vfp = false
     c: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
     mut d: device = zeroed
     mut outside: directive_site = zeroed
@@ -269,6 +270,7 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
     end for
     if d.stack.id <> 0 then r.reservation[0] = try dimension(c, d.stack, 3) end if
     try check_device(c, r, d)
+    vfp = d.float_unit.id <> 0
 end validate_directives
 
 field_text: (c: directive_context, s: directive_site, i: usize) -> (word: []u8 from c) ! failure =
