@@ -1,0 +1,126 @@
+import compiler/landin/processes
+import core/mem
+import core/region
+import hosted/heap
+import platform/libc
+import platform/linux
+import platform/posix
+
+public host: type = struct
+    memory: heap.heap
+end host
+
+scratch: type = region.region(heap.heap)
+
+--  Command supervision is process-wide. Only one invocation may own
+--  signal policy, and no other thread may change it during the command.
+--  Let the platform adapter see inherited dispositions, then restore
+--  the Landin caller's actions even if handler installation fails.
+fixed if compiler.os == linux then
+    child_signal: i32 = (i32(linux.sigchld))
+else
+    child_signal: i32 = libc.sigchld
+end if
+
+mut saved_pipe: libc.signal_action = zeroed
+mut saved_child: libc.signal_action = zeroed
+mut changed_pipe: bool = false
+mut changed_child: bool = false
+mut active: bool = false
+
+restore: () -> none =
+    if changed_child then
+        _ = libc.sigaction(child_signal, addr saved_child, libc.no_address)
+        changed_child = false
+    end if
+    if changed_pipe then
+        _ = libc.sigaction(libc.sigpipe, addr saved_pipe, libc.no_address)
+        changed_pipe = false
+    end if
+end restore
+
+begin_invocation: (self: host) -> (ok: bool) =
+    _ = self
+    ok = false
+    return when active
+    startup := posix.startup_signals()
+    mut original: libc.signal_action = zeroed
+    if startup.ignored_pipe and posix.broken_pipe_ignored() then
+        original.handler = libc.sig_dfl
+        return when libc.sigaction(libc.sigpipe, addr original, addr saved_pipe) <> 0
+        changed_pipe = true
+    end if
+    if startup.restored_child then
+        original.handler = libc.sig_ign
+        if libc.sigaction(child_signal, libc.no_address, addr saved_child) <> 0 then
+            restore()
+            return
+        elsif saved_child.handler == libc.sig_dfl then
+            if libc.sigaction(child_signal, addr original, libc.no_address) <> 0 then
+                restore()
+                return
+            end if
+            changed_child = true
+        end if
+    end if
+    ok = landin_cancellation_begin() == 0
+    active = ok
+    if not ok then restore() end if
+end begin_invocation
+
+end_invocation: (self: host) -> none =
+    _ = self
+    return when not active
+    landin_cancellation_end()
+    restore()
+    active = false
+end end_invocation
+
+cancellation: (self: host) -> (number: i32) =
+    _ = self
+    number = landin_cancellation_requested()
+end cancellation
+
+sample: (self: host) -> (counts: processes.usage) ! processes.unavailable =
+    _ = self
+    counts = zeroed
+    fail processes.unavailable when landin_resource_usage(addr counts.processor_us, addr counts.peak_kib) <> 0
+    counts.allocated = landin_allocated_bytes()
+    fail processes.unavailable when counts.allocated < 0
+end sample
+
+read: (self: host, into: []mut u8) -> (n: usize) ! processes.unavailable =
+    _ = self
+    n = 0
+    return when lenof into == 0
+    got := landin_channel_read(addr into[0], i64(lenof into))
+    fail processes.unavailable when got < 0
+    n = usize(got)
+end read
+
+pending: (self: host) -> (ready: bool) ! processes.unavailable =
+    _ = self
+    rc := landin_channel_pending()
+    fail processes.unavailable when rc < 0
+    ready = rc > 0
+end pending
+
+write: (self: host, bytes: []u8) -> none ! processes.unavailable =
+    _ = self
+    return when lenof bytes == 0
+    fail processes.unavailable when landin_channel_write(1, addr bytes[0], i64(lenof bytes)) <> 0
+end write
+
+log: (self: host, line: []u8) -> none ! processes.unavailable =
+    mut buffer := mem.allocate_bytes(self.memory, lenof line + 1) else begin fail processes.unavailable end
+    defer mem.release_bytes(self.memory, buffer)
+    bytes := mem.bytes(buffer)
+    mem.copy(bytes, line) else begin fail processes.unavailable end
+    bytes[lenof line] = 10
+    fail processes.unavailable when landin_channel_write(2, addr bytes[0], i64(lenof bytes)) <> 0
+end log
+
+host is processes.channel (read: read, pending: pending, write: write, log: log)
+host is processes.meter (sample: sample)
+host is processes.runner (resolve: resolve, programs: programs, run: run,
+    begin_invocation: begin_invocation, cancellation: cancellation, end_invocation: end_invocation)

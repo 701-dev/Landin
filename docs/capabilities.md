@@ -2155,6 +2155,9 @@ over `core/text`, whose `utf8` they read and write.
   static Linux program cannot use (D1280, D1344).
 - A hosted program started with SIGCHLD ignored gets the signal's default
   back at start, so it can wait for its children (D1125).
+  [`posix.startup_signals()`](library.md#platformposix) reports whether
+  startup reset SIGCHLD or ignored SIGPIPE. The raw C bindings include
+  [`access`, `getenv` and `strerror`](library.md#platformlibc).
 - A path, a process argument and a directory entry's name are host strings,
   never converted on the way through, with a checked conversion to UTF-8.
 - `platform/linux` supplies Linux's system calls, epoll and signalfd among
@@ -2563,6 +2566,11 @@ The [host comparison](../compiler/landin/files_cases.py) checks how
 the Landin loader reads files and unsaved editor buffers into source
 snapshots. It compares fake and native Linux results with Ada, including
 the refusal to overwrite a file whose identity or bytes have changed.
+The [process comparison](../compiler/landin/process_cases.py) checks
+tool selection, child environments and working directories, captured
+and attached streams, termination, channel I/O and resource counters.
+It compares the two adapters on Linux, including cleanup after a
+timeout, cancellation or an injected failure.
 `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

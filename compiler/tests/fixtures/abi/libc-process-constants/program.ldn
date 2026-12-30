@@ -4,6 +4,7 @@
 --  FreeBSD the size of the spawn objects and Darwin's spawn flag.
 import platform/libc
 import platform/linux
+import platform/posix
 
 public extern(c) l_o_cloexec: () -> (value: i32) =
     value = libc.o_cloexec
@@ -48,3 +49,15 @@ fixed if compiler.os == darwin then
         value = libc.posix_spawn_cloexec_default
     end l_cloexec_default
 end if
+
+public extern(c) l_lookup: (path: ptr u8, name: ptr u8, number: i32, mode: i32)
+                           -> (yes: bool) =
+    message := libc.strerror(number)
+    yes = mode == libc.x_ok and libc.access(path, libc.x_ok) == 0
+          and libc.getenv(name) == 0 and message <> 0 and libc.strlen(ptr(message)) > 0
+end l_lookup
+
+public extern(c) l_startup: () -> (yes: bool) =
+    changes := posix.startup_signals()
+    yes = changes.ignored_pipe and changes.restored_child
+end l_startup

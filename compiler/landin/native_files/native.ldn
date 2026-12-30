@@ -16,7 +16,7 @@ end directory
 
 last_error: () -> (base: usize) =
     cell := libc.errno_cell()
-    base = strerror(cell.val)
+    base = libc.strerror(cell.val)
 end last_error
 
 --  Only the platform primitives below supply these counted allocations
@@ -223,7 +223,7 @@ pair: (op: files.operation, p: ptr u8, q: ptr u8, into: []mut u8) -> (r: files.r
     elsif op == files.shortage then
         other := usize(q)
         err := landin_separation_shortage(p, addr other, 1)
-        if err <> 0 then string(r, into, strerror(err)) end if
+        if err <> 0 then string(r, into, libc.strerror(err)) end if
     elsif op == files.rename then
         if landin_rename_replacing(p, q) <> 1 then
             r.status = files.refused
@@ -306,7 +306,7 @@ request: (self: host, op: files.operation, path: []u8, other: []u8,
     elsif op == files.cancelled then
         r.flag = landin_cancellation_requested() <> 0
     elsif op == files.variable then
-        string(r, into, getenv(p))
+        string(r, into, libc.getenv(p))
     elsif op == files.working_directory then
         string(r, into, libc.getcwd(addr temp[0], lenof temp))
     elsif op == files.executable or op == files.executable_directory then

@@ -1,0 +1,153 @@
+import compiler/landin/processes
+import core/mem
+import core/text
+import platform/libc
+import platform/posix
+
+--  A request owns one region, including all strings and both pointer
+--  tables. Nothing in that region escapes the synchronous launch.
+terminated: (memory: scratch, value: []u8) -> (p: ptr mut u8) ! mem.out_of_memory =
+    storage := try mem.allocate_bytes(memory, lenof value + 1)
+    bytes := mem.bytes(storage)
+    mem.copy(bytes, value) else begin fail mem.out_of_memory end
+    p = addr bytes[0]
+end terminated
+
+contains_nul: (value: []u8) -> (yes: bool) =
+    yes = mem.find(value, 0) < lenof value
+end contains_nul
+
+valid: (q: processes.request) -> (yes: bool) =
+    yes = false
+    return when contains_nul(q.program) or contains_nul(q.input)
+    mut i: usize = 0
+    while i < lenof q.arguments do
+        return when contains_nul(q.arguments[i])
+        inc i
+    end while
+    i = 0
+    while i < lenof q.environment do
+        return when contains_nul(q.environment[i])
+        inc i
+    end while
+    yes = true
+end valid
+
+keep: (q: processes.request, name: []u8) -> (yes: bool) =
+    if q.action == processes.description then
+        yes = not text.equal_bytes(name, "LANDIN_REFINE")
+        return
+    end if
+    yes = false
+    mut i: usize = 0
+    while i < lenof q.environment do
+        entry := q.environment[i]
+        return when text.equal_bytes(name, entry[0..<mem.find(entry, 61)])
+        inc i
+    end while
+    yes = true
+end keep
+
+assignment: (memory: scratch, name: []u8, value: []u8) -> (base: usize) ! mem.out_of_memory =
+    storage := try mem.allocate_bytes(memory, lenof name + lenof value + 2)
+    bytes := mem.bytes(storage)
+    mut b := text.over(bytes)
+    try text.append(b, name)
+    try text.append_byte(b, 61)
+    try text.append(b, value)
+    base = usize(addr bytes[0])
+end assignment
+
+variables: (memory: scratch, q: processes.request, inout why: text.builder)
+           -> (entries: mem.storage(usize)) ! failure | mem.out_of_memory =
+    entries = mem.empty_storage(item: usize)
+    merged := q.action == processes.description or q.action == processes.settings
+    mut count: usize = 0
+    if merged then
+        inherited := posix.environment()
+        count = inherited.count
+    end if
+    try mem.reserve_storage(entries, memory, count + lenof q.environment + 1)
+    mut i: usize = 0
+    if merged then
+        table := posix.environment()
+        while i < table.count do
+            pair := posix.variable(table, i)
+            name := text.os_string_bytes(pair.name)
+            if keep(q, name) then
+                value := text.os_string_bytes(pair.value)
+                base := try assignment(memory, name, value)
+                _ = try mem.admit(entries, base)
+            end if
+            inc i
+        end while
+    end if
+    i = 0
+    if q.action == processes.exact or q.action == processes.settings then
+        while i < lenof q.environment do
+            entry := q.environment[i]
+            p := try terminated(memory, entry)
+            at := mem.find(entry, 61)
+            if q.action == processes.settings and (at == 0 or at == lenof entry) then
+                try refuse(why, "a setting that is not NAME=VALUE", "")
+            elsif at < lenof entry then
+                _ = try mem.admit(entries, usize(p))
+            else
+                value := libc.getenv(p)
+                if value <> 0 then
+                    base := try assignment(memory, entry, string(value))
+                    _ = try mem.admit(entries, base)
+                end if
+            end if
+            inc i
+        end while
+    end if
+    _ = try mem.admit(entries, usize(0))
+end variables
+
+--  Collect all directory leases before rebasing even the first argument.
+--  The two platform registries check that every match is the same object.
+arguments: (memory: scratch, q: processes.request, program: []u8, captured: bool,
+            inout directory: i32, inout why: text.builder)
+           -> (entries: mem.storage(usize)) ! failure | mem.out_of_memory =
+    entries = mem.empty_storage(item: usize)
+    try mem.reserve_storage(entries, memory, lenof q.arguments + 2)
+    first := try terminated(memory, program)
+    _ = try mem.admit(entries, usize(first))
+    mut i: usize = 0
+    while i < lenof q.arguments do
+        p := try terminated(memory, q.arguments[i])
+        _ = try mem.admit(entries, usize(p))
+        if captured then
+            mut fd := landin_publication_stage_directory(p)
+            if fd == -1 then fd = landin_private_argument_directory(p) end if
+            if fd == -2 then
+                try refuse(why, "cannot pin tool output staging directory", "")
+            elsif fd >= 0 then
+                if directory < 0 then directory = fd
+                elsif libc.close(fd) <> 0 then
+                    try refuse(why, "cannot close output staging directory", "")
+                end if
+            end if
+        end if
+        inc i
+    end while
+    _ = try mem.admit(entries, usize(0))
+    return when directory < 0
+    table := mem.used(entries)
+    i = 0
+    while i < lenof q.arguments do
+        room := lenof q.arguments[i] + 1
+        buffer := try mem.allocate_bytes(memory, room)
+        bytes := mem.bytes(buffer)
+        p: ptr mut u8 = ptr(table[i + 1])
+        if landin_publication_rebase_argument(p, directory, addr bytes[0], room) <> 0 then
+            try refuse(why, "tool outputs span incompatible staging directories", "")
+        end if
+        if landin_private_rebase_argument(addr bytes[0], directory, p, room) <> 0 then
+            try refuse(why, "tool inputs span incompatible private directories; ",
+                       "keep generated inputs in one private workspace")
+        end if
+        inc i
+    end while
+end arguments

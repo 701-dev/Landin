@@ -9676,6 +9676,11 @@ How SIGPIPE is handled:
   of the process.
 - A handler a C `main` installed first is kept.
 - `broken_pipe_ignored` says whether SIGPIPE is ignored.
+- `startup_signals()` reports what the argument initializer changed.
+  Its `ignored_pipe` field is true if the initializer changed SIGPIPE
+  from default to ignored. Its `restored_child` field is true if the
+  initializer changed SIGCHLD from ignored to default. A repeated
+  initialization with the same arguments preserves the first result.
 - `spawn` gives every child SIGPIPE's default back.
 - A program that imports no part of the POSIX layer keeps the system's
   default.
@@ -9944,6 +9949,11 @@ refused with L0347.
 
 How a call is declared:
 
+- `access(path, x_ok)` checks execute permission using the real user
+  and group IDs. The file may change before a later launch.
+- `getenv` returns the address of a value, or zero for an absent name.
+  Copy it before changing the environment. Copy the message at the
+  address returned by `strerror` before calling it again.
 - `open` and `openat` are declared variadic, as C declares them, and take
   the mode as the one unnamed argument.
 - Facts that differ between systems are chosen by `compiler.os`; the

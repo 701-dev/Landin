@@ -1,0 +1,139 @@
+import compiler/landin/native_processes
+import compiler/landin/processes
+import compiler/landin/toolchain
+import compiler/landin/files
+import compiler/landin/native_files
+import hosted/heap
+import core/text
+import platform/posix
+
+extern(c) probe_interrupt: () -> none
+extern(c) probe_clean: () -> (ok: i32)
+extern(c) putchar: (b: i32) -> (rc: i32)
+
+emit: (data: []u8) -> none =
+    mut i: usize = 0
+    while i < lenof data do
+        _ = putchar(i32(data[i]))
+        inc i
+    end while
+end emit
+
+channel_test: (c: any processes.channel) -> none ! processes.unavailable =
+    mut data: [64]u8 = zeroed
+    fail processes.unavailable when not (try c.pending())
+    fail processes.unavailable when (try c.read(data[0..<0])) <> 0
+    n := try c.read(data)
+    try c.write(data[0..<n])
+    try c.log("line")
+    fail processes.unavailable when not (try c.pending()) or (try c.read(data)) <> 0
+end channel_test
+
+sample_test: (m: any processes.meter, fixed_values: bool) -> none ! processes.unavailable =
+    a := try m.sample()
+    b := try m.sample()
+    fail processes.unavailable when a.processor_us < 0 or a.peak_kib < 0 or a.allocated < 0
+      or b.processor_us < a.processor_us or b.peak_kib < a.peak_kib
+    fail processes.unavailable when fixed_values and
+      (a.processor_us <> 123 or a.peak_kib <> 456 or a.allocated <> 789)
+end sample_test
+
+invoke: (h: any processes.runner, fs: any files.filesystem, mode: []u8,
+         output: []mut u8, errors: []mut u8) -> (r: processes.result) ! processes.unavailable =
+    mut path: [4096]u8 = zeroed
+    mut args: [3][]u8 = [mode, "a b", ""]
+    if text.equal_bytes(mode, "private") then
+        made := fs.request(files.private_directory, "probe", "", 0, path)
+        fail processes.unavailable when made.status <> files.ok
+        args[1] = path[0..<made.size]
+    end if
+    exact: [4][]u8 = ["KEEP", "BLANK", "ABSENT", "SET=a=b"]
+    setting: [1][]u8 = ["LANDIN_REFINE=new"]
+    mut q := processes.tool("child", args[0..<3])
+    q.separate = not text.equal_bytes(mode, "merged")
+    if text.equal_bytes(mode, "resolve") then
+        r = h.resolve("child", output)
+        return
+    elsif text.equal_bytes(mode, "list") then
+        r = h.programs("refine-", output)
+        return
+    elsif text.equal_bytes(mode, "driver") then
+        paths: toolchain.paths = (bytes: "", items: [])
+        plan: toolchain.request = (target: "linux-x86-64", level: "", driver: "", linker: "",
+            assembly: "", output: "", directory: "", script: "", identity: "",
+            directories: paths, libraries: paths, native: true, debug: false,
+            static_link: true, threads: false, hard_float: false, object: false)
+        r = processes.run_driver(h, plan, args, path, output, errors) else (e)
+            _ = e
+            fail processes.unavailable
+        end
+        return
+    elsif text.equal_bytes(mode, "missing") then q.program = "absent"
+    elsif text.equal_bytes(mode, "bad-exec") then q.program = "bad"
+    elsif text.equal_bytes(mode, "nul") then args[1] = "bad\x00argument"
+    elsif text.equal_bytes(mode, "exact") then
+        q.action = processes.exact
+        q.environment = exact[0..<4]
+    elsif text.equal_bytes(mode, "empty") then q.action = processes.exact
+    elsif text.equal_bytes(mode, "description") then q.action = processes.description
+    elsif text.equal_bytes(mode, "attached") or text.equal_bytes(mode, "attached-signal")
+      or text.equal_bytes(mode, "forward") then
+        q.action = processes.attached
+        q.program = "./bin/child"
+    elsif text.equal_bytes(mode, "command") then
+        q.action = processes.command
+        q.program = "./bin/child"
+        q.environment = setting[0..<1]
+    elsif text.equal_bytes(mode, "input") then q.input = "input"
+    elsif text.equal_bytes(mode, "bad-input") then q.input = "none"
+    elsif text.equal_bytes(mode, "timeout") then q.limit_ns = 250000000
+    elsif text.equal_bytes(mode, "short") then
+        r = h.run(q, output[0..<1], errors)
+        return
+    end if
+    r = h.run(q, output, errors)
+    if text.equal_bytes(mode, "private") then
+        gone := fs.request(files.remove_tree, args[1], "", 0, path[0..<0])
+        fail processes.unavailable when gone.status <> files.ok
+    end if
+end invoke
+
+exercise: (native: native_processes.host, mode: []u8) -> none ! processes.unavailable =
+    if text.equal_bytes(mode, "channel") then
+        try channel_test(any(addr native))
+        return
+    elsif text.equal_bytes(mode, "meter") or text.equal_bytes(mode, "counts")
+      or text.equal_bytes(mode, "allocated") then
+        try sample_test(any(addr native), text.equal_bytes(mode, "counts"))
+        emit("sample")
+        return
+    end if
+    h: any processes.runner = any(addr native)
+    disk: native_files.host = (memory: native.memory)
+    fs: any files.filesystem = any(addr disk)
+    fail processes.unavailable when not h.begin_invocation()
+    if text.equal_bytes(mode, "before") then probe_interrupt() end if
+    mut output: [80000]u8 = zeroed
+    mut errors: [8192]u8 = zeroed
+    r := try invoke(h, fs, mode, output, errors)
+    _ = putchar(i32(r.status))
+    _ = putchar(i32(r.ended))
+    _ = putchar(r.code)
+    _ = putchar(r.signal)
+    _ = putchar(h.cancellation())
+    emit(output[0..<r.size])
+    _ = putchar(255)
+    emit(errors[0..<r.errors])
+    h.end_invocation()
+    fail processes.unavailable when h.cancellation() <> 0 or not posix.broken_pipe_ignored()
+end exercise
+
+public main: () -> (code: i32) =
+    native: native_processes.host = (memory: heap.new())
+    args := posix.arguments()
+    mode := text.os_string_bytes(posix.argument(args, 0))
+    before := heap.in_use(native.memory)
+    exercise(native, mode) else begin emit("unavailable") end
+    code = 0
+    if heap.in_use(native.memory) <> before or probe_clean() <> 1 then code = 3 end if
+end main

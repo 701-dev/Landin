@@ -2456,3 +2456,53 @@ temporary files. The Landin probe compares open descriptors and heap
 use before and after the operations, including short output buffers
 and a full identity table. Process execution and the transaction
 that publishes several outputs remain separate comparisons.
+
+## Child processes and streams
+
+From the pinned Linux x86-64 shell, use a fresh directory on a
+filesystem that allows execution.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/process_cases.py "$refine" "$out/results"
+```
+
+The [runner](../../compiler/landin/processes/processes.ldn) asks the
+toolchain planner for candidates and settings. It selects the first
+available executable. A missing tool, a failed launch and an exit
+with status 17 give three distinct results. The [native adapter](../../compiler/landin/native_processes/run.ldn)
+pins the working directory, rewrites private arguments, supervises
+the child and releases the captures. The caller supplies space for
+the two streams. A short buffer reports exhaustion after cleanup.
+
+The [comparison](../../compiler/landin/process_cases.py) ran 41 cases
+against the [Ada runner](../../compiler/landin/process_reference.adb)
+at `none`, `size` and `speed`. It retains both streams of each probe.
+The probes share the bootstrap's C primitives for spawning, waiting,
+cancellation, capture files, byte channels and resource counters.
+The comparison covers the bindings and the policy above them.
+It cannot detect a defect common to both uses of a primitive.
+
+A child reports its arguments and environment, checks its private
+working directory and leaves a file there for cleanup. Captures
+include NUL bytes and a 70,001-byte write. Attached runs report
+signal names and numbers. One sends termination to its parent and
+waits for the forwarded signal. Timeout and cancellation runs leave
+a lock held by both child and descendant until the group stops.
+The probes check for surviving children, open descriptors and
+temporary directories. The Landin probe also checks heap use.
+
+The first SIGPIPE comparison found that Landin startup had ignored
+a signal whose default the child needed. Startup now records when
+it changed SIGPIPE or SIGCHLD. The adapter temporarily restores the
+inherited policy, including refusal to start a child whose status
+would be discarded. The cases exercise default and ignored signals.
+
+Injected failures include a second capture refused, a failed wait
+with and without ownership of the child, a read followed by a failed
+close, two failed closes and refusals on every channel operation.
+Resource tests check the units and field order with fixed samples
+and compare monotonicity on live counters. Assembly, linking and
+publication through this runner remain separate work.
