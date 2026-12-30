@@ -437,13 +437,13 @@ flow_read: (w: table, located: edge, key: usize) -> (e: edge) ! syntax.no_room =
             --  Copying an erased descriptor out of a field keeps
             --  its backing origins but does not borrow its container.
             if w.rows[w.rows[key].typed].kind <> erased_type then
-                e.value = try push_fact(w, e.value, loan_ref, 0, root, 0)
+                e.value = try push_fact(w, e.value, loan_ref, 0, root, key)
             end if
         end if
     else
         e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state, false))
         e.value = try projected(w, e.value)
-        e.value = try push_fact(w, e.value, loan_ref, 0, loan_path(w, key), 0)
+        e.value = try push_fact(w, e.value, loan_ref, 0, loan_path(w, key), key)
     end if
 end flow_read
 
@@ -654,7 +654,7 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
                 refs = try backing(w, part, e.value)
             else
                 e = try flow_node(w, e, part)
-                refs = try push_fact(w, e.value, loan_ref, 0, part, 0)
+                refs = try push_fact(w, e.value, loan_ref, 0, part, key)
             end if
             e = try flow_node(w, e, child(w, key, 2))
             e = try flow_node(w, e, child(w, key, 3))

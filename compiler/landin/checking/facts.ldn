@@ -18,6 +18,10 @@ frame_ref: usize = 4
 formal_ref: usize = 5
 held_ref: usize = 6
 external_ref: usize = 7
+--  A loan names the place a live binding derives from. A zero site
+--  also identifies its storage as backing an unnamed view. A nonzero
+--  site marks a derivation through a copied reference, preserved on
+--  assignment without borrowing the descriptor during an expression.
 loan_ref: usize = 8
 absent_ref: usize = 9
 raw_ref: usize = 10

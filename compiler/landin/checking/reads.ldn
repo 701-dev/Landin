@@ -213,9 +213,9 @@ lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mo
         f: fact = w.facts[i]
         if (f.tag == loan_ref or f.tag == payload_read) and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then
             state = try push_field(w, state, invalidated, f.place, loan_path(w, f.source), part, formal)
-        elsif f.tag == loan_ref and f.place <> place_root(w, part) and path_parent(w, f.source) <> 0 and place_root(w, f.source) == place_root(w, part) and place_root(w, part) <> 0 then
-            --  A sibling field can itself hold a reference into the
-            --  field being locked. Require a recorded self-reference.
+        elsif f.tag == loan_ref and f.place <> place_root(w, part) and path_parent(w, f.source) <> 0 and place_root(w, f.source) == place_root(w, part) and place_root(w, part) <> 0 and carries(w, w.rows[f.source].typed, false, 0) then
+            --  Only a sibling capable of holding a reference can
+            --  reach the locked field through a self-reference.
             root := place_root(w, part)
             mut j := e.state
             while j > 1 do
@@ -249,11 +249,11 @@ hold: (w: table, held: usize, refs: usize, site: usize) -> (set: usize) ! syntax
     mut i: usize = refs
     while i > 1 do
         f: fact = w.facts[i]
-        --  A transient call result already captured the slice
-        --  descriptor. A later argument may replace the original.
+        --  Hold the storage behind a copied descriptor, including
+        --  any loans it carried, without locking where it was read.
         if f.tag == payload_ref then
             set = try push_fact(w, set, payload_ref, site, f.source, f.site)
-        elsif f.tag == loan_ref and (f.site == 0 or f.place <> 0) then
+        elsif f.tag == loan_ref and f.site == 0 then
             set = try push_fact(w, set, loan_ref, 0, f.source, site)
         end if
         i = f.next
