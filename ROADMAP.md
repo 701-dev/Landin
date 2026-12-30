@@ -6342,7 +6342,7 @@ Ada remains in production.
 
 ### R37.363 — Build reports and source maps
 
-Status: planned
+Status: active
 Depends on: R37.362
 
 Port build, stage and stack reports, source digests and maps, including
