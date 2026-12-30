@@ -6298,7 +6298,7 @@ Ada remains in production.
 
 ### R37.361 — Child processes, streams and cancellation
 
-Status: active
+Status: complete
 Depends on: R37.360
 
 Port tool lookup, the process runner, channels and resource sampling.
@@ -6308,6 +6308,14 @@ the distinction between a missing tool and one that ran and failed.
 Exit evidence: compare child environments, working directories,
 captured and attached streams, status, signals, timeouts, cancellation
 and cleanup with Ada under injected failures and on native hosts.
+
+Done: All 41 [child and stream cases](roadmap/inputs/backends.md#child-processes-and-streams)
+matched Ada on Linux at all three optimization settings. The Landin
+runner distinguishes lookup and launch failures from a child's exit
+and releases captures and process groups on cancellation. Startup
+had changed how a child handled SIGPIPE. The adapter now respects
+the inherited SIGPIPE and SIGCHLD dispositions. The startup and C
+lookup bindings passed on Linux and Darwin. Ada remains in production.
 
 ### R37.362 — Assembly, linking and file publication
 
