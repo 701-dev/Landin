@@ -121,6 +121,7 @@ emit: (errors: hosted.output, snap: sources.snapshot, item: syntax.node) -> none
     n = diagnostics.label(out, n, snap, item.first, stop, "")
     n = diagnostics.put(out, n, "  = note: D251: the language permits this declaration; without `mut` it means the same\n")
     if blanks(snap.text[stop..<item.anchor]) then
+        diagnostics.exact_edit(item.first, item.anchor, "")
         n = diagnostics.put(out, n, "  = help: declare `")
         n = diagnostics.put(out, n, name)
         n = diagnostics.put(out, n, "` without `mut`\n")

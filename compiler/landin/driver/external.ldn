@@ -124,7 +124,7 @@ external: (host: context, name: []u8, args: [][]u8) -> (status: i32) ! failure =
     mut bytes: [1048576]u8 = zeroed
     mut used: [1]usize = zeroed
     path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
-    if modules.among(name, host.shipped) then
+    if modules.among(name, host.build.shipped) then
         found := try shipped_path(host, name, path)
         file := bytes[0..<used[0]]
         if not found then try missing_split(host.errors, name, file) end if
@@ -155,7 +155,7 @@ split_placement: (host: context, args: [][]u8) -> none ! failure =
         a := args[i]
         return when lenof a == 0 or a[0] == 64 or modules.same(a, "--")
         continue when a[0] == 45
-        return when i == 0 or not modules.among(a, host.shipped)
+        return when i == 0 or not modules.among(a, host.build.shipped)
         o := host.errors
         try hosted.append(o, "error[L0002]: an option before ")
         try hosted.append(o, a)

@@ -1,0 +1,418 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+summaries: [18][]u8 = [
+        "Check a whole program without producing artifacts",
+        "Compile a whole program to an executable or assembly",
+        "Compile a whole program to a temporary executable and run it",
+        "Compile a module with its *_test.ldn files and run its tests",
+        "Build a project's programs as its landin.package says",
+        "Fetch, lock and vendor the remote packages a project needs",
+        "Start a package: its landin.package, a program, a module, a test",
+        "Add a package to landin.package's needs and update the lock",
+        "Show the packages a project needs, and what each needs",
+        "Write a project's documentation as HTML into .landin/doc",
+        "Format source files, or a directory's, in the one Landin layout",
+        "Apply the exact fixes a check reports to a program's sources",
+        "Explain diagnostic codes, and the rules and decisions notes cite",
+        "Serve the language server protocol over stdio",
+        "Identify this compiler build",
+        "List described targets and their CPU feature levels",
+        "Print shell completion definitions",
+        "Show help for a command or the complete CLI reference"]
+stems: [48][]u8 = [
+    "--help",
+    "--verbose",
+    "--quiet",
+    "--color",
+    "--diagnostics",
+    "--target",
+    "--level",
+    "--root",
+    "--library",
+    "-L",
+    "--option",
+    "--build-mode",
+    "--optimize",
+    "--specialize",
+    "--emit",
+    "-o",
+    "--keep-asm",
+    "--debug",
+    "--panic-map",
+    "--toolchain",
+    "--linker",
+    "--link",
+    "--firmware-entry",
+    "--firmware-layout",
+    "--linker-script",
+    "--build-report",
+    "--stage-report",
+    "--stack-report",
+    "--dry-run",
+    "--depfile",
+    "--check",
+    "--stdout",
+    "--full",
+    "--stdio",
+    "--json",
+    "--warnings",
+    "--warn",
+    "--allow",
+    "--deny",
+    "--code",
+    "--filter",
+    "--runner",
+    "--list",
+    "--profile",
+    "--vendor",
+    "--update",
+    "--kind",
+    "--project"]
+
+descriptions: [48][]u8 = [
+    "Print this command's help and exit",
+    "Describe the request and name the sources read; repeat to trace tool commands",
+    "Suppress progress, retaining warnings and errors",
+    "Diagnostic color: auto (default), always, never",
+    "Diagnostic format on standard error: human (default), short, json",
+    "Select a target; default is this compiler's host",
+    "CPU feature level whose instructions refine may select; default x86-64-v3 on x86-64 (AVX2, 32-byte vectors, fused multiply-add), x86-64-v1 for any x86-64 processor, and the baseline elsewhere",
+    "Append an ordered module import root (repeatable)",
+    "Where core, hosted, platform, numeric and strings are; default beside refine",
+    "Search DIR for linker.library's libraries (repeatable)",
+    "Override a declared NAME=VALUE build option",
+    "compiler.build_mode: debug (default), release; not optimization",
+    "Code objective: none, size (default), speed",
+    "Direct evidence calls: off, auto (default, if worth it), all",
+    "Artifact kind: exe (default), asm, ir, ir-annotated, linker-script",
+    "Output path; default a.out, a.s or a.ir",
+    "Keep an executable's assembly beside it as OUT.s",
+    "Debug information: none (default), full, lines",
+    "Emit an off-target runtime check-site map",
+    "Override the target's native compiler driver",
+    "Select the native linker through that driver",
+    "Linux link: static (default) alone, or libc with C's runtime",
+    "Select the firmware entry routine",
+    "Firmware layout: boot (default), ram",
+    "Link firmware with FILE, checked against the contract",
+    "Write deterministic build evidence JSON",
+    "Write stage CPU time and peak memory JSON",
+    "Write each emitted routine's frame and deepest stack JSON",
+    "Check and plan compilation; write and execute nothing",
+    "Write Make-format dependencies after successful emission",
+    "Report what would change; write nothing",
+    "Print the one source in the layout; write nothing",
+    "Add a construct's text or a decision's chosen rule",
+    "Use the standard input/output LSP transport (default)",
+    "Print structured query output",
+    "Base warning selection: default, all, none",
+    "Enable a warning code or all (repeatable)",
+    "Suppress a warning code or all (repeatable)",
+    "Enable and promote a warning to an error (repeatable)",
+    "Apply only this code's exact fixes (repeatable)",
+    "Run only the tests whose names contain TEXT (repeatable)",
+    "Run a firmware target's test image with COMMAND IMAGE",
+    "Name the tests that would run; run nothing",
+    "Build with the landin.package's profile NAME",
+    "Keep the locked trees in the project's vendor/",
+    "Lock the newest release of each major version",
+    "Start a package of kind program (default) or library",
+    "The directory of the package to change; default the working one"]
+
+operands_of: [18][]u8 = [
+    "source.ldn ...",
+    "source.ldn ...",
+    "source.ldn ... [-- ARGUMENT ...]",
+    "[MODULE ...]",
+    "[DIR]",
+    "[DIR]",
+    "OWNER/NAME [DIR]",
+    "../DIR|HOST/OWNER/NAME [VERSION]",
+    "[DIR]",
+    "[DIR]",
+    "source.ldn|DIR ...",
+    "source.ldn ...",
+    "[CODE|[NNNN]|DNNN ...]",
+    "",
+    "",
+    "",
+    "bash|zsh|fish",
+    "[COMMAND|reference]"]
+
+guidance: (o: hosted.output, command: []u8) -> none ! syntax.no_room =
+    if modules.same(command, "") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "Use 'refine COMMAND --help' or 'refine help COMMAND'.\n")
+        try hosted.append(o, "--version is an alias for 'refine version'.\n")
+        try hosted.append(o, "A source follows its command:\n")
+        try hosted.append(o, "  refine check SOURCE.ldn\n")
+        try hosted.append(o, "--identify is a compatibility spelling; use 'version'\n")
+        try hosted.append(o, "and 'targets'.\n")
+    elsif modules.among(command, "check compile run") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "Sources form one whole program. With --root, the operand\n")
+        try hosted.append(o, "is one entry-module directory, or the entry module's\n")
+        try hosted.append(o, "source files, and its imports are found under the roots.\n")
+        try hosted.append(o, "Build mode, optimization, specialization and debug\n")
+        try hosted.append(o, "information are independent. --build-mode changes\n")
+        try hosted.append(o, "generated code only where source reads\n")
+        try hosted.append(o, "compiler.build_mode.\n")
+        try hosted.append(o, "--optimize chooses selection, inlining and register\n")
+        try hosted.append(o, "allocation for size or speed. --specialize turns\n")
+        try hosted.append(o, "a generic instance's evidence call into a direct one\n")
+        try hosted.append(o, "where it proves the table; all skips auto's cost test,\n")
+        try hosted.append(o, "and an instance whose address is taken, or a call\n")
+        try hosted.append(o, "through any, stays indirect. --build-report lists each\n")
+        try hosted.append(o, "call left indirect, under left_indirect, and why.\n")
+        try hosted.append(o, "The build report's fields are listed under \"The build\n")
+        try hosted.append(o, "report\" in compiler/ada/README.md.\n")
+        try hosted.append(o, "Example: refine ")
+        try hosted.append(o, command)
+        try hosted.append(o, " program.ldn")
+        if modules.same(command, "compile") then try hosted.append(o, " -o program") end if
+        try hosted.append(o, "\n")
+        if modules.same(command, "run") then
+            try hosted.append(o, "Example: refine run program.ldn -- input.txt\n")
+            try hosted.append(o, "The executable is written into a new directory only you\n")
+            try hosted.append(o, "may enter, under TMPDIR or /tmp, and removed when the\n")
+            try hosted.append(o, "program ends. Arguments after -- are the program's,\n")
+            try hosted.append(o, "exactly; write a source beginning with - as\n")
+            try hosted.append(o, "./-name.ldn. The program runs in this directory with\n")
+            try hosted.append(o, "this terminal, and refine exits with its status, or\n")
+            try hosted.append(o, "with 128 and the number of the signal that ended it.\n")
+            try hosted.append(o, "Ctrl-C reaches the program through the terminal's\n")
+            try hosted.append(o, "foreground process group. A supervisor that signals\n")
+            try hosted.append(o, "refine alone should send SIGTERM or SIGHUP, which\n")
+            try hosted.append(o, "refine forwards before it cleans up; SIGINT and\n")
+            try hosted.append(o, "SIGQUIT sent to refine alone are ignored.\n")
+            try hosted.append(o, "run runs this compiler's own host; build another\n")
+            try hosted.append(o, "target with refine compile --target=NAME.\n")
+        elsif modules.same(command, "compile") then
+            try hosted.append(o, "Example: refine compile --emit asm program.ldn -o program.s\n")
+            try hosted.append(o, "Example: refine compile program.s -o program\n")
+            try hosted.append(o, "An executable's assembly is the link's input and is\n")
+            try hosted.append(o, "removed after it; --keep-asm keeps it as OUT.s, and\n")
+            try hosted.append(o, "for a hosted target, a .s operand is linked the same\n")
+            try hosted.append(o, "way as a compiled program, with the same --target,\n")
+            try hosted.append(o, "--level and --link.\n")
+            try hosted.append(o, "--emit ir writes the IR the backend receives.\n")
+            try hosted.append(o, "--emit ir-annotated also records the target and\n")
+            try hosted.append(o, "settings, module-qualified routine names and the IR's\n")
+            try hosted.append(o, "metadata.\n")
+            try hosted.append(o, "Hosted targets support --debug full; firmware targets\n")
+            try hosted.append(o, "support --debug lines. Firmware executables require\n")
+            try hosted.append(o, "--firmware-entry.\n")
+            try hosted.append(o, "Example: refine compile --link=libc -L vendor/lib program.ldn -o program\n")
+            try hosted.append(o, "linker.library(\"NAME\") links libNAME, a shared\n")
+            try hosted.append(o, "library or an archive, as the C driver's -lNAME\n")
+            try hosted.append(o, "does; on Linux it needs --link=libc.\n")
+            try hosted.append(o, "linker.directory(\"DIR\") in the source, relative to\n")
+            try hosted.append(o, "its file, and -L DIR, relative to here, say where\n")
+            try hosted.append(o, "libraries are, -L's first; each is\n")
+            try hosted.append(o, "also where the program looks for them when it runs.\n")
+        end if
+    elsif modules.same(command, "fmt") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "fmt reads named files or directories, not standard input.\n")
+        try hosted.append(o, "refine fmt --stdout source.ldn prints one source in the\n")
+        try hosted.append(o, "layout, and an editor can format through refine lsp.\n")
+    elsif modules.same(command, "fix") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "The sources form one program, as for check. Each\n")
+        try hosted.append(o, "diagnostic's exact fix is applied, and the program is\n")
+        try hosted.append(o, "checked again until no exact fix is left; a likely\n")
+        try hosted.append(o, "fix, a guess at what was meant, is never applied.\n")
+        try hosted.append(o, "Each fix applied is listed on standard output, and the\n")
+        try hosted.append(o, "report is what is left. With --check no file is\n")
+        try hosted.append(o, "written and the status is 1 if a fix would be applied.\n")
+        try hosted.append(o, "--code=CODE applies only the exact fixes of\n")
+        try hosted.append(o, "diagnostics with that code, and may be given again for\n")
+        try hosted.append(o, "more codes. The report is still the whole check's, so a\n")
+        try hosted.append(o, "fix that was left out is still reported. A code that is\n")
+        try hosted.append(o, "unknown, retired or never carries a fix is refused.\n")
+        try hosted.append(o, "Example: refine fix program.ldn\n")
+    elsif modules.same(command, "test") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "MODULE is a module's directory, one of its files, or a\n")
+        try hosted.append(o, "library module's import path such as core/vec. Its\n")
+        try hosted.append(o, "tests are the routines named test_NAME in its\n")
+        try hosted.append(o, "*_test.ldn files, which no other command compiles;\n")
+        try hosted.append(o, "each takes one 'inout each: test.case' of core/test.\n")
+        try hosted.append(o, "The module and its tests are compiled into one\n")
+        try hosted.append(o, "program in a new directory only you may enter, under\n")
+        try hosted.append(o, "TMPDIR or /tmp; on this compiler's host it is run,\n")
+        try hosted.append(o, "each test's failures are reported at the file and line\n")
+        try hosted.append(o, "of the failed check, and the status is 0 when every\n")
+        try hosted.append(o, "test passed, 1 when one failed or stopped, and 2\n")
+        try hosted.append(o, "when no module, no test or no --filter match was\n")
+        try hosted.append(o, "found. For another target the image is built and,\n")
+        try hosted.append(o, "with --runner, run as COMMAND IMAGE; on firmware its\n")
+        try hosted.append(o, "first failed check stops it, and the runner's status\n")
+        try hosted.append(o, "is the verdict. Nothing is written outside that\n")
+        try hosted.append(o, "directory.\n")
+        try hosted.append(o, "Example: refine test geometry\n")
+        try hosted.append(o, "Example: refine test --filter=area geometry\n")
+        try hosted.append(o, "Example: refine test core/fault\n")
+    elsif modules.same(command, "build") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "DIR, or the working directory, holds the project's\n")
+        try hosted.append(o, "landin.package: its package, its kind, its programs,\n")
+        try hosted.append(o, "the packages it needs by their directories, options\n")
+        try hosted.append(o, "and profiles. Every package its needs lines reach is\n")
+        try hosted.append(o, "read and given to the compiler as\n")
+        try hosted.append(o, "--root=OWNER/NAME=DIR, and a module may import only\n")
+        try hosted.append(o, "its own package, the library and the packages its\n")
+        try hosted.append(o, "package needs. Each program is compiled into\n")
+        try hosted.append(o, "DIR/.landin/build/PROFILE/NAME, PROFILE default\n")
+        try hosted.append(o, "without --profile; a library's modules are checked.\n")
+        try hosted.append(o, "An option given here replaces the profile's and the\n")
+        try hosted.append(o, "package's, and a --root given here is searched first.\n")
+        try hosted.append(o, "Example: refine build\n")
+        try hosted.append(o, "Example: refine build --profile=board app\n")
+    elsif modules.same(command, "fetch") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "DIR, or the working directory, holds the project's\n")
+        try hosted.append(o, "landin.package. Each needs HOST/OWNER/NAME VERSION\n")
+        try hosted.append(o, "line of its packages is fetched with Git from\n")
+        try hosted.append(o, "https://HOST/OWNER/NAME into the user's cache, at\n")
+        try hosted.append(o, "the highest version any package needs within one\n")
+        try hosted.append(o, "major version, and landin.lock records each choice,\n")
+        try hosted.append(o, "its commit and its tree's SHA-256. refine build and\n")
+        try hosted.append(o, "refine test read the trees the lock names and never\n")
+        try hosted.append(o, "fetch. --vendor keeps the trees in DIR/vendor/ too,\n")
+        try hosted.append(o, "which builds then read offline; --update locks the\n")
+        try hosted.append(o, "newest release of each major version; --check writes\n")
+        try hosted.append(o, "nothing, reaches no network, and exits 1 when the\n")
+        try hosted.append(o, "lock or a tree is not what a fetch would leave.\n")
+        try hosted.append(o, "Example: refine fetch\n")
+        try hosted.append(o, "Example: refine fetch --vendor\n")
+        try hosted.append(o, "Example: refine fetch --check\n")
+    elsif modules.same(command, "init") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "Writes a new package named OWNER/NAME into DIR, or the\n")
+        try hosted.append(o, "working directory, which is made when it is not\n")
+        try hosted.append(o, "there: its landin.package, a module greeting/ with a\n")
+        try hosted.append(o, "test beside it, and for a program, the default kind,\n")
+        try hosted.append(o, "a program NAME starting in cmd/NAME. It writes only\n")
+        try hosted.append(o, "files that are not there, and none when one is.\n")
+        try hosted.append(o, "Then refine build builds the program and refine test\n")
+        try hosted.append(o, "runs the test.\n")
+        try hosted.append(o, "Example: refine init me/hello\n")
+        try hosted.append(o, "Example: refine init --kind=library me/words words\n")
+    elsif modules.same(command, "add") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "Adds a needs line to the landin.package in --project's\n")
+        try hosted.append(o, "directory, or the working directory, and then fetches\n")
+        try hosted.append(o, "as refine fetch does, so landin.lock (and a vendor/\n")
+        try hosted.append(o, "refine fetch wrote) hold the new package. A local\n")
+        try hosted.append(o, "package is named by its directory, begun with ./ or\n")
+        try hosted.append(o, "../ and relative to the package's own directory; a\n")
+        try hosted.append(o, "remote one by HOST/OWNER/NAME and a version, the\n")
+        try hosted.append(o, "newest release when none is given. A remote package\n")
+        try hosted.append(o, "already needed takes the version given. Comments and\n")
+        try hosted.append(o, "layout are kept, and when the fetch fails\n")
+        try hosted.append(o, "landin.package is put back as it was, unless it was\n")
+        try hosted.append(o, "changed meanwhile.\n")
+        try hosted.append(o, "Example: refine add ../util\n")
+        try hosted.append(o, "Example: refine add example.com/demo/words v1.2.0\n")
+    elsif modules.same(command, "tree") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "DIR, or the working directory, holds the project's\n")
+        try hosted.append(o, "landin.package. Prints its package, and under each\n")
+        try hosted.append(o, "package the packages its needs lines reach, with the\n")
+        try hosted.append(o, "line as written and the version landin.lock chose; a\n")
+        try hosted.append(o, "package shown before is marked and not repeated. It\n")
+        try hosted.append(o, "reads the project as refine build does, offline.\n")
+        try hosted.append(o, "Example: refine tree\n")
+    elsif modules.same(command, "doc") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "DIR, or the working directory, holds the project's\n")
+        try hosted.append(o, "landin.package. Reads the project as refine build\n")
+        try hosted.append(o, "does, offline, checks every module of its packages\n")
+        try hosted.append(o, "and of each package they need, and writes static\n")
+        try hosted.append(o, "HTML into DIR/.landin/doc: index.html, a page for\n")
+        try hosted.append(o, "each package and each module, listing its public\n")
+        try hosted.append(o, "declarations with their --- doc comments. A doc\n")
+        try hosted.append(o, "comment's [`name`], [`module.name`] or\n")
+        try hosted.append(o, "[`owner/name/module`] links to what it names and\n")
+        try hosted.append(o, "must name a public declaration or a module (L0709);\n")
+        try hosted.append(o, "`name` alone is code and not checked. Nothing is\n")
+        try hosted.append(o, "written when a check fails.\n")
+        try hosted.append(o, "Example: refine doc\n")
+        try hosted.append(o, "Example: refine doc --profile=board app\n")
+    elsif modules.same(command, "completion") then
+        try hosted.append(o, "\n")
+        try hosted.append(o, "To enable completion in the current shell:\n")
+        try hosted.append(o, "  bash: source <(refine completion bash)\n")
+        try hosted.append(o, "  zsh:  autoload -Uz compinit; compinit\n")
+        try hosted.append(o, "        source <(refine completion zsh)\n")
+        try hosted.append(o, "  fish: refine completion fish | source\n")
+    end if
+end guidance
+
+alias_of: (key: []u8) -> (alias: []u8) =
+    if modules.same(key, "--help") then alias = "-h"
+    elsif modules.same(key, "--verbose") then alias = "-v"
+    elsif modules.same(key, "--quiet") then alias = "-q"
+    elsif modules.same(key, "-o") then alias = "--output"
+    else alias = "" end if
+end alias_of
+
+takes_value: (key: []u8) -> (yes: bool) =
+    yes = not modules.among(key, shared_flags) and not modules.among(key, other_flags)
+        and not modules.among(key, "--dry-run --panic-map --keep-asm --check --stdout")
+end takes_value
+
+option_help: (o: hosted.output, command: []u8) -> none ! syntax.no_room =
+    try hosted.append(o, "\nOptions:\n")
+    for i in usize(0)..<lenof stems do
+        key := stems[i]
+        continue when not accepts(command, key)
+        try hosted.append(o, "  ")
+        start := o.used[0]
+        alias := alias_of(key)
+        if modules.same(key, "-o") then
+            try hosted.append(o, "-o, --output")
+        else
+            if lenof alias > 0 then
+                try hosted.append(o, alias)
+                try hosted.append(o, ", ")
+            end if
+            try hosted.append(o, key)
+        end if
+        if takes_value(key) then
+            try hosted.append(o, if modules.same(key, "-L") then " DIR" else " VALUE" end if)
+        end if
+        while o.used[0] - start < 26 do try hosted.append(o, " ") end while
+        try hosted.append(o, descriptions[i])
+        try hosted.append(o, "\n")
+    end for
+    try hosted.append(o, "\nShared options work before or after the command. Values may use\na space or '='. ")
+    try hosted.append(o, if modules.same(command, "run") then "'--' begins the program's arguments; @FILE" else "Use '--' before literal operands; @FILE" end if)
+    try hosted.append(o, " reads\na response file. Single-valued options may be given once.\nOf the shared options, lsp takes only --help.\n")
+end option_help
+
+manual: (host: context, name: []u8) -> none ! failure =
+    o := host.output
+    reference := modules.same(name, "reference")
+    if reference or lenof name == 0 then try overview(host, false) end if
+    for i in usize(0)..<lenof commands do
+        command := commands[i]
+        continue when not reference and not modules.same(name, command)
+        if reference then try hosted.append(o, "\n") end if
+        try hosted.append(o, "usage: refine ")
+        try hosted.append(o, command)
+        if not modules.same(command, "help") then try hosted.append(o, " [options]") end if
+        if lenof operands_of[i] > 0 then
+            try hosted.append(o, " ")
+            try hosted.append(o, operands_of[i])
+        end if
+        try hosted.append(o, "\n\n")
+        try hosted.append(o, summaries[i])
+        try hosted.append(o, "\n")
+        try option_help(o, command)
+        try guidance(o, command)
+    end for
+end manual

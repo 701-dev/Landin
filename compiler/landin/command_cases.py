@@ -56,22 +56,31 @@ def compare(refine, driver, out):
     alias = work / 'dispatcher'
     alias.symlink_to(exe)
     env = os.environ | dict(PATH=f':{tools}::{later}:', LANDIN_REFINE='stale')
+    # Install each image once and use a hard link to switch the active
+    # executable without changing its path or copying it for every pair.
+    images = {'ada': out / 'ada-refine', 'landin': out / 'landin-refine'}
+    shutil.copy2(refine, images['ada'])
+    shutil.copy2(driver, images['landin'])
     failures = []
     count = 0
 
-    def pair(name, args, expected, *, calls=None):
+    def pair(name, args, expected, *, calls=None, shell=False):
         nonlocal count
         count += 1
         folder = out / name
         folder.mkdir()
         (folder / 'arguments.json').write_text(json.dumps(args))
         results = []
-        for label, binary in [('ada', refine), ('landin', driver)]:
+        for label, binary in images.items():
             # One path even for LANDIN_REFINE, listings and refusal messages.
-            shutil.copy2(binary, exe)
+            exe.unlink(missing_ok=True)
+            os.link(binary, exe)
             log = work / 'calls'
             log.write_bytes(b'')
-            result = subprocess.run([alias, *args], cwd=work, env=env, input=b'from stdin\n',
+            command = [alias, *args]
+            if shell:
+                command = [shutil.which('bash'), '--noprofile', '--norc', '-c', args[0]]
+            result = subprocess.run(command, cwd=work, env=env, input=b'from stdin\n',
                                     capture_output=True, timeout=25)
             row = dict(status=str(result.returncode).encode(), stdout=result.stdout,
                        stderr=result.stderr, calls=log.read_bytes())
@@ -93,6 +102,117 @@ def compare(refine, driver, out):
         decoy(place / ('refine-' + name))
     tool = tools / 'refine-demo'
     contribution(tool)
+    # Keep one path for both installations, including the path named in diagnostics.
+    simple = 'public main: () -> (code: i32) = code = 42 end main\n'
+    (work / 'main.ldn').write_text(simple)
+    pair('run-without-library', ['run', 'main.ldn'], 1, calls=0)
+    pair('run-without-startup', ['run', '--root=.', 'main.ldn', '--', ''], 1, calls=0)
+    (work / 'main.ldn').write_text('public main: () -> (code: i32) =\n    mut a: i32 = 1\n    code = a\nend main\n')
+    for style in ('human', 'short', 'json'):
+        pair('run-missing-' + style, ['run', '--diagnostics=' + style, 'main.ldn'], 1, calls=0)
+    (work / 'main.ldn').write_text(simple)
+    for name in ('check compile run test build fetch init add tree doc fmt fix explain lsp '
+                 'version targets completion help').split():
+        pair('manual-' + name, ['help', name], 0, calls=0)
+        pair('flag-' + name, [name, '-h'], 0, calls=0)
+    pair('help-deferred', ['compile', '-Lmissing', '--debug=lines', '--option=x', '--help'], 0)
+    pair('debug-lines', ['compile', '--debug=lines', 'main.ldn'], 1)
+    pair('identify-directory', ['-Lmissing', '--identify'], 2)
+    pair('reference', ['help', 'reference'], 0, calls=0)
+    for shell in ('bash', 'zsh', 'fish'):
+        pair(shell, ['completion', shell], 0, calls=0)
+    # Exercise the generated Bash function, including an empty current word.
+    env['PATH'] = str(exe.parent) + ':' + env['PATH']
+    pair('bash-contribution', ["""source <(refine completion bash)
+COMP_WORDS=(refine demo 'two words' '')
+COMP_CWORD=3
+_refine_complete
+printf '%s\\n' "${COMPREPLY[@]}"
+"""], 0, calls=2, shell=True)
+    calls = json.loads((out / 'bash-contribution/landin.calls').read_text().splitlines()[-1])
+    assert calls[0][1:] == ['--complete', '--', 'two words', '']
+    pair('completion-invalid', ['completion', 'sh'], 2, calls=0)
+    pair('completion-none', ['completion'], 2, calls=0)
+    pair('completion-repeat', ['completion', 'bash', 'bash'], 2, calls=0)
+    pair('verbose-explain', ['-v', 'explain', '--library=' + str(ROOT), '--full', 'D1'], 0)
+    pair('targets', ['targets'], 0, calls=0)
+    pair('target-data', ['targets', '--json'], 0, calls=0)
+    pair('targets-extra', ['targets', 'x'], 2, calls=0)
+    pair('version-alias', ['--version'], 0, calls=0)
+    pair('version-extra', ['--version', 'x'], 2, calls=0)
+    pair('bad-library', ['version', '--library=missing'], 2, calls=0)
+    pair('no-library', ['explain', 'D1', '[0010]'], 1, calls=0)
+    pair('unknown', ['explain', 'L9999'], 2, calls=0)
+    pair('full-only', ['explain', '--full'], 0, calls=0)
+    pair('full-two', ['explain', '--full', 'EXT42', 'EXT43'], 2, calls=0)
+    pair('full-literal', ['explain', '--', '--full', 'EXT42'], 2, calls=0)
+    pair('code-list', ['explain'], 0, calls=0)
+    codes = [line.split()[0] for line in (out / 'code-list/ada.stdout').read_text().splitlines()]
+    pair('all-codes', ['explain', *codes], 0, calls=0)
+    pair('repeat-code', ['explain', 'L0002', 'L0002'], 0, calls=0)
+    pair('quiet-verbose', ['-q', 'version', '-vv'], 2, calls=0)
+    pair('shared', ['-q', '--color=never', 'targets', '--diagnostics', 'json'], 0, calls=0)
+    pair('version-repeat-json', ['version', '--json', '--json'], 2, calls=0)
+    pair('color', ['help', '--color=always', 'typo'], 2, calls=0)
+    pair('bad-color', ['version', '--color=often'], 2, calls=0)
+    pair('bad-style', ['help', '--diagnostics=terse'], 2, calls=0)
+    for i, words in enumerate((['-o', 'x'], ['--emit=asm'], ['--target=y', '-o', 'x'],
+                               ['-o', 'x', '--emit=asm'], ['--debug=none'], ['--root=.'])):
+        pair(f'legacy-{i}', [*words, '--identify'], 2, calls=0)
+        pair(f'legacy-json-{i}', ['--identify', '--diagnostics=json', *words], 2, calls=0)
+    for word in ('linux', 'linuz-x86-64', 'macos-arm64', 'cortex-m7', 'cortex-m99', 'rv32imac', 'esp32'):
+        pair('target-' + word, ['--identify', '--target=' + word], 1, calls=0)
+    for word in ('--targte', '--hel', '--entry', '--report', '-g1', '-O2', '-S', '-V', '--format'):
+        pair('suggest' + word, ['check', word], 2, calls=0)
+    (work / 'request').write_text("help 'compile'\n")
+    pair('response-help', ['@request'], 0, calls=0)
+    (work / 'request').write_text("version --diagnostics=json --no-such\n")
+    pair('response-misuse', ['@request'], 2, calls=0)
+    (work / 'request').write_text("targets --json\n")
+    pair('response-targets', ['@request'], 0, calls=0)
+    (work / 'request').write_text("'unterminated\n")
+    pair('response-invalid', ['@request'], 2, calls=0)
+
+    def installation(state, calls):
+        pair(state + '-help', ['help'], 0)
+        pair(state + '-version', ['version'], 0, calls=calls)
+        pair(state + '-json', ['version', '--json'], 0, calls=calls)
+        info = json.loads((out / (state + '-json') / 'landin.stdout').read_bytes())
+        assert [x['name'] for x in info['split_commands']] == shipped
+        assert {x['state'] for x in info['split_commands']} == {state}
+        assert info['source_digest'] == build_identity.source_digest(ROOT)
+
+    shipped = [name for name, _, _ in build_identity.split_commands(ROOT)]
+    installation('missing', 0)
+    for name in shipped:
+        contribution(splits / ('refine-' + name), codes=[], source_digest='wrong')
+    installation('incompatible', len(shipped))
+    for name in shipped:
+        (splits / ('refine-' + name)).unlink()
+    (library / 'core').mkdir()
+    citations = library / 'citations.txt'
+    for state, data, expected in (
+            ('missing', None, 1), ('unreadable', b'', 1),
+            ('other-format', b'invalid\tformat\n', 1),
+            ('other-sources', b'landin-citations 1\nsource ' + b'0' * 64 +
+             b'\nC\t10\tTitle\ttour.md\tpage\ttext\\nline\nD\t1\tDecision\there\turl\tbody\n', 0),
+            ('readable', (ROOT / 'citations.txt').read_bytes(), 0)):
+        if state == 'unreadable':
+            citations.mkdir()
+        elif data is not None:
+            citations.write_bytes(data)
+        pair('library-info-' + state, ['version', '--json'], 0, calls=0)
+        pair('library-text-' + state, ['version'], 0, calls=0)
+        for style in ('human', 'short', 'json'):
+            pair(f'citation-{state}-{style}', ['explain', '--full', 'd0001', '0010',
+                                              '--diagnostics=' + style], expected, calls=0)
+        if state == 'unreadable':
+            citations.rmdir()
+    pair('explicit-citations', ['explain', '--library=' + str(ROOT), 'D275', '[1590]', 'L0017'], 0)
+    pair('unknown-citations', ['explain', 'D9999', '[9999]'], 2)
+    pair('mixed-citations', ['explain', '--library=absent', 'D1', 'L9999'], 2)
+    citations.unlink()
+    (library / 'core').rmdir()
     pair('literal', ['demo', '', '--help', 'two words', '@missing', '--', 'x'], 17, calls=2)
     pair('completion', ['demo', '--complete', '--', 'part', ''], 17, calls=2)
     pair('signal', ['demo', 'signal'], 143, calls=2)
@@ -185,6 +305,8 @@ def compare(refine, driver, out):
         pair('help-' + name, ['help', name], 0, calls=0)
         pair('invalid-' + name, [name, '--invalid-option'], 2, calls=0)
     (out / 'splits.json').write_text(json.dumps(identities, indent=2))
+    contribution(tool)
+    installation('compatible', 0)
     pair('installed-help', ['help'], 0)
     if failures:
         raise SystemExit(f'{len(failures)} of {count} failed: {failures}')

@@ -297,6 +297,16 @@ escape: (self: ptr mut reader) -> (scalar: u32) ! data.refused =
     inc self.val.at
 end escape
 
+--  Return zero for an ill-formed or incomplete scalar at a non-ASCII
+--  byte. The reader refuses it and the lossy writer advances one byte.
+multibyte_width: (source: []u8, at: usize) -> (width: usize) =
+    b := source[at]
+    width = if b < 224 then 2 elsif b < 240 then 3 else 4 end if
+    if width > lenof source - at or not words.valid(source[at..<at + width]) then
+        width = 0
+    end if
+end multibyte_width
+
 string_value: (self: ptr mut reader, decode: bool) -> (value: []u8 from self) ! data.refused =
     try expect(self, u8('"'))
     start := self.val.at
@@ -304,7 +314,7 @@ string_value: (self: ptr mut reader, decode: bool) -> (value: []u8 from self) ! 
     mut used: usize = 0
     loop do
         if self.val.at == lenof self.val.source or
-          (has(self, u8('\\')) and self.val.at + 1 == lenof self.val.source) then
+            (has(self, u8('\\')) and self.val.at + 1 == lenof self.val.source) then
             self.val.issue = (reason: "a string is not closed", offset: start - 1)
             fail data.refused
         end if
@@ -340,9 +350,8 @@ string_value: (self: ptr mut reader, decode: bool) -> (value: []u8 from self) ! 
         else
             mut width: usize = 1
             if b >= 128 then
-                width = if b < 224 then 2 elsif b < 240 then 3 else 4 end if
-                if width > lenof self.val.source - self.val.at or
-                  not words.valid(self.val.source[self.val.at..<self.val.at + width]) then
+                width = multibyte_width(self.val.source, self.val.at)
+                if width == 0 then
                     self.val.issue = (reason: "not UTF-8", offset: self.val.at)
                     fail data.refused
                 end if
@@ -615,22 +624,40 @@ separate: (self: ptr mut writer, is_key: bool) -> none ! data.refused | data.ful
     self.val.first = false
 end separate
 
-quoted: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
-    fail data.refused when not words.valid(value)
+quoted: (self: ptr mut writer, value: []u8, lossy: bool) -> none ! data.refused | data.full =
+    fail data.refused when not lossy and not words.valid(value)
     hex: []u8 = "0123456789abcdef"
     try put(self, u8('"'))
-    for b in value do
-        if b < 0x20 then
-            try put_all(self, "\\u00")
-            try put(self, hex[usize(b / 16)])
-            try put(self, hex[usize(b % 16)])
+    mut at: usize = 0
+    while at < lenof value do
+        b := value[at]
+        if lossy and b >= 128 then
+            width := multibyte_width(value, at)
+            if width > 0 then
+                try put_all(self, value[at..<at + width])
+                at += width
+                continue
+            end if
+            try put_all(self, "\\ufffd")
+        elsif b < 0x20 then
+            if lossy and b == 8 then try put_all(self, "\\b")
+            elsif lossy and b == 9 then try put_all(self, "\\t")
+            elsif lossy and b == 10 then try put_all(self, "\\n")
+            elsif lossy and b == 12 then try put_all(self, "\\f")
+            elsif lossy and b == 13 then try put_all(self, "\\r")
+            else
+                try put_all(self, "\\u00")
+                try put(self, hex[usize(b / 16)])
+                try put(self, hex[usize(b % 16)])
+            end if
         else
             if b == u8('"') or b == u8('\\') then
                 try put(self, u8('\\'))
             end if
             try put(self, b)
         end if
-    end for
+        inc at
+    end while
     try put(self, u8('"'))
 end quoted
 
@@ -677,7 +704,7 @@ end write_end_list
 --- Write a UTF-8 member name.
 public write_key: (self: ptr mut writer, name: []u8) -> none ! data.refused | data.full =
     try separate(self, true)
-    try quoted(self, name)
+    try quoted(self, name, false)
     try put(self, u8(':'))
     self.val.keyed = true
 end write_key
@@ -685,8 +712,15 @@ end write_key
 --- Write UTF-8 text with JSON escapes.
 public write_text: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
     try separate(self, false)
-    try quoted(self, value)
+    try quoted(self, value, false)
 end write_text
+
+--- Write a string with short control escapes, replacing each byte that
+--- cannot start a valid UTF-8 scalar with the JSON escape \ufffd.
+public write_text_lossy: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    try separate(self, false)
+    try quoted(self, value, true)
+end write_text_lossy
 
 put_digits: (self: ptr mut writer, value: u64) -> none ! data.full =
     mut digits: [20]u8 = zeroed

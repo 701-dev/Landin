@@ -3096,11 +3096,14 @@ tool fixed lets a comparison isolate what each driver looks up, runs
 and passes to the tool.
 
 The [independent build](../../compiler/landin/driver_cases.py) reads
-the same [list](../../compiler/ada/split-commands.json) and computes
-the same bootstrap source digest as the Ada build. It supplies both
-as a generated source beside the native entry in the compilation.
-This digest checks compatibility with the current split executables.
-Record the Landin source revision and binary hash separately.
+the same [list](../../compiler/ada/split-commands.json) and description
+format as the Ada build. It generates a Landin source file beside the
+native entry with those values, the build identity and the catalogue
+explanations and examples. The bootstrap digest checks compatibility
+with the four split executables and the installed citations. Record
+the Landin source revision and binary hash separately. Build both
+executables from the same clean revision in the same pinned shell.
+Use the build tree path below so the trial can identify the release mode.
 
 From the checkout root in the pinned Linux x86-64 shell, with a built
 Ada compiler and all four split executables beside it, run
@@ -3141,9 +3144,9 @@ simultaneously open objects the independent driver refuses the tool.
 These are limits of the trial. The two comparison scripts run by hand.
 
 A separate replay of the reviewer's 277 probes matched 265, up from
-239. The remaining twelve differences involve the built-in help,
-explanation and version commands. For example, the trial still calls
-`help` unknown for `refine help help` and cannot explain `L0002`.
+239. The twelve differences at that revision involved the built-in
+help, explanation and version commands. For example, the trial then
+called `help` unknown for `refine help help` and could not explain `L0002`.
 
 A local `scripts/package.sh` archive held the independent driver,
 the four Ada commands, the library and citations. Its Nix interpreter
@@ -3161,3 +3164,36 @@ each dispatcher. The four transcripts matched after replacing only the
 two session output directory names. These runs establish the boundary
 with the existing tools. They do not measure a Landin implementation of
 the tools, the language server or the project commands.
+
+### Built-in commands and diagnostics
+
+At `fcd89c3814da`, the two commands [above](#installed-and-contributed-commands)
+matched 158 driver pairs and 226 command pairs on Linux x86-64.
+The command cases compare status, both streams and tool calls through
+one installed path. They cover both ways of asking for each command's
+help, the reference, the 162 catalogue explanations, response files,
+invalid requests and suggestions. They compare the completion definitions
+for three shells and run the Bash function with a contribution, a word
+containing a space and an empty final word.
+
+Help and both version formats agree with all four tools installed,
+all missing and all reporting another source digest. The version call
+logs contain no contribution. The JSON comparison includes revision,
+source digest, dirty state, build mode, host triplet and tool paths.
+Separate installations exercise missing, unreadable, wrong-format,
+mismatched and matching citations. The trial reads up to 8 MiB of
+citation data. Short and JSON diagnostics share a limit of 16,384
+labels per invocation and 4 MiB for their stored strings. Exceeding
+either limit discards the report and returns `no_room`. Human output
+does not use this storage.
+
+The driver pairs cover human, short and JSON diagnostics, a verbose
+source trace, warning policy order and exact edits for L0326 and L0349.
+The driver and stack reports call `json.write_text_lossy`. A source
+name containing byte `ff` yields `\ufffd` in the label's `path` and
+the original byte in `path_hex`. The [stack report controls](../../compiler/landin/stack_reports_cases.py)
+check replacement and escaping together in a routine name.
+A denied warning leaves a prior assembly file intact and stops a run.
+When the Linux startup library is missing, the driver reports L0500
+and keeps the location of a following warning. These samples do not
+establish agreement on every repair or external tool trace.

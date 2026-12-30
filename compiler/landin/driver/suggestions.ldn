@@ -1,0 +1,140 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+import core/text/scanning
+
+--  As for a misspelled declaration, break ties by prefix, then spelling.
+closest: (word: []u8, names: [][]u8, option_name: bool) -> (best: []u8 from names) ! syntax.no_room =
+    best = ""
+    mut bound := lenof word / 3
+    if bound == 0 then bound = 1 end if
+    mut head := bound + 1
+    mut rows: [256]usize = zeroed
+    for name in names do
+        continue when option_name and not compilation_option(name)
+        continue when lenof word > lenof name + bound or lenof name > lenof word + bound
+        distance := scanning.alignment_distance(word, name, rows) else begin fail syntax.no_room end
+        continue when distance > bound or distance >= lenof name or distance >= lenof word
+        mut prefix := distance
+        if lenof word < lenof name then
+            prefix = (scanning.alignment_distance(word, name[0..<lenof word], rows) else begin fail syntax.no_room end)
+        end if
+        if distance < bound or prefix < head or (prefix == head and modules.before(name, best)) then
+            best = name
+            bound = distance
+            head = prefix
+        end if
+    end for
+end closest
+
+compilation_option: (name: []u8) -> (yes: bool) =
+    yes = modules.among(name, "--help --identify") or (accepts("compile", name)
+        and not modules.among(name, "--verbose --quiet --color --diagnostics --dry-run --depfile --warnings --warn --allow --deny"))
+end compilation_option
+
+offered: (o: hosted.output, candidates: [][]u8) -> none ! syntax.no_room =
+    return when lenof candidates == 0
+    try hosted.append(o, "; did you mean ")
+    for i in usize(0)..<lenof candidates do
+        if i > 0 then try hosted.append(o, if i + 1 == lenof candidates then " or " else ", " end if) end if
+        try hosted.append(o, candidates[i])
+    end for
+    try hosted.append(o, "?")
+end offered
+
+unknown_option: (o: hosted.output, word: []u8, stem: []u8) -> none ! failure =
+    try hosted.append(o, "error[L0002]: unknown option: ")
+    try hosted.append(o, word)
+    mut answer: [3][]u8 = [3 of ""]
+    mut count: usize = 1
+    if modules.among(stem, "--version -V") then answer[0] = "--identify"
+    elsif modules.same(stem, "-g0") then answer[0] = "--debug=none"
+    elsif modules.same(stem, "-g1") then answer[0] = "--debug=lines"
+    elsif lenof stem >= 2 and modules.same(stem[0..<2], "-g") then answer[0] = "--debug=full"
+    elsif modules.among(stem, "-S -c") then answer[0] = "--emit=asm"
+    elsif modules.same(stem, "--format") then answer[0] = "`refine fmt --check` (checking needs no option)"
+    elsif lenof stem >= 2 and modules.same(stem[0..<2], "-O") then answer[0] = "--optimize"
+    else
+        mut names: [49][]u8 = [of ""]
+        for i in usize(0)..<lenof stems do names[i] = stems[i] end for
+        names[lenof stems] = "--identify"
+        answer[0] = try closest(stem, names, true)
+        if lenof answer[0] == 0 then
+            count = 0
+            if lenof stem >= 5 and modules.same(stem[0..<2], "--") then
+                part := stem[2..<lenof stem]
+                for name in stems do
+                    continue when not compilation_option(name) or lenof name <= lenof stem
+                    for i in usize(2)..lenof name - lenof part do
+                        continue when name[i - 1] <> 45 or not modules.same(name[i..<i + lenof part], part)
+                        if i + lenof part == lenof name or name[i + lenof part] == 45 then
+                            answer[count] = name
+                            inc count
+                            break
+                        end if
+                    end for
+                    break when count == 3
+                end for
+            end if
+        end if
+    end if
+    try offered(o, answer[0..<count])
+    try usage_tail(o, "", "")
+end unknown_option
+
+target_hint: (o: hosted.output, name: []u8) -> none ! syntax.no_room =
+    mut matches: [15][]u8 = [of ""]
+    mut n: usize = 0
+    mut choice: []u8 = ""
+    for target in described do
+        for level in levels_of(target) do
+            if modules.same(target, "cortex-m0") and modules.among(name, core_names(level)) then
+                try hosted.append(o, "; Cortex-M cores share one target, so for ")
+                try hosted.append(o, name)
+                try hosted.append(o, " use --target=cortex-m0 --level=")
+                try hosted.append(o, level)
+                return
+            end if
+            if modules.same(level, name) or (lenof level == lenof target + 1 + lenof name and
+              modules.same(level[0..<lenof target], target) and level[lenof target] == 45 and modules.same(level[lenof target + 1..<lenof level], name)) then
+                continue when n > 0 and not modules.same(choice, level)
+                choice = level
+                matches[n] = target
+                inc n
+                break
+            end if
+        end for
+    end for
+    if n > 0 then
+        try hosted.append(o, "; ")
+        try hosted.append(o, choice)
+        try hosted.append(o, " is a level, not a target: use --level=")
+        try hosted.append(o, choice)
+        try hosted.append(o, if n == 1 then " with --target=" else " with one of the targets " end if)
+        try list_levels(o, matches[0..<n])
+        return
+    end if
+    if lenof name >= 8 and modules.same(name[0..<8], "cortex-m") then
+        try hosted.append(o, "; no Cortex-M core of that name is supported: --target=cortex-m0 covers cortex-m0 (--level=armv6-m), cortex-m0plus (--level=armv6-m), cortex-m3 (--level=armv7-m), cortex-m4 (--level=armv7e-m), cortex-m7 (--level=armv7e-m) and cortex-m33 (--level=armv8-m.main)")
+        return
+    end if
+    mut bytes: [64]u8 = zeroed
+    mut asked := name
+    if lenof name >= 5 and lenof name < lenof bytes and modules.same(name[0..<5], "macos") then
+        (mem.copy(bytes, "darwin") else begin fail syntax.no_room end)
+        (mem.copy(bytes[6..<lenof bytes], name[5..<lenof name]) else begin fail syntax.no_room end)
+        asked = bytes[0..<lenof name + 1]
+    end if
+    matches[0] = try closest(asked, described, false)
+    if lenof matches[0] > 0 then n = 1
+    else
+        for target in described do
+            if lenof target > lenof asked and target[lenof asked] == 45 and modules.same(target[0..<lenof asked], asked) then
+                matches[n] = target
+                inc n
+            end if
+        end for
+    end if
+    try offered(o, matches[0..<n])
+end target_hint

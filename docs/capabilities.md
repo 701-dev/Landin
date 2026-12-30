@@ -1417,6 +1417,8 @@ module, and no `core` module is in an import cycle or reaches half of
   `core/cbor` and `core/msgpack`. All three read and write the shared
   value types, subject to the [format limits](library.md).
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
+  Its [lossy text writer](library.md#corejson) escapes each invalid byte
+  as `\ufffd`. The ordinary writer still refuses malformed UTF-8.
   `core/yaml` sends plain-text block mappings and sequences to a
   `data.writer` and reports the position of unsupported syntax.
   `core/protobuf` reads and writes wire fields and lets a relay preserve
@@ -2583,11 +2585,13 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. On Linux x86-64 its 117
+the Landin stages in a separate executable. On Linux x86-64 its 158
 paired cases exercise option handling, `check`, `compile` and `run`.
 They cover imports of `core/text`, `core/io`, `core/math` and
-`hosted/blocking`, the L0326 warning, failed links, cancellation
-and cleanup. The cases compare
+`hosted/blocking`, failed links, cancellation and cleanup. They check
+warning selection, suppression and promotion, including the exact edits
+for L0326 and L0349. Denying a warning keeps the previous output intact
+and stops `run` before it starts a program. The cases compare
 Linux x86-64 and Arm64 assembly and reports and execute programs on
 x86-64. Across all [1,612 negative fixtures](../roadmap/inputs/backends.md#comparing-all-negative-reports),
 the two drivers agree on status, diagnostic codes and complete reports.
@@ -2614,8 +2618,13 @@ stack traps, the selected panic handler and frame clearing on return.
 Both drivers also pass [all 57 native ABI fixtures](../roadmap/inputs/backends.md#independent-abi-execution-and-fixture-parity)
 in 246 executions with C peers. These Linux x86-64 runs cover all
 four shared fixture groups.
-The [command dispatcher](../roadmap/inputs/backends.md#installed-and-contributed-commands)
-also matches 84 installed and contributed command cases. It looks up
+The [command dispatcher](../roadmap/inputs/backends.md#built-in-commands-and-diagnostics)
+also matches 226 command cases. It prints help for all 18 commands,
+the CLI reference, version and target information, and completion
+definitions for Bash, Zsh and Fish. It explains catalogue codes from
+the build and reads decisions and numbered paragraphs from the
+installed library. Version probes only the four shipped tools.
+The [dispatcher](../roadmap/inputs/backends.md#installed-and-contributed-commands) looks up
 each shipped tool under `libexec/landin`, checks its description and
 bootstrap source digest, and finds contributed tools on `PATH`. It can
 list them, forward help and route a diagnostic prefix to its sole

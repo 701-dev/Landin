@@ -1,0 +1,280 @@
+import compiler/landin/sources
+import core/sort
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+
+row_text: (o: hosted.output, item: explanation, detail: bool) -> none ! syntax.no_room =
+    mut code: usize = 0
+    for ch in item.code[1..<5] do code = code * 10 + usize(ch - 48) end for
+    row := diagnostics.lookup(code)
+    try hosted.append(o, item.code)
+    try hosted.append(o, if row.retired <> 0 then "  retired  " elsif row.warning <> 0 then "  warning  " else "  error    " end if)
+    n := diagnostics.rule_text(code, o.bytes[o.used[0]..<lenof o.bytes])
+    fail syntax.no_room when n > lenof o.bytes - o.used[0]
+    o.used[0] += n
+    try hosted.append(o, "\n")
+    return when not detail
+    try hosted.append(o, "\n")
+    try hosted.append(o, item.prose)
+    try hosted.append(o, "\n")
+    if lenof item.example > 0 then
+        try hosted.append(o, "\nFor example:\n\n")
+        mut at: usize = 0
+        while at < lenof item.example do
+            stop := at + mem.find(item.example[at..<lenof item.example], 10)
+            break when stop == lenof item.example
+            if stop > at then try hosted.append(o, "    ") end if
+            try hosted.append(o, item.example[at..<stop + 1])
+            at = stop + 1
+        end while
+    end if
+    if lenof item.fixture > 0 then
+        try hosted.append(o, "\n")
+        try hosted.append(o, item.fixture)
+    end if
+end row_text
+
+citation_number: (word: []u8) -> (digits: []u8 from word) =
+    digits = ""
+    size := lenof word
+    return when size == 0
+    if word[0] == 68 or word[0] == 100 then
+        return when size < 2 or size > 5
+        digits = word[1..<size]
+    elsif size == 6 and word[0] == 91 and word[5] == 93 then digits = word[1..<5]
+    elsif size == 4 then digits = word
+    end if
+    for c in digits do
+        if c < 48 or c > 57 then digits = "" return end if
+    end for
+end citation_number
+
+--  Only the three escapes written in citations.txt change the field.
+plain: (o: hosted.output, field: []u8) -> none ! syntax.no_room =
+    mut at: usize = 0
+    while at < lenof field do
+        stop := at + mem.find(field[at..<lenof field], 92)
+        try hosted.append(o, field[at..<stop])
+        return when stop == lenof field
+        at = stop + 1
+        if at < lenof field and (field[at] == 110 or field[at] == 116 or field[at] == 92) then
+            try hosted.append(o, if field[at] == 110 then "\n" elsif field[at] == 116 then "\t" else "\\" end if)
+            inc at
+        else try hosted.append(o, "\\") end if
+    end while
+end plain
+
+looked_in: (host: context) -> none ! syntax.no_room =
+    o := host.errors
+    mut bytes: [8192]u8 = zeroed
+    reply := host.fs.request(files.executable_directory, "", "", 0, bytes)
+    if reply.status <> files.ok or reply.size == 0 then
+        try hosted.append(o, "refine could not tell which directory it was started from")
+        return
+    end if
+    try hosted.append(o, "refine looked in ")
+    prefix := parent(bytes[0..<reply.size])
+    if prefix == 0 then
+        try hosted.append(o, "no prefix above ")
+        try hosted.append(o, bytes[0..<reply.size])
+        return
+    end if
+    try hosted.append(o, bytes[0..<prefix])
+    try hosted.append(o, "/lib/landin")
+    mut top := prefix
+    for i in usize(1)..<6 do
+        top = parent(bytes[0..<top])
+        return when top == 0
+    end for
+    try hosted.append(o, " and in ")
+    try hosted.append(o, bytes[0..<top])
+    try hosted.append(o, ", the checkout a build tree's refine is in")
+end looked_in
+
+unread: (host: context, t: citation_table) -> none ! syntax.no_room =
+    o := host.errors
+    try hosted.append(o, "error[L0003]: explain reads constructs and decisions from ")
+    if lenof t.path == 0 then
+        try hosted.append(o, "citations.txt in its library, and no library was found: ")
+        try looked_in(host)
+        try hosted.append(o, "; name the library's directory with --library=DIR")
+    elsif modules.same(t.state, "other-format") then
+        try hosted.append(o, t.path)
+        try hosted.append(o, ", which is written for another refine: its first line is `")
+        for i in usize(0)..<lenof t.content do
+            c := t.content[i]
+            break when i >= 60 or c == 10
+            if c >= 32 and c <= 126 then try hosted.append(o, t.content[i..<i + 1]) end if
+        end for
+        try hosted.append(o, "` and this refine reads `landin-citations 1`; install the citations.txt this refine came with")
+    else
+        try hosted.append(o, t.path)
+        try hosted.append(o, if modules.same(t.state, "missing") then ", which is not there" else ", which cannot be read" end if)
+        try hosted.append(o, "; install the citations.txt this refine came with, or name a library that holds it with --library=DIR")
+    end if
+    try hosted.append(o, "; ")
+end unread
+
+mismatch: (host: context, t: citation_table) -> none ! syntax.no_room =
+    o := host.errors
+    digest := citation_digest(t.content)
+    try hosted.append(o, "warning[L0017]: ")
+    try hosted.append(o, t.path)
+    if lenof digest == 0 then try hosted.append(o, " names no compiler sources it was generated from")
+    else
+        try hosted.append(o, " was generated from compiler sources ")
+        try hosted.append(o, short_digest(digest))
+    end if
+    try hosted.append(o, ", and this refine was built from compiler sources ")
+    try hosted.append(o, short_digest(host.build.digest))
+    if modules.same(host.build.revision, "unknown") then try hosted.append(o, " outside a git checkout")
+    else
+        try hosted.append(o, " at revision ")
+        try hosted.append(o, short_digest(host.build.revision))
+        if host.build.dirty then try hosted.append(o, " with uncommitted edits") end if
+    end if
+    try hosted.append(o, ", so what it says of a construct or a decision may be another revision's; install the citations.txt this refine came with, or regenerate a checkout's with python3 check.py --generate\n")
+end mismatch
+
+citation: (host: context, t: citation_table, decision: bool, digits: []u8, full: bool) -> (status: i32) ! syntax.no_room =
+    mut first: usize = 0
+    while first + 1 < lenof digits and digits[first] == 48 do inc first end while
+    number := digits[first..<lenof digits]
+    mut bytes: [16]u8 = zeroed
+    mut used: [1]usize = zeroed
+    key: hosted.output = (bytes: bytes[0..<16], used: used[0..<1])
+    try hosted.append(key, if decision then "D\t" else "C\t" end if)
+    try hosted.append(key, number)
+    try hosted.append(key, "\t")
+    mut fields: [4][]u8 = [4 of ""]
+    available := modules.among(t.state, "readable other-sources")
+    if available then
+        data := t.content
+        mut at: usize = lenof citation_header
+        while at < lenof data do
+            stop := at + mem.find(data[at..<lenof data], 10)
+            if stop - at >= used[0] and modules.same(data[at..<at + used[0]], bytes[0..<used[0]]) then
+                at += used[0]
+                for i in usize(0)..<4 do
+                    last := at + mem.find(data[at..<stop], 9)
+                    fields[i] = data[at..<last]
+                    break when last == stop
+                    at = last + 1
+                end for
+                break
+            end if
+            at = stop + 1
+        end while
+    end if
+    known := lenof fields[0] > 0
+    o := if known then host.output else host.errors end if
+    if not available then try unread(host, t)
+    elsif not known then try hosted.append(o, if decision then "error[L0002]: no decision is numbered " else "error[L0002]: no construct is numbered " end if)
+    end if
+    if decision then
+        try hosted.append(o, "D")
+        try hosted.append(o, number)
+    else
+        try hosted.append(o, "[")
+        try hosted.append(o, digits)
+        try hosted.append(o, "]")
+    end if
+    if not available then
+        status = 1
+        try hosted.append(o, if decision then " is a decision in spec.md's register, https://www.701.dev/spec.html\n"
+            else " is a paragraph of tour.md or spec.md, https://www.701.dev/tour.html and https://www.701.dev/spec.html\n" end if)
+    elsif not known then
+        status = 2
+        try hosted.append(o, if decision then " in spec.md's register\n" else " in tour.md or spec.md\n" end if)
+    else
+        status = 0
+        for i in usize(0)..<3 do
+            try hosted.append(o, "  ")
+            if decision and i == 1 then try hosted.append(o, "spec.md, ") end if
+            try plain(o, fields[i])
+            try hosted.append(o, "\n")
+        end for
+        if full and lenof fields[3] > 0 then
+            try hosted.append(o, "\n")
+            try plain(o, fields[3])
+            try hosted.append(o, "\n")
+        end if
+    end if
+end citation
+
+explain: (host: context, named: []u8, words: [][]u8, full: bool) -> (status: i32) ! failure =
+    o := host.output
+    status = 0
+    if lenof words == 0 then
+        for item in host.explanations do try row_text(o, item, false) end for
+        return
+    end if
+    mut data: [8388608]u8 = zeroed
+    mut bytes: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    mut t: citation_table = (root: "", path: "", content: "", state: "")
+    mut loaded := false
+    for word in words do
+        if o.used[0] > 0 then try hosted.append(o, "\n") end if
+        digits := citation_number(word)
+        if lenof digits > 0 then
+            if not loaded then
+                loaded = true
+                if lenof named == 0 then used[0] = try locate(host.fs, bytes)
+                else try hosted.append(path, named) end if
+                t = try read_citations(host, path, data)
+                if modules.same(t.state, "other-sources") then try mismatch(host, t) end if
+            end if
+            result := try citation(host, t, word[0] == 68 or word[0] == 100, digits, full)
+            if result > status then status = result end if
+            continue
+        end if
+        mut found := false
+        for item in host.explanations do
+            continue when not modules.same(item.code, word)
+            try row_text(o, item, true)
+            found = true
+            break
+        end for
+        if not found then
+            status = 2
+            try hosted.append(host.errors, "error[L0002]: no catalogue row holds the code: ")
+            if word[0] == 45 or modules.among(word, "fmt explain lsp") then try hosted.append(host.errors, "./") end if
+            try hosted.append(host.errors, word)
+            try hosted.append(host.errors, "\n")
+        end if
+    end for
+    if status <> 0 then o.used[0] = 0 end if
+end explain
+
+--  Human locationless diagnostics sort by severity, code and message.
+--  Short and JSON retain request order.
+earlier_answer: (data: []u8, a: sources.span, b: sources.span) -> (yes: bool) =
+    yes = modules.before(data[a.first..<a.limit], data[b.first..<b.limit])
+end earlier_answer
+
+sort_answers: (o: hosted.output) -> none ! syntax.no_room =
+    mut spans: [8193]sources.span = zeroed
+    mut data: [4194304]u8 = zeroed
+    n := o.used[0]
+    mem.copy(data, o.bytes[0..<n]) else begin fail syntax.no_room end
+    mut count: usize = 0
+    mut at: usize = 0
+    while at < n do
+        mut stop := line_end(data[0..<n], at)
+        if stop < n then inc stop end if
+        fail syntax.no_room when count == lenof spans
+        spans[count] = (first: at, limit: stop)
+        inc count
+        at = stop
+    end while
+    view: []u8 = data[0..<n]
+    sort.sort_by(spans[0..<count], view, earlier_answer)
+    o.used[0] = 0
+    for span in spans[0..<count] do try hosted.append(o, data[span.first..<span.limit]) end for
+end sort_answers

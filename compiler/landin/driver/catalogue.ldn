@@ -39,6 +39,10 @@ owners: (key: []u8) -> (names: []u8) =
 end owners
 
 accepts: (command: []u8, key: []u8) -> (yes: bool) =
+    if modules.same(command, "lsp") then
+        yes = modules.among(key, "--help -h --stdio")
+        return
+    end if
     yes = modules.among(key, shared_flags) or modules.among(key, "--color --diagnostics")
         or modules.among(command, owners(key))
 end accepts
@@ -109,10 +113,9 @@ unknown: (o: hosted.output, name: []u8, args: [][]u8, suggested: []u8) -> none !
     try usage_tail(o, "", "")
 end unknown
 
---  Usage diagnostics have a single locationless primary label.
 json_text: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
     mut w := json.write(o.bytes[o.used[0]..<lenof o.bytes])
-    json.write_text(addr w, s) else begin fail syntax.no_room end
+    json.write_text_lossy(addr w, s) else begin fail syntax.no_room end
     o.used[0] += json.written(addr w)
 end json_text
 
@@ -126,17 +129,3 @@ usage_style: (args: [][]u8) -> (style: []u8 from args) =
         end if
     end for
 end usage_style
-
-usage_json: (o: hosted.output, scratch: []mut u8) -> none ! syntax.no_room =
-    prefix: []u8 = "error[L0002]: "
-    n := o.used[0]
-    return when n <= lenof prefix or not modules.same(o.bytes[0..<lenof prefix], prefix)
-    mem.copy(scratch, o.bytes[0..<n]) else begin fail syntax.no_room end
-    message := scratch[lenof prefix..<n - 1]
-    o.used[0] = 0
-    try hosted.append(o, "{\"schema\":1,\"kind\":\"diagnostic\",\"code\":\"L0002\",\"severity\":\"error\",\"message\":")
-    try json_text(o, message)
-    try hosted.append(o, ",\"line\":1,\"byte_column\":1,\"labels\":[{\"path\":null,\"path_hex\":\"\",\"first_byte\":0,\"last_byte\":0,\"message\":")
-    try json_text(o, message)
-    try hosted.append(o, ",\"primary\":true}],\"notes\":[],\"fixes\":[]}\n")
-end usage_json

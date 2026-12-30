@@ -166,6 +166,9 @@ write_advice: (w: checking.table, errors: hosted.output, snap: sources.snapshot,
         n = diagnostics.label(out, n, snap, item.anchor, item.after, "")
         n = diagnostics.put(out, n, "  = note: D251: removing this declaration leaves the program's meaning unchanged\n")
         if removable(snap, item) then
+            position := (sources.position(snap, item.first) else begin fail syntax.no_room end)
+            line := (sources.line_span(snap, position.line) else begin fail syntax.no_room end)
+            diagnostics.exact_edit(line.first, line.limit, "")
             n = diagnostics.put(out, n, "  = help: remove unused `")
             n = diagnostics.put(out, n, name)
             n = diagnostics.put(out, n, "`\n")

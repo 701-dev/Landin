@@ -26,6 +26,39 @@ FIXTURES = ROOT / 'compiler/tests/fixtures'
 CONSTANT = 'runtime/constant-return-exits-with-its-code'
 
 
+def metadata(path, mode):
+    """Use the bootstrap build inputs and the same documented explanation sources."""
+    sys.path.insert(0, str(ROOT))
+    import check
+    revision, digest, dirty, mode, version = build_identity.identity(ROOT, mode)
+    triplet = subprocess.check_output(['gcc', '-dumpmachine'], text=True).strip()
+    names = ' '.join(name for name, _, _ in build_identity.split_commands(ROOT))
+    external = ROOT / 'compiler/ada/src/driver/landin-commands-external.ads'
+    protocol, = re.findall(r'Description_Format\s*:\s*constant String := "([^"]+)";',
+                           external.read_text())
+    fields = dict(shipped=names, protocol=protocol, digest=digest, revision=revision, mode=mode,
+                  release=version, triplet=triplet)
+    sections, problems = check.explanation_sections()
+    if problems:
+        raise ValueError(problems)
+    rows = check.catalogue_rows()
+    lines = ['import compiler/landin/driver', '', 'identity: driver.identity = (']
+    for key, value in fields.items():
+        lines.append(f'    {key}: {json.dumps(value)},')
+    lines += [f'    dirty: {str(dirty).lower()})', '',
+              f'explanations: [{len(rows)}]driver.explanation = [']
+    for row in rows:
+        code = row['code']
+        _, prose, example = sections[code]
+        sample = check.EXPLANATION_FIXTURES.get(code)
+        fixture = check.fixture_example_text(sample[1]) if sample else ''
+        values = dict(code=code, prose=prose, example=example, fixture=fixture)
+        lines.append('    (' + ', '.join(f'{k}: {json.dumps(v, ensure_ascii=False)}'
+                                         for k, v in values.items()) + '),')
+    lines[-1] = lines[-1][:-1] + ']'
+    path.write_text('\n'.join(lines) + '\n')
+
+
 def build(refine, out):
     # Link only the platform primitives already used by the host probes.
     names = ('file_identity', 'format_replace', 'executable', 'publication',
@@ -39,10 +72,8 @@ def build(refine, out):
     subprocess.run(['ar', 'rcs', out / 'libhostfiles.a', *objects], check=True)
     # The split tools still come from the bootstrap build. Pin the
     # compatibility check to this checkout, never to a tool found at run time.
-    names = ' '.join(name for name, _, _ in build_identity.split_commands(ROOT))
-    identity = out / 'splits.ldn'
-    identity.write_text(f'split_names: []u8 = "{names}"\n'
-                        f'split_digest: []u8 = "{build_identity.source_digest(ROOT)}"\n')
+    identity = out / 'identity.ldn'
+    metadata(identity, 'release' if 'release' in Path(refine).parts else 'debug')
     exe = out / 'independent'
     subprocess.run([*lane_refine.command(refine, 'compile'), '--root=.', '--library=.',
                     '--link=libc', '-L', out, 'compiler/landin/native_driver/main.ldn', identity, '-o', exe],
@@ -178,6 +209,32 @@ end start
     code = a
 end main
 """
+    diagnostics = b"""public main: () -> (code: i32) =
+    mut value: i32 = 1
+    unused: i32 = 42
+    code = value - 1
+end main
+"""
+    for style in ('human', 'short', 'json'):
+        flags = ['--diagnostics=' + style]
+        for name, rules, status in (
+                ('base', [], 0), ('all', ['--warnings=all'], 0),
+                ('none', ['--warnings=none'], 0),
+                ('last', ['--warn=L0326', '--warnings=none', '--deny=all',
+                          '--allow=all', '--warn=L0349'], 0),
+                ('promote', ['--warnings=none', '--deny=L0326'], 1),
+                ('deny', ['--deny=all'], 1), ('invalid', ['--allow=L0002'], 2)):
+            yield f'warning-{name}-{style}', ['check', *base, *flags, *rules, 'main.ldn'], diagnostics, status
+        for name in ('r491-match-extra-paren', 'r491-public-import'):
+            yield f'located-{name}-{style}', ['check', *base, *flags, 'main.ldn'], source('negative/' + name), 1
+        yield 'verbose-' + style, ['check', *base, *flags, '-vv', 'main.ldn'], simple, 0
+        yield 'missing-' + style, ['check', *base, *flags, 'missing.ldn'], simple, 1
+        yield 'denied-' + style, [*asm, *flags, '--deny=all'], diagnostics, 1
+    yield 'lossy-path', ['check', *base, '--diagnostics=json', os.fsdecode(b'bad-\xff.ldn')], warning, 0
+    yield 'verbose-static', ['check', '-v', library, 'main.ldn'], simple, 0
+    yield 'denied-run', ['run', *base, '--deny=all', 'main.ldn'], diagnostics, 1
+    yield 'denied-color', ['check', *base, '--color=always', '--deny=all', 'main.ldn'], diagnostics, 1
+    yield 'quiet', ['check', *base, '--quiet', 'main.ldn'], diagnostics, 0
     yield 'unwritten', ['run', *base, 'main.ldn'], warning, 132
     yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, 132
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
@@ -218,6 +275,10 @@ def prepare(work, name, data):
     work.mkdir()
     (work / 'tmp').mkdir()
     (work / 'main.ldn').write_bytes(data)
+    if name == 'lossy-path':
+        (work / os.fsdecode(b'bad-\xff.ldn')).write_bytes(data)
+    if name.startswith('denied-'):
+        (work / 'out.s').write_bytes(b'prior')
     if name == 'argument-root':
         shutil.copyfile(FIXTURES / 'runtime/hosted-system-alone/input.txt', work / 'input.txt')
     if name == 'alias':
@@ -307,6 +368,12 @@ def compare(refine, driver, out):
                     raise AssertionError(('temporary files retained', path))
                 if (path / 'main.ldn').read_bytes() != data:
                     raise AssertionError(('source replaced', path))
+                if name.startswith('denied-') and (path / 'out.s').read_bytes() != b'prior':
+                    raise AssertionError(('denied warning replaced output', path))
+                if name == 'lossy-path':
+                    label = json.loads((path / 'stderr').read_bytes())['labels'][0]
+                    if label['path'] != 'bad-\ufffd.ldn' or bytes.fromhex(label['path_hex']) != b'bad-\xff.ldn':
+                        raise AssertionError(('lost path bytes', label))
                 if name in ('fail', 'cancel') and ((path / 'program').read_bytes() != b'prior'
                         or (path / 'environment').read_text() != name):
                     raise AssertionError(('prior generation or child environment', path))

@@ -1,0 +1,183 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+
+nullable: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
+    if lenof s == 0 then try hosted.append(o, "null")
+    else try json_text(o, s) end if
+end nullable
+
+banner: (o: hosted.output, build: identity, structured: bool) -> none ! syntax.no_room =
+    if structured then
+        try hosted.append(o, "{\"schema\":1,\"compiler\":\"refine\",\"version\":")
+        try nullable(o, build.release)
+        try hosted.append(o, ",\"revision\":")
+        try json_text(o, build.revision)
+        try hosted.append(o, ",\"source_digest\":")
+        try json_text(o, build.digest)
+        try hosted.append(o, ",\"dirty\":")
+        try hosted.append(o, if build.dirty then "true" else "false" end if)
+        try hosted.append(o, ",\"mode\":")
+        try json_text(o, build.mode)
+        try hosted.append(o, ",\"host_triplet\":")
+        try json_text(o, build.triplet)
+        try hosted.append(o, ",\"library\":")
+    else
+        try hosted.append(o, "refine ")
+        try hosted.append(o, if lenof build.release == 0 then "dev" else build.release end if)
+        if lenof build.release == 0 or build.dirty then
+            try hosted.append(o, " (")
+            if modules.same(build.revision, "unknown") then
+                try hosted.append(o, "source ")
+                try hosted.append(o, build.digest[0..<8])
+            else try hosted.append(o, build.revision[0..<8]) end if
+            if build.dirty then try hosted.append(o, ", dirty") end if
+            try hosted.append(o, ")")
+        end if
+        try hosted.append(o, "\nlibrary: ")
+    end if
+end banner
+
+--  Version probes only the shipped list. No PATH enumeration or contribution.
+split_versions: (host: context, structured: bool) -> none ! failure =
+    o := host.output
+    mut bytes: [8192]u8 = zeroed
+    mut reasons: [answer_limit + 512]u8 = zeroed
+    mut detail: [answer_limit]u8 = zeroed
+    mut used: [3]usize = zeroed
+    path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    why: hosted.output = (bytes: reasons[0..<lenof reasons], used: used[1..<2])
+    summary: hosted.output = (bytes: detail[0..<lenof detail], used: used[2..<3])
+    names := host.build.shipped
+    if structured then try hosted.append(o, ",\"split_commands\":[")
+    elsif lenof names == 0 then try hosted.append(o, "split commands: none\n") end if
+    mut at: usize = 0
+    while at < lenof names do
+        stop := at + mem.find(names[at..<lenof names], 32)
+        name := names[at..<stop]
+        found := try shipped_path(host, name, path)
+        file := bytes[0..<used[0]]
+        used[1] = 0
+        used[2] = 0
+        if found then _ = try describe(host, name, file, true, "", why, summary) end if
+        if structured then
+            if at > 0 then try hosted.append(o, ",") end if
+            try hosted.append(o, "{\"name\":")
+            try json_text(o, name)
+            try hosted.append(o, ",\"path\":")
+            try nullable(o, file)
+            try hosted.append(o, ",\"state\":")
+            try json_text(o, if not found then "missing" elsif used[1] > 0 then "incompatible" else "compatible" end if)
+            if used[1] > 0 then
+                try hosted.append(o, ",\"reason\":")
+                try json_text(o, reasons[0..<used[1]])
+            end if
+            try hosted.append(o, "}")
+        else
+            try hosted.append(o, "split command ")
+            try hosted.append(o, name)
+            try hosted.append(o, ": ")
+            if not found then try hosted.append(o, if lenof file == 0 then "missing" else "missing, " end if) end if
+            try hosted.append(o, file)
+            if used[1] > 0 then
+                try hosted.append(o, ", incompatible: ")
+                try hosted.append(o, reasons[0..<used[1]])
+            end if
+            try hosted.append(o, "\n")
+        end if
+        at = stop + 1
+    end while
+    if structured then try hosted.append(o, "]}\n") end if
+end split_versions
+
+citation_header: []u8 = "landin-citations 1\n"
+
+citation_digest: (content: []u8) -> (digest: []u8 from content) =
+    digest = ""
+    start := lenof citation_header
+    stop := start + 7 + 64
+    return when lenof content < stop or not modules.same(content[start..<start + 7], "source ")
+    return when lenof content > stop and content[stop] <> 10
+    for c in content[start + 7..<stop] do
+        return when (c < 48 or c > 57) and (c < 97 or c > 102)
+    end for
+    digest = content[start + 7..<stop]
+end citation_digest
+
+citation_table: type = struct
+    root: []u8
+    path: []u8
+    content: []u8
+    state: []u8
+end citation_table
+
+library_root: (host: context, named: []u8, path: hosted.output) -> none ! failure =
+    path.used[0] = 0
+    if lenof named == 0 then
+        path.used[0] = try locate(host.fs, path.bytes)
+    else
+        try hosted.append(path, named)
+        if not try holds(host.fs, path, lenof named) then
+            try hosted.append(host.errors, "error[L0002]: --library=")
+            try usage_tail(host.errors, named, " holds no core, hosted, platform, numeric or strings directory; name the directory that holds them")
+        end if
+        path.used[0] = lenof named
+    end if
+end library_root
+
+read_citations: (host: context, path: hosted.output, data: []mut u8) -> (table: citation_table from path, data) ! failure =
+    root := path.bytes[0..<path.used[0]]
+    table = (root: root, path: "", content: "", state: "")
+    return when lenof root == 0
+    if root[lenof root - 1] <> 47 then try hosted.append(path, "/") end if
+    try hosted.append(path, "citations.txt")
+    table.path = path.bytes[0..<path.used[0]]
+    read := host.fs.request(files.snapshot, table.path, "", 0, data)
+    if read.status == files.missing then table.state = "missing"
+    elsif read.status <> files.ok then table.state = "unreadable"
+    else
+        table.content = data[0..<read.size]
+        if read.size < lenof citation_header or not modules.same(data[0..<lenof citation_header], citation_header) then
+            table.state = "other-format"
+        elsif not modules.same(citation_digest(table.content), host.build.digest) then table.state = "other-sources"
+        else table.state = "readable" end if
+    end if
+end read_citations
+
+version: (host: context, named: []u8, structured: bool) -> none ! failure =
+    mut data: [8388608]u8 = zeroed
+    mut bytes: [8192]u8 = zeroed
+    mut used: [1]usize = zeroed
+    path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    try library_root(host, named, path)
+    t := try read_citations(host, path, data)
+    o := host.output
+    try banner(o, host.build, structured)
+    if structured then
+        try nullable(o, t.root)
+        try hosted.append(o, ",\"citations\":")
+        if lenof t.path == 0 then try hosted.append(o, "null")
+        else
+            try hosted.append(o, "{\"path\":")
+            try json_text(o, t.path)
+            try hosted.append(o, ",\"state\":")
+            try json_text(o, t.state)
+            try hosted.append(o, "}")
+        end if
+    elsif lenof t.root == 0 then try hosted.append(o, "none\ncitations: none\n")
+    else
+        try hosted.append(o, t.root)
+        try hosted.append(o, "\ncitations: ")
+        try hosted.append(o, t.path)
+        try hosted.append(o, ", ")
+        try hosted.append(o, if modules.same(t.state, "readable") then "readable"
+            elsif modules.same(t.state, "other-sources") then "readable, generated from other compiler sources"
+            elsif modules.same(t.state, "missing") then "not there"
+            elsif modules.same(t.state, "unreadable") then "cannot be read"
+            else "written for another refine" end if)
+        try hosted.append(o, "\n")
+    end if
+    try split_versions(host, structured)
+end version

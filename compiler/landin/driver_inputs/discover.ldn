@@ -43,6 +43,29 @@ refuse: (errors: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_r
     fail syntax.no_room
 end refuse
 
+--  Match the loader's short directory hint for a missing named file.
+beside: (s: search, name: []u8) -> none ! syntax.no_room =
+    cut := files.split(name)
+    parent: []u8 = if cut == 0 then "." else name[0..<cut - 1] end if
+    r := s.fs.request(files.list, parent, "", 0, s.scratch)
+    return when r.status <> files.ok
+    mut count: usize = 0
+    mut i: usize = 0
+    while i < r.size do
+        stop := i + mem.find(s.scratch[i..<r.size], 0)
+        file := s.scratch[i..<stop]
+        i = stop + 1
+        continue when lenof file <= 4 or not modules.same(file[lenof file - 4..<lenof file], ".ldn")
+        if count == 3 then
+            try hosted.append(s.errors, " and more")
+            return
+        end if
+        try hosted.append(s.errors, if count == 0 then "; the directory holds " else ", " end if)
+        try hosted.append(s.errors, file)
+        inc count
+    end while
+end beside
+
 read_source: (inout s: search, path: usize) -> none ! failure =
     fail syntax.no_room when s.count >= lenof s.entries
     name := try scanning.spelling(s.names, path)
@@ -50,7 +73,10 @@ read_source: (inout s: search, path: usize) -> none ! failure =
     answer := files.load(s.fs, table, name, false, s.scratch)
     fail syntax.no_room when answer.status == files.exhausted
     if answer.status == files.missing then
-        try refuse(s.errors, "error[L0003]: source not found: ", name)
+        try hosted.append(s.errors, "error[L0003]: source not found: ")
+        try hosted.append(s.errors, name)
+        try beside(s, name)
+        try refuse(s.errors, "", "")
     elsif answer.status <> files.ok then
         dir := files.ask(s.fs, files.directory, name)
         if dir.flag then

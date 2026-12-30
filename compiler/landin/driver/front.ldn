@@ -143,6 +143,10 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     if lenof r.library == 0 then
         end_path := try locate(host.fs, library_path)
         r.library = library_path[0..<end_path]
+    else
+        mut used: [1]usize = zeroed
+        path: hosted.output = (bytes: library_path[0..<lenof library_path], used: used[0..<1])
+        try library_root(host, r.library, path)
     end if
     mut objects: [257]files.identity = zeroed
     mut names_data: [1048576]u8 = zeroed
@@ -155,12 +159,12 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut entries: [1024]modules.entry = zeroed
     mut paths: [256]usize = zeroed
     mut startup: []u8 = ""
-    if not modules.same(r.mode, "check") then
-        if r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") then
-            startup = "platform/linux"
-        elsif modules.among(r.plan.target, "windows-x86-64 windows-arm64") then
-            startup = "platform/windows"
-        end if
+    --  Check reads the same optional static startup sources as compile.
+    --  Only an emission needs them to be present.
+    if r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") then
+        startup = "platform/linux"
+    elsif not modules.same(r.mode, "check") and modules.among(r.plan.target, "windows-x86-64 windows-arm64") then
+        startup = "platform/windows"
     end if
     mut faults: [4096]scanner.fault = zeroed
     mut declarations: [32768]usize = zeroed
@@ -175,6 +179,13 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
         publication.protect(r.protected, original.name, objects[i]) else begin fail syntax.no_room end
     end for
+    if r.verbose then
+        for slot in fs.slots do
+            try hosted.append(host.trace, "  source: ")
+            try json_text(host.trace, bytes[slot.name_at..<slot.text_at])
+            try hosted.append(host.trace, "\n")
+        end for
+    end if
     mut trees: [257]syntax.tree = zeroed
     store: syntax.forest = (trees: trees[0..<257], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
     mut overrides: [256]modules.setting = zeroed
@@ -289,6 +300,28 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     if count[0] > 0 then try failed_stage(host, r, configuration, fs, stop) end if
     try diagnose_checks(w, r, host.errors)
     try driver_warnings.warn(w, host.errors)
+    fail refused when denied(host.rules, host.errors)
+    mut missing := r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") and not modules.same(r.mode, "check")
+    if missing then
+        startup := try scanning.intern(w.names, "platform/linux")
+        for unit in w.units[0..<configuration.g.used[0].units] do
+            if unit.logical == startup then missing = false end if
+        end for
+    end if
+    if missing then
+        mut bytes: [4194304]u8 = zeroed
+        mut used: [1]usize = zeroed
+        o: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+        try hosted.append(o, "error[L0500]: a static link of ")
+        try hosted.append(o, r.plan.target)
+        try hosted.append(o, " starts at platform/linux's `_landin_start`, and no library holding platform/linux was found\n")
+        try hosted.append(o, "  = note: name the directory holding core, hosted, platform, numeric and strings with --library=DIR, or link with --link=libc, which keeps C's runtime\n")
+        diagnostics.prepended(o.used[0])
+        try hosted.append(o, host.errors.bytes[0..<host.errors.used[0]])
+        host.errors.used[0] = 0
+        try hosted.append(host.errors, bytes[0..<used[0]])
+        fail refused
+    end if
     fail refused when host.tools.cancellation() <> 0
     status = try lower(host, r, configuration, w, data, fs, description)
 end check_types

@@ -1,46 +1,12 @@
 import compiler/landin/hosted
 import compiler/landin/syntax
-import core/text
+import core/json
 
---  Landin.Json.Quoted uses short control escapes and replaces each
---  ill-formed byte separately, including in file names.
-quoted: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
-    hex: []u8 = "0123456789abcdef"
-    try hosted.append(o, "\"")
-    mut i: usize = 0
-    while i < lenof s do
-        b := s[i]
-        if b == 34 or b == 92 then
-            try hosted.append(o, "\\")
-            try hosted.append(o, s[i..<i + 1])
-        elsif b == 8 then
-            try hosted.append(o, "\\b")
-        elsif b == 9 then
-            try hosted.append(o, "\\t")
-        elsif b == 10 then
-            try hosted.append(o, "\\n")
-        elsif b == 12 then
-            try hosted.append(o, "\\f")
-        elsif b == 13 then
-            try hosted.append(o, "\\r")
-        elsif b < 32 then
-            escape: [6]u8 = [92, 117, 48, 48, hex[usize(b / 16)], hex[usize(b % 16)]]
-            try hosted.append(o, escape)
-        elsif b < 128 then
-            try hosted.append(o, s[i..<i + 1])
-        else
-            width: usize = if b < 224 then 2 elsif b < 240 then 3 else 4 end if
-            if width <= lenof s - i and text.valid(s[i..<i + width]) then
-                try hosted.append(o, s[i..<i + width])
-                i = i + width - 1
-            else
-                try hosted.append(o, "\\ufffd")
-            end if
-        end if
-        inc i
-    end while
-    try hosted.append(o, "\"")
-end quoted
+json_text: (o: hosted.output, s: []u8) -> none ! syntax.no_room =
+    mut w := json.write(o.bytes[o.used[0]..<lenof o.bytes])
+    json.write_text_lossy(addr w, s) else begin fail syntax.no_room end
+    o.used[0] += json.written(addr w)
+end json_text
 
 name: (p: program, id: usize) -> (s: []u8 from p) =
     s = p.words[p.items[id].name]
@@ -56,7 +22,7 @@ path: (o: hosted.output, p: program, g: graph, root: usize, diagnostic: bool) ->
         if diagnostic then
             try hosted.append(o, name(p, id))
         else
-            try quoted(o, name(p, id))
+            try json_text(o, name(p, id))
         end if
         n := g.w.nodes[id]
         if n.next == 0 then
@@ -67,7 +33,7 @@ path: (o: hosted.output, p: program, g: graph, root: usize, diagnostic: bool) ->
                     try hosted.append(o, suffix)
                 else
                     try hosted.append(o, ",")
-                    try quoted(o, suffix)
+                    try json_text(o, suffix)
                 end if
             end if
             return
@@ -89,7 +55,7 @@ end flag
 where: (o: hosted.output, p: program, at: site) -> none ! syntax.no_room =
     return when at.source == 0
     try hosted.append(o, ",\"file\":")
-    try quoted(o, p.words[at.file])
+    try json_text(o, p.words[at.file])
     try number(o, ",\"line\":", u64(at.line))
     try number(o, ",\"column\":", u64(at.column))
 end where
@@ -111,13 +77,13 @@ end put_list
 
 header: (o: hosted.output, p: program, g: graph, m: machine) -> none ! syntax.no_room =
     try hosted.append(o, "{\"format\":\"landin-stack-report-2\",\"target\":")
-    try quoted(o, p.target)
+    try json_text(o, p.target)
     try hosted.append(o, ",\"level\":")
-    try quoted(o, p.level)
+    try json_text(o, p.level)
     try hosted.append(o, ",\"optimize\":")
-    try quoted(o, p.optimize)
+    try json_text(o, p.optimize)
     try hosted.append(o, ",\"specialize\":")
-    try quoted(o, p.specialize)
+    try json_text(o, p.specialize)
     try number(o, ",\"switch_bytes\":", m.switching)
     try number(o, ",\"prepared_bytes\":", m.prepared)
     try number(o, ",\"entry_bytes\":", m.entry_bytes)
@@ -127,7 +93,7 @@ header: (o: hosted.output, p: program, g: graph, m: machine) -> none ! syntax.no
     try hosted.append(o, ",\n\"trap\":{\"calls\":")
     if p.handler <> 0 then
         try hosted.append(o, "\"handler\",\"routine\":")
-        try quoted(o, name(p, p.handler))
+        try json_text(o, name(p, p.handler))
     elsif p.reports_default then
         try hosted.append(o, "\"report\"")
     else
@@ -145,13 +111,13 @@ header: (o: hosted.output, p: program, g: graph, m: machine) -> none ! syntax.no
         end if
         try number(o, "\n{\"opening\":", u64(i + 1))
         try hosted.append(o, ",\"kind\":")
-        try quoted(o, spelling(found.kind))
+        try json_text(o, spelling(found.kind))
         try hosted.append(o, ",\"routine\":")
-        try quoted(o, name(p, found.within))
+        try json_text(o, name(p, found.within))
         try where(o, p, found.origin)
         if found.callee <> 0 then
             try hosted.append(o, ",\"callee\":")
-            try quoted(o, name(p, found.callee))
+            try json_text(o, name(p, found.callee))
         end if
         try hosted.append(o, "}")
     end for
@@ -175,7 +141,7 @@ public json: (p: program, w: workspace, o: hosted.output) -> none ! syntax.no_ro
             first = false
             try number(o, "\n{\"item\":", u64(id))
             try hosted.append(o, ",\"name\":")
-            try quoted(o, name(p, id))
+            try json_text(o, name(p, id))
             try where(o, p, p.items[id].origin)
             try number(o, ",\"frame_bytes\":", n.frame)
             try number(o, ",\"stack_bytes\":", n.own)
