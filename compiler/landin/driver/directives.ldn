@@ -46,6 +46,10 @@ literal_id: (c: directive_context, s: directive_site) -> (id: usize) ! failure =
     id = 0
     return when n.kind <> syntax.k_text_literal and n.kind <> syntax.k_raw_literal
     snap := try snapshot_at(c, s)
+    id = try decoded_literal(c.cfg.names, snap, n)
+end literal_id
+
+decoded_literal: (names: scanning.table, snap: sources.snapshot, n: syntax.node) -> (id: usize) ! failure =
     mut cursor := checking.text_open(snap.text, n.first, n.limit, n.kind == syntax.k_raw_literal)
     mut data: [8192]u8 = zeroed
     mut j: usize = 0
@@ -61,8 +65,8 @@ literal_id: (c: directive_context, s: directive_site) -> (id: usize) ! failure =
             j = j + size
         end if
     end while
-    id = try scanning.intern(c.cfg.names, data[0..<j])
-end literal_id
+    id = try scanning.intern(names, data[0..<j])
+end decoded_literal
 
 site_label: (c: directive_context, s: directive_site, brief: bool, message: []u8) -> none ! failure =
     snap := try snapshot_at(c, s)
@@ -88,10 +92,7 @@ directory_check: (c: directive_context, host: context, s: directive_site) -> non
     mut bytes: [16384]u8 = zeroed
     mut used: [1]usize = zeroed
     path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
-    if lenof value > 0 and value[0] <> 47 then
-        try hosted.append(path, snap.name[0..<files.split(snap.name)])
-    end if
-    try hosted.append(path, value)
+    try directory_name(path, snap.name, value)
     name := bytes[0..<used[0]]
     answer := files.ask(host.fs, files.directory, name)
     return when answer.flag

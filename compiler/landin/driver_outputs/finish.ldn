@@ -19,11 +19,44 @@ end observer
 
 --  One compiler invocation at a time. Keep the linker's input scan off
 --  the call stack. Each call starts with empty tables and fresh handles.
-mut content: [67108864]u8 = zeroed
-mut keys: [4096]usize = zeroed
-mut seen: [4096]files.identity = zeroed
-mut kinds: [4096]bool = zeroed
-mut transcript: [131072]u8 = zeroed
+link_buffers: type = struct
+    content: [67108864]u8
+    keys: [4096]usize
+    seen: [4096]files.identity
+    kinds: [4096]bool
+    transcript: [131072]u8
+end link_buffers
+
+mut buffers: link_buffers = zeroed
+
+link_work: (inout buf: link_buffers, inputs: publication.inputs, linked: []mut publication.entry, why: []mut u8, cleanup: []mut u8)
+           -> (w: linking.work from buf, inputs, linked, why, cleanup) =
+    w = (
+        protected: inputs,
+        outputs: (entries: linked, count: 0, committed: false, state: 0,
+            why: why, size: 0, cleanup: cleanup, retained: 0),
+        scanned: (names: buf.keys[0..<4096], seen: buf.seen[0..<4096], assembly: buf.kinds[0..<4096], count: 0, total: 0),
+        data: buf.content[0..<lenof buf.content], diag: (output: buf.transcript[0..<lenof buf.transcript], child: zeroed,
+            blocks: [], messages: why[0..<0], reports: [], count: 0, missing: 0, phase: ""))
+end link_work
+
+--  A hand-written assembly input belongs to the caller. Only the image
+--  and its debug products participate in publication.
+public link_operand: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+                      plan: toolchain.request, inputs: publication.inputs, errors: hosted.output)
+                     -> (status: i32) ! syntax.no_room =
+    mut linked: [3]publication.entry = zeroed
+    mut why: [16384]u8 = zeroed
+    mut cleanup: [16384]u8 = zeroed
+    mut w := link_work(buffers, inputs, linked, why, cleanup)
+    status = 0
+    build_image(fs, tools, h, w, plan) else (e)
+        _ = e
+        status = 1
+        if not w.outputs.committed then try failure(errors, plan, w, w.outputs) end if
+    end
+    try retained(errors, w.outputs)
+end link_operand
 
 --  Reserve the assembly even for a transient link. Its private stage
 --  and the image then share the working directory pinned by the runner.
@@ -53,6 +86,17 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
     end if
     mut plan := request
     plan.assembly = publication.stage(g, 0)
+    --  Only a source map refers to the assembly after the link.
+    first: usize = if lenof docs.source_map.path > 0 then 0 else 1 end if
+    paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
+    together: companions = (host: h, fs: fs, image: w.outputs.entries,
+        extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
+    try build_image(fs, tools, any(addr together), w, plan)
+end emit
+
+build_image: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+              inout w: linking.work, request: toolchain.request) -> none ! linking.failure =
+    mut plan := request
     mut cwd: [8192]u8 = zeroed
     if plan.debug and modules.among(plan.target, "windows-arm64 windows-x86-64") then
         directory := fs.request(files.working_directory, "", "", 0, cwd)
@@ -64,13 +108,8 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
             interrupts: [], regions: [], vectors: 0, text: 0, rodata: 0, data: 0, bss: 0,
             stack: 0, reserved: 0, ram: false, esp_memory: false),
         rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
-    --  Only a source map refers to the assembly after the link.
-    first: usize = if lenof docs.source_map.path > 0 then 0 else 1 end if
-    paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
-    together: companions = (host: h, fs: fs, image: w.outputs.entries,
-        extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
-    try linking.build(fs, tools, any(addr together), w, plan, board)
-end emit
+    try linking.build(fs, tools, h, w, plan, board)
+end build_image
 
 publish_stage: (fs: any files.filesystem, h: any publication.adapter,
                 inout stage: publication.group, protected: publication.inputs,
@@ -83,7 +122,7 @@ end publish_stage
 
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
           plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
-          watch: any observer, link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+          watch: any observer, link: bool, missing: []mut usize, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
     status = 1
@@ -108,13 +147,7 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         why: why[0..<16384], size: 0, cleanup: cleanup[0..<16384], retained: 0)
     mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false, state: 0,
         why: why[32768..<49152], size: 0, cleanup: cleanup[32768..<49152], retained: 0)
-    mut w: linking.work = (
-        protected: inputs,
-        outputs: (entries: linked[0..<3], count: 0, committed: false, state: 0,
-            why: why[16384..<32768], size: 0, cleanup: cleanup[16384..<32768], retained: 0),
-        scanned: (names: keys[0..<4096], seen: seen[0..<4096], assembly: kinds[0..<4096], count: 0, total: 0),
-        data: content[0..<lenof content], diag: (output: transcript[0..<lenof transcript], child: zeroed,
-            blocks: [], messages: why[0..<0], reports: [], count: 0, missing: 0, phase: ""))
+    mut w := link_work(buffers, inputs, linked, why[16384..<32768], cleanup[16384..<32768])
     if link then
         linking.assembly_inputs(fs, w.protected, w.scanned, assembly, 0, w.data) else (e)
             _ = e
@@ -161,7 +194,14 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
         try escaped(errors, w.outputs.why[0..<w.outputs.size])
         try hosted.append(errors, "; choose another output path and retry\n")
     elsif failed and not w.outputs.committed then
-        if signal == 0 or w.diag.child.size > 0 then try failure(errors, plan, w, g) end if
+        child := w.diag.child
+        if signal == 0 and modules.same(w.diag.phase, "link") and w.diag.count == 0
+            and w.diag.missing <> 0 and child.status == processes.ok
+            and child.ended == processes.exited and child.code <> 0 then
+            missing[0] = w.diag.missing
+        elsif signal == 0 or child.size > 0 then
+            try failure(errors, plan, w, g)
+        end if
     end if
     if stage_failed and signal == 0 then
         try hosted.append(errors, "error[L0005]: cannot publish stage report ")
@@ -183,14 +223,14 @@ end publish
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                 plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,
-                watch: any observer, mode: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) =
+                watch: any observer, mode: []u8, args: [][]u8, missing: []mut usize, errors: hosted.output) -> (status: i32) =
     if tools.cancellation() <> 0 then
         status = 1
     elsif modules.same(mode, "run") then
-        status = (run(fs, tools, h, plan, inputs, main, assembly, docs, watch, args, errors) else 71)
+        status = (run(fs, tools, h, plan, inputs, main, assembly, docs, watch, args, missing, errors) else 71)
     elsif modules.among(mode, "asm exe") then
         status = (publish(fs, tools, h, plan, inputs, assembly, docs, watch,
-                         modules.same(mode, "exe"), errors) else 71)
+                         modules.same(mode, "exe"), missing, errors) else 71)
     else
         status = (unsupported(errors, mode) else 71)
     end if

@@ -1,3 +1,5 @@
+import compiler/landin/driver_outputs
+import compiler/landin/files
 import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/modules
@@ -21,7 +23,8 @@ preview: (host: context, r: request, request_plan: toolchain.request, companion:
     mut counts: [2]usize = zeroed
     name: hosted.output = (bytes: path[0..<8192], used: counts[0..<1])
     link := modules.same(r.mode, "exe")
-    if link then
+    generated := link and lenof plan.assembly == 0
+    if generated then
         try hosted.append(name, plan.output)
         try hosted.append(name, ".s")
         plan.assembly = path[0..<counts[0]]
@@ -60,5 +63,54 @@ preview: (host: context, r: request, request_plan: toolchain.request, companion:
         at = stop + 1
     end while
     try hosted.append(o, "]\n")
-    if lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
+    if generated and lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
 end preview
+
+assembly_operand: (host: context, r: request) -> (status: i32) ! failure =
+    mut plan := r.plan
+    if not modules.same(r.mode, "exe") then
+        try usage(host.errors, "an assembly operand is linked, which --emit=exe asks for; Landin source is what is checked or emitted", "")
+    elsif lenof r.roots <> 0 then
+        try usage(host.errors, "an assembly operand is linked alone, without --root or another operand", "")
+    elsif toolchain.firmware(plan) then
+        try usage(host.errors, "an assembly operand can be linked only for a hosted target; a firmware image is laid out by its description, so either compile the source with --root and --firmware-entry, or assemble the --keep-asm output and link it yourself with the toolchain and the OUT.ld refine writes beside a firmware image", "")
+    end if
+    description: []u8 = if lenof r.build > 0 then "--build-report"
+        elsif lenof r.stage > 0 then "--stage-report"
+        elsif lenof r.stack > 0 then "--stack-report"
+        elsif r.panic then "--panic-map"
+        elsif lenof r.firmware_entry > 0 then "--firmware-entry"
+        elsif lenof r.settings > 0 then "--option"
+        else "" end if
+    if lenof description > 0 then
+        try usage(host.errors, description, " describes compiling Landin source, and an assembly operand is linked as it is written")
+    end if
+    plan.assembly = r.source
+    sources: [1][]u8 = [r.source]
+    if files.overlaps_any(host.fs, plan.output, sources) then
+        try hosted.append(host.errors, "error[L0002]: artifact collides with source: ")
+        try usage_tail(host.errors, plan.output, "; choose another output path and retry")
+    end if
+    found := files.ask(host.fs, files.exists, r.source)
+    if not found.flag then
+        try hosted.append(host.errors, "error[L0003]: source not found: ")
+        try hosted.append(host.errors, r.source)
+        try hosted.append(host.errors, "\n")
+        fail refused
+    end if
+    mut inputs: link_storage = zeroed
+    try command_paths(host.fs, inputs, plan.directories)
+    plan.directories = (bytes: inputs.bytes[0..<inputs.used[0]], items: inputs.directories[0..<inputs.paths])
+    if r.dry then
+        try preview(host, r, plan, "")
+        status = 0
+    else
+        --  The tool runs in the pinned output staging directory.
+        mut path: [16384]u8 = zeroed
+        mut used: [1]usize = zeroed
+        absolute: hosted.output = (bytes: path[0..<lenof path], used: used[0..<1])
+        try absolute_path(host.fs, absolute, r.source)
+        plan.assembly = path[0..<used[0]]
+        status = try driver_outputs.link_operand(host.fs, host.tools, host.adapter, plan, r.protected, host.errors)
+    end if
+end assembly_operand
