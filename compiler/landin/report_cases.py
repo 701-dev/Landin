@@ -1,0 +1,174 @@
+"""Compare the native report observer with the Ada driver's exact bytes."""
+import argparse
+import difflib
+import json
+import os
+from pathlib import Path
+import resource
+import subprocess
+import sys
+
+from compare import frame, host
+from files_cases import ROOT, require
+import pipeline
+from toolchain_cases import Request, half
+
+sys.path.insert(0, str(ROOT / 'scripts'))
+import lane_refine
+
+HERE = ROOT / 'compiler/landin'
+FIXTURES = ROOT / 'compiler/tests/fixtures/runtime'
+TARGETS = ('linux-x86-64', 'linux-arm64', 'linux-rv64', 'freebsd-x86-64',
+           'freebsd-arm64', 'darwin-arm64', 'windows-x86-64', 'windows-arm64',
+           'cortex-m0', 'rv32', 'xtensa', 'wasm32', 'wasm32-wasi', 'wasm32-browser')
+ROUTINE = ('item', 'shared_with', 'frame_bytes', 'stack_bytes', 'spill_bytes', 'save_bytes',
+           'register_count', 'spill_count', 'instructions', 'stack_loads', 'stack_stores',
+           'direct_calls', 'indirect_calls')
+
+
+def blob(data, width=2):
+    return len(data).to_bytes(width, 'big') + data
+
+
+def machine(build):
+    # The observer takes only final machine counters and nominal placements.
+    # No report text, source coordinates, names or optimization decisions.
+    raw = bytearray(half(len(build['routines'])))
+    for row in build['routines']:
+        for key in ROUTINE:
+            raw += half(row[key])
+        kept = row.get('kept_homes', {})
+        raw += blob(kept.get('register', '').encode()) + half(kept.get('position', 0))
+    raw += half(len(build['layouts']))
+    for row in build['layouts']:
+        raw += half(row['nominal'])
+        raw += half(('natural', 'c', 'packed', 'c-packed').index(row['policy']))
+        raw += half(row['size']) + half(row['alignment']) + half(len(row['offsets']))
+        for offset in row['offsets']:
+            raw += half(offset)
+    return raw
+
+
+def compiler(refine, work, target, files, profile='size', map_kind='panic'):
+    flags = [] if target.startswith('wasm') else ['--emit=asm']
+    if target.startswith('linux'):
+        flags.append('--link=libc')
+    if map_kind == 'panic':
+        flags.append('--panic-map')
+    elif map_kind == 'debug':
+        flags.append('--debug=full')
+    opt = profile.split('-')[0]
+    mode = {'none': 'off', 'speed-off': 'off', 'speed-all': 'all'}.get(profile, 'auto')
+    command = [refine, 'compile', '--library=' + str(ROOT), '--target=' + target,
+               '--optimize=' + opt, '--specialize=' + mode, '--build-report=build.json',
+               *flags, *files, '-o', 'product']
+    subprocess.run(command, cwd=work, timeout=90, check=True)
+    build = (work / 'build.json').read_bytes()
+    facts = json.loads(build)
+    product = (work / 'product').read_bytes()
+    side = (work / 'product.sources.json').read_bytes()
+    identity = json.loads(side)['build_id'].encode()
+    original = product
+    if not target.startswith('wasm'):
+        original, marker, _ = product.rpartition(b'# Landin caller files ')
+        require(marker, target)
+    request = Request(target, facts['build']['level'], debug=map_kind == 'debug')
+    return request.encode()[2:], facts, original, identity + side + product, build
+
+
+def execute(program, work, raw, expected, integrated=False):
+    (work / 'input').write_bytes(raw)
+    (work / 'ada').write_bytes(expected)
+    result = subprocess.run([program], input=raw, capture_output=True, timeout=90)
+    got = result.stdout
+    if integrated:
+        prefix, _, got = got.partition(b'\nREPORT\n')
+        (work / 'pipeline').write_bytes(prefix)
+    (work / 'landin').write_bytes(got)
+    require(result.returncode == 0 and not result.stderr,
+            (work, result.returncode, result.stderr[:500], result.stdout[-300:]))
+    if expected != got:
+        changes = difflib.diff_bytes(difflib.unified_diff, expected.splitlines(), got.splitlines(), n=0)
+        raise AssertionError((work, b'\n'.join(changes)[:1600]))
+
+
+def map_case(refine, program, work, target, kind='panic'):
+    work.mkdir()
+    # CLI sources may contain arbitrary filesystem bytes. The library's
+    # installation root must disappear from the recorded paths only.
+    entry = os.fsdecode(b'file "\xff.ldn')
+    fixture = 'caller-parameters' if kind == 'caller' else 'constant-return-exits-with-its-code'
+    (work / entry).write_bytes((FIXTURES / fixture / 'main.ldn').read_bytes().replace(b'\n', b'\r\n'))
+    files = [entry]
+    if kind == 'caller':
+        (work / 'other.ldn').write_bytes((FIXTURES / fixture / 'other.ldn').read_bytes())
+        (work / 'unused.ldn').write_text('unused: i32 = 7\n')
+        files.extend(['other.ldn', 'unused.ldn'])
+    req, facts, original, expected, _ = compiler(refine, work, target, files, map_kind=kind)
+    raw = bytearray(half(0) + req + half(len(facts['sources'])))
+    for source in facts['sources']:
+        name = bytes.fromhex(source['path_hex'])
+        path = work / os.fsdecode(name)
+        logical = b'' if path.parent == work else os.fsencode(path.parent.relative_to(ROOT))
+        raw += blob(name) + blob(path.read_bytes(), 4) + blob(logical)
+    callers = (1, 2) if kind == 'caller' else ()
+    raw += half(kind == 'panic') + half(len(callers)) + b''.join(map(half, callers))
+    execute(program, work, raw + blob(original, 4), expected)
+
+
+def integrated_case(refine, program, work, fixture, target, profile):
+    (work / 'entry').mkdir(parents=True)
+    source = (FIXTURES / fixture / 'main.ldn').read_text()
+    (work / 'entry/main.ldn').write_text(source)
+    req, facts, original, mapped, build = compiler(refine, work, target, ['entry/main.ldn'], profile)
+    require(len(facts['sources']) == 1, (work, 'unexpected startup sources'))
+    raw = half(1) + pipeline.request(profile, 64, True, frame(host(source)))
+    raw += req + blob(b'') + machine(facts['build']) + half(1) + half(0) + blob(original, 4)
+    execute(program, work, raw, mapped + build, True)
+
+
+def compare(refine, program, out):
+    # Restrict the large caller-owned IR workspace to the comparison reader.
+    soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+    try:
+        if soft != resource.RLIM_INFINITY and soft < 320 << 20:
+            resource.setrlimit(resource.RLIMIT_STACK, (320 << 20, hard))
+        for target in TARGETS:
+            map_case(refine, program, out / target, target)
+            print('map', target, flush=True)
+        for kind in ('debug', 'caller'):
+            map_case(refine, program, out / kind, 'linux-x86-64', kind)
+        for target in ('linux-x86-64', 'linux-arm64', 'linux-rv64', 'darwin-arm64',
+                       'wasm32', 'wasm32-wasi', 'wasm32-browser'):
+            integrated_case(refine, program, out / ('build-' + target),
+                            'constant-return-exits-with-its-code', target, 'size')
+        for fixture in ('generic-evidence-indirect', 'generic-composed-evidence'):
+            for profile in pipeline.PROFILES[:5]:
+                integrated_case(refine, program, out / (fixture + '-' + profile),
+                                fixture, 'linux-x86-64', profile)
+        print('16 maps and 17 paired build reports and maps matched', flush=True)
+    finally:
+        resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    lane_refine.argument(parser)
+    parser.add_argument('out', type=Path)
+    parser.add_argument('--probe', type=Path)
+    args = parser.parse_args()
+    refine = args.refine.resolve()
+    out = args.out.resolve()
+    out.mkdir()
+    program = args.probe
+    if not program:
+        program = out / 'observer'
+        sources = sorted(p for p in (HERE / 'compare').glob('*.ldn') if p.name != 'observer.ldn')
+        subprocess.run([refine, 'compile', '--root=.', '--library=.', '--link=libc',
+                        *sources, HERE / 'report_probe/main.ldn', '-o', program],
+                       cwd=ROOT, timeout=600, check=True)
+    compare(refine, program.resolve(), out)
+
+
+if __name__ == '__main__':
+    main()
