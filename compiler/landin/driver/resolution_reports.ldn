@@ -202,11 +202,18 @@ unknown_name: (host: context, cfg: modules.request, fs: modules.host, data: reso
     end for
     try module_part(o, "`", word, "` is not declared in any scope this reaches")
     try module_label(o, snap, issue)
-    parent_id := try syntax.enclosing(cfg.store, t, id)
-    if parent_id <> 0 and cfg.store.items[t.start + parent_id - 1].kind == syntax.k_member_selection then
+    for j in id + 1..t.nodes do
+        kind := cfg.store.items[t.start + j - 1].kind
+        continue when kind <> syntax.k_member_selection and kind <> syntax.k_type_application
+        continue when try syntax.slot(cfg.store, t, j, 1) <> id
+        if kind == syntax.k_type_application then
+            try unknown_type(o, cfg.names, data.declarations[0..<n.declarations], cfg.g.files, issue, word, true)
+            return
+        end if
         item := try syntax.element(cfg.store, t, id)
         if try missing_import(host, cfg, fs, data, n, issue, item.name, word) then return end if
-    end if
+        break
+    end for
     mut suggested_case := false
     if issue.edits > 0 then
         change := data.edits[issue.edits_at]
@@ -281,3 +288,24 @@ missing_import: (host: context, cfg: modules.request, fs: modules.host, data: re
     end for
     try module_part(o, "  = help: import `", logical, "`\n")
 end missing_import
+
+--  A bare type may still be a builtin. A deferred reference naming
+--  the head of a selection or application has no such interpretation.
+--  Refuse these before asking checking for a descriptor it cannot make.
+unresolved_heads: (cfg: modules.request, data: resolution.table) -> none ! failure =
+    for tree in cfg.store.trees[0..<cfg.g.used[0].files] do
+        for i in usize(1)..tree.nodes do
+            node := cfg.store.items[tree.start + i - 1]
+            continue when node.kind <> syntax.k_member_selection and node.kind <> syntax.k_type_application
+            id := try syntax.slot(cfg.store, tree, i, 1)
+            continue when id == 0
+            key := tree.start + id - 1
+            continue when data.nodes[key].deferred == 0
+            head := cfg.store.items[key]
+            continue when head.kind <> syntax.k_type_reference or head.name == 0
+            word := try scanning.spelling(cfg.names, head.name)
+            continue when resolution.scalar(word) or modules.among(word, "utf8 utf16 cstring")
+            try modules.report(cfg.g, 201, tree.source, modules.anchor(head), 0, head)
+        end for
+    end for
+end unresolved_heads

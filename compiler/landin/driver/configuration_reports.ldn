@@ -112,7 +112,16 @@ configuration_reports: (host: context, cfg: modules.request, fs: modules.host) -
         elsif code == 391 then
             mut directive := id
             if item.kind <> syntax.k_tool_directive then
-                directive = try syntax.enclosing(cfg.store, t, try syntax.enclosing(cfg.store, t, id))
+                --  A directive and its call share a span. Find the
+                --  directive by its actual argument, not by span nesting.
+                for j in id + 1..t.nodes do
+                    continue when cfg.store.items[t.start + j - 1].kind <> syntax.k_tool_directive
+                    invocation := try syntax.slot(cfg.store, t, j, 1)
+                    if try syntax.slot(cfg.store, t, invocation, 2) == id then
+                        directive = j
+                        break
+                    end if
+                end for
             end if
             call := try syntax.slot(cfg.store, t, directive, 1)
             member := try syntax.element(cfg.store, t, try syntax.slot(cfg.store, t, call, 1))

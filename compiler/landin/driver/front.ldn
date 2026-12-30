@@ -270,7 +270,9 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request) -> 
     mut decls: [32768]resolution.declaration = zeroed
     mut imports: [4096]resolution.binding = zeroed
     data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<32768], declarations: decls[0..<32768], nodes: meanings[0..<lenof meanings], reports: cfg.g.reports, imports: imports[0..<4096])
-    n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
+    mut n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
+    try unresolved_heads(cfg, data)
+    n.reports = cfg.g.used[0].reports
     try next_stage(r, "resolution")
     if n.reports > 0 then try failed_stage(host, r, cfg, fs, n.declarations) end if
     if n.reports > 0 then
