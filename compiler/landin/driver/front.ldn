@@ -134,10 +134,10 @@ end diagnose
 mut tokens: [262144]scanner.token = zeroed
 mut spaces: [262144]scanner.space = zeroed
 mut layout: [262144]parser.line_fact = zeroed
-mut syntax_nodes: [262144]syntax.node = zeroed
-mut syntax_edges: [262144]usize = zeroed
-mut states: [262144]modules.state = zeroed
-mut meanings: [262144]resolution.meaning = zeroed
+mut syntax_nodes: [327680]syntax.node = zeroed
+mut syntax_edges: [327680]usize = zeroed
+mut states: [327680]modules.state = zeroed
+mut meanings: [327680]resolution.meaning = zeroed
 mut type_rows: [294913]checking.row = zeroed
 
 compile: (host: context, initial: request) -> (status: i32) ! failure =
