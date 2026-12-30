@@ -2583,7 +2583,7 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. On Linux x86-64 its 102
+the Landin stages in a separate executable. On Linux x86-64 its 107
 paired cases exercise option handling, `check`, `compile` and `run`.
 They cover imports of `core/text`, `core/io`, `core/math` and
 `hosted/blocking`, the L0326 warning, failed links, cancellation
@@ -2611,8 +2611,9 @@ can emit code for that target. On Linux x86-64 both drivers
 pass [all 1,616 runtime fixtures](../roadmap/inputs/backends.md#independent-runtime-execution)
 across 6,972 profile and CPU level combinations. That includes prepared
 stack traps, the selected panic handler and frame clearing on return.
-The [earlier ABI comparison](../roadmap/inputs/backends.md#shared-fixtures-with-the-independent-driver)
-still has failures.
+Both drivers also pass [all 57 native ABI fixtures](../roadmap/inputs/backends.md#independent-abi-execution-and-fixture-parity)
+in 246 executions with C peers. These Linux x86-64 runs cover all
+four shared fixture groups.
 The installed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

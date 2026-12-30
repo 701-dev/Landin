@@ -687,6 +687,9 @@ gap between the delimiters. A missing `else` can still give a
 separate report. A failing call that leaves its `else` to the
 enclosing `if` names that token in the unhandled failure report.
 A `noreturn` body gets one report however many normal exits it has.
+A `return` that runs a diverging deferred call never reaches the
+caller. The checker requires no assigned result on that path. A
+return before the `defer` still counts as a normal exit.
 For a generic `noreturn` call the groups also check that a write
 in its recovery arm reaches the next read. The call contributes
 no normal path on which the write could be missing.
@@ -741,10 +744,10 @@ a reference across `compiler.stack_switch`. The switch cases check
 the save and resume operands and the continuation. They do not
 switch a running stack.
 
-At `54345bfa1` the 657 groups gave 262 acceptances and 1,052 refusals
-with 1,286 reports across both widths. The flow answers agreed across
+At `9f4eafa73` the 660 groups gave 266 acceptances and 1,054 refusals
+with 1,288 reports across both widths. The flow answers agreed across
 widths. Their digest in driver order was
-`ef1b33ced11e648f4eb4ebe83b743a6bdc374a40f2f3da589c328ff3c39088dd`.
+`658d2d07ac99aec42b274ed7509e026cde19d1f017bac90f1aea067fa99f28e7`.
 The groups include 261 negative and 54 runtime fixture sources.
 A runtime source here exercises checking only.
 

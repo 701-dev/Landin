@@ -502,6 +502,28 @@ f: (c: bool) -> (r: i32) =
     x: i32 = if c then y: i32 = 1 else 3 end if
     r = x
 end f""",
+        "noreturn-deferred": """
+stop: () -> noreturn = compiler.unreachable() end stop
+g: () -> noreturn =
+    defer stop()
+    return
+end g""",
+        "deferred-before-result": """
+stop: () -> noreturn = compiler.unreachable() end stop
+g: (c: bool) -> (r: i32) =
+    if c then
+        defer stop()
+        return
+    end if
+    r = 1
+end g""",
+        "return-before-defer": """
+stop: () -> noreturn = compiler.unreachable() end stop
+g: (c: bool) -> noreturn =
+    return when c
+    defer stop()
+    return
+end g""",
         "noreturn-two-returns": """
 g: (c: bool) -> noreturn =
     if c then
