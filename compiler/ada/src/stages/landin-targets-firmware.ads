@@ -271,7 +271,7 @@ package Landin.Targets.Firmware is
      with Pre => Is_Boot_Name (Text);
    function Spelling (Boot : Boot_Kind) return String;
    --  D681: whether CORE's family boots BOOT: `rp2040-boot2`'s second
-   --  stage is Thumb code and `esp-app-image` is an RV32 ESP32's.
+   --  stage is Thumb code and ESP images serve both RISC-V and Xtensa.
    function Boots (Core : Core_Kind; Boot : Boot_Kind) return Boolean
      is (case Boot is
            when Vector_Table => True,
@@ -468,7 +468,8 @@ package Landin.Targets.Firmware is
    function Instruction_SRAM (Of_Profile : Profile) return Boolean
      is (Of_Profile.Boot = ESP_App_Image
          or else Of_Profile.Described_Boot = ESP_App_Image
-         or else (Of_Profile.Reference and then Of_Profile.Core in Xtensa_Core));
+         or else (Of_Profile.Reference
+                  and then Of_Profile.Core in Xtensa_Core));
    function RAM_Region (Of_Profile : Profile; Index : Region_Index)
       return Boolean
      is (Writable (Of_Profile.Regions (Index).Mode)
