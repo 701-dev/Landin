@@ -55,7 +55,7 @@ calls_ancestors: (w: checking.table, concept_id: usize, seen: []mut usize, start
         if w.store.items[part - 1].kind == syntax.k_type_formal then
             part = checking.child(w, part, 1)
         end if
-        if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_reference then
+        if checking.parent_reference(w, part) then
             parent: usize = w.meanings[part - 1].bound
             if parent <> 0 then
                 mut j: usize = 0
