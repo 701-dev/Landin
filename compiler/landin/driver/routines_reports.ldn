@@ -150,32 +150,31 @@ field_owner: (w: checking.table, key: usize) -> (shape: usize) =
         shape = w.rows[checking.child(w, key, 1)].typed
         return
     end if
-    return when item.kind <> syntax.k_destructured_field and item.kind <> syntax.k_call_argument
-    t := w.store.trees[w.rows[key].source - 1]
-    for i in key + 1..<t.start + t.nodes + 1 do
-        container := checking.node(w, i)
-        if container.kind <> syntax.k_destructuring_binding and container.kind <> syntax.k_labeled_application then continue end if
-        for j in usize(2)..<container.slots + 1 do
-            if checking.child(w, i, j) == key then
-                shape = if container.kind == syntax.k_destructuring_binding then w.rows[i].identity else w.rows[i].typed end if
-                return
-            end if
-        end for
-    end for
+    return when item.kind <> syntax.k_destructured_field and item.kind <> syntax.k_call_argument and item.kind <> syntax.k_field_value
+    parent := expression_parent(w, key)
+    kind := expression_kind(w, parent)
+    if kind == syntax.k_destructuring_binding then
+        shape = w.rows[parent].identity
+    elsif kind == syntax.k_labeled_application or kind == syntax.k_struct_literal then
+        shape = w.rows[parent].typed
+    end if
 end field_owner
 
-suggest_field: (w: checking.table, out: hosted.output, shape: usize, name: []u8) -> none ! failure =
-    return when w.rows[shape].kind <> checking.nominal or lenof name < 2
-    body := w.rows[shape].element
+--  Only the labels declared by this record, result or callable compete.
+suggest_label: (w: checking.table, out: hosted.output, body: usize, name: []u8) -> none ! failure =
+    return when body == 0 or lenof name < 2
     item := checking.node(w, body)
-    return when item.kind <> syntax.k_struct_body and item.kind <> syntax.k_return_list
+    parameters := item.kind == syntax.k_function_declaration or item.kind == syntax.k_function_type
+    return when not parameters and item.kind <> syntax.k_struct_body and item.kind <> syntax.k_return_list
+    first := if parameters then checking.first_parameter(item) else usize(1) end if
     mut bound := lenof name / 3
     if bound == 0 then bound = 1 end if
     mut rows: [3075]usize = zeroed
     mut best := bound + 1
     mut near: usize = 0
-    for i in usize(1)..<item.slots + 1 do
+    for i in first..item.slots do
         field := checking.child(w, body, i)
+        continue when parameters and expression_kind(w, field) <> syntax.k_parameter
         candidate := routine_word(w, field)
         if lenof name > lenof candidate + bound or lenof candidate > lenof name + bound then continue end if
         distance := scanning.alignment_distance(name, candidate, rows[0..<lenof rows]) else best + 1
@@ -192,7 +191,7 @@ suggest_field: (w: checking.table, out: hosted.output, shape: usize, name: []u8)
         try hosted.append(out, routine_word(w, near))
         try hosted.append(out, "`?\n")
     end if
-end suggest_field
+end suggest_label
 
 field_report: (w: checking.table, index: usize, out: hosted.output, key: usize) -> none ! failure =
     issue := w.issues[index]
@@ -202,7 +201,15 @@ field_report: (w: checking.table, index: usize, out: hosted.output, key: usize) 
     item := checking.node(w, key)
     erased := item.kind == syntax.k_member_selection and w.rows[w.rows[checking.child(w, key, 1)].typed].kind == checking.erased_type
     name := routine_word(w, key)
-    if result then
+    if expression_kind(w, w.contexts[index].secondary) == syntax.k_variant_case then
+        try module_part(out, "this variant case has no payload field called `", name, "`")
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
+        try module_label(out, snap, issue)
+        try module_note(out, "D76: a case construction has exactly its declared payload fields")
+        return
+    elsif item.kind == syntax.k_member_selection and try unresolved_entry_report(w, index, out, checking.child(w, key, 1)) then
+        return
+    elsif result then
         try hosted.append(out, "this result has no field called `")
     elsif erased then
         try hosted.append(out, "this runtime concept has no entry called `")
@@ -239,7 +246,9 @@ field_report: (w: checking.table, index: usize, out: hosted.output, key: usize) 
         try hosted.append(out, "[0750]: a struct has the fields it was declared with, and no others")
     end if
     try hosted.append(out, "\n")
-    try suggest_field(w, out, shape, name)
+    if w.rows[shape].kind == checking.nominal then
+        try suggest_label(w, out, w.rows[shape].element, name)
+    end if
 end field_report
 
 --  A call propagates the settled instance's error set. A fail uses the
@@ -368,6 +377,8 @@ effect_report: (w: checking.table, index: usize, out: hosted.output, key: usize,
 end effect_report
 
 routines_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    handled = try construction_report(w, index, errors)
+    return when handled
     handled = try instance_report(w, index, errors)
     return when handled
     issue := w.issues[index]

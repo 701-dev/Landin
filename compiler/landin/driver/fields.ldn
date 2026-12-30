@@ -1,0 +1,147 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/syntax
+
+--  A type name selects from declared conformances. A type parameter
+--  selects only from its constraint, even in a concrete instance.
+unresolved_entry_report: (w: checking.table, index: usize, out: hosted.output, base: usize) -> (handled: bool) ! failure =
+    handled = false
+    bound := w.meanings[base - 1].bound
+    return when bound == 0
+    decl := checking.declared(w, bound)
+    kind := expression_kind(w, decl)
+    issue := w.issues[index]
+    context := w.contexts[index]
+    name := routine_word(w, context.primary)
+    if kind == syntax.k_type_formal then
+        constraint := checking.child(w, decl, 1)
+        return when constraint == 0
+        try hosted.append(out, "`")
+        try evidence_decl(w, issue.source, w.meanings[constraint - 1].bound, out)
+        try module_part(out, "`, which constrains `", routine_word(w, base), "`, has no entry called `")
+        try module_part(out, "", name, "`")
+        try routine_labels(w, issue, out, "")
+        try hosted.append(out, "[1290]: a type parameter's entries are its constraint's and the concepts it refines")
+        try expression_instance(w, context.job, out)
+    elsif kind == syntax.k_type_declaration then
+        actual := w.rows[decl].identity
+        try hosted.append(out, "no conformance of `")
+        try evidence_type(w, issue.source, actual, out)
+        try module_part(out, "` supplies an entry called `", name, "`")
+        try routine_labels(w, issue, out, "")
+        try hosted.append(out, "D1364: an entry is called through a type's name by the one conformance of that type whose concept declares it; `")
+        try evidence_type(w, issue.source, actual, out)
+        mut found := false
+        for i in usize(1)..w.count[checking.tables] do
+            c := w.evidence[i]
+            continue when c.origin <> 0 or not checking.agrees(w, actual, c.represented)
+            try hosted.append(out, if found then ", `" else "` conforms to `" end if)
+            try evidence_decl(w, issue.source, c.concept_id, out)
+            try hosted.append(out, "`")
+            found = true
+        end for
+        if not found then try hosted.append(out, "` has no conformance") end if
+    else
+        return
+    end if
+    try hosted.append(out, "\n")
+    handled = true
+end unresolved_entry_report
+
+--  Report the whole construction beside the fill even when the checker
+--  detected the conflict at a second omitted field in its declaration.
+fill_report: (w: checking.table, issue: modules.issue, out: hosted.output, value: usize, omitted: bool) -> none ! failure =
+    mut shown := issue
+    shown.related = w.rows[value].source
+    shown.start = w.store.items[value - 1].first
+    shown.stop = w.store.items[value - 1].limit
+    if w.meanings[value - 1].application == 3 then
+        if omitted then
+            try routine_message(w, shown, out, "a trailing fill needs one exact payload type",
+                "the constructed value", "[0720]: the fill runs once without conversion")
+        else
+            try routine_message(w, shown, out, "a value fill needs an omitted payload field",
+                "the constructed value", "[0720]: the omitted field supplies the fill type")
+        end if
+    elsif omitted then
+        try routine_message(w, shown, out, "a trailing fill needs one exact type for all omitted fields",
+            "the constructed value", "[0720]: the fill is evaluated once without per-field conversion")
+    else
+        try routine_message(w, shown, out, "a value fill needs an omitted field to supply its type",
+            "the constructed value", "[0720]: write the value separately when no field consumes it")
+    end if
+end fill_report
+
+construction_report: (w: checking.table, index: usize, out: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    issue := w.issues[index]
+    context := w.contexts[index]
+    key := context.primary
+    other := context.secondary
+    if issue.code == 327 and context.expected <> 0 then
+        handled = true
+        try module_prefix(out, issue.code)
+        if other == usize(context.expected) then
+            name := routine_word(w, key)
+            try module_part(out, "`", name, "` is not a runtime parameter of this callable")
+            try routine_message(w, issue, out, "", "the callable signature", "[0980]: a named argument names one parameter")
+            try suggest_label(w, out, other, name)
+        else
+            try module_part(out, "this argument fills `", routine_word(w, other), "` more than once")
+            try routine_message(w, issue, out, "", "the first argument for this parameter", "[1920]: every runtime parameter is filled exactly once")
+        end if
+        return
+    end if
+    return when issue.code <> 334 or key == 0 or context.expected == u64(checking.nominal)
+    kind := expression_kind(w, key)
+    role := expression_kind(w, other)
+    return when kind == syntax.k_call_argument or kind == syntax.k_mixed_array_repetition
+    mut value := expression_parent(w, key)
+    if expression_kind(w, value) == syntax.k_call_argument and w.store.items[value - 1].fill <> 0 then
+        value = expression_parent(w, value)
+    elsif expression_kind(w, value) <> syntax.k_struct_literal or checking.child(w, value, 1) <> key then
+        value = 0
+    end if
+    return when value == 0 and kind <> syntax.k_labeled_application and kind <> syntax.k_member_selection and kind <> syntax.k_name_reference
+    handled = true
+    try module_prefix(out, issue.code)
+    if value <> 0 then
+        try fill_report(w, issue, out, value, other <> value)
+    elsif role == syntax.k_variant_case then
+        try routine_message(w, issue, out, "this case has a payload, so its fields must be constructed",
+            "declared with a payload here", "D76: only a payload-free case is a bare case value")
+    elsif kind == syntax.k_labeled_application then
+        callee := checking.child(w, key, 1)
+        mut shown := issue
+        shown.related = w.rows[callee].source
+        shown.start = w.store.items[callee - 1].first
+        shown.stop = w.store.items[callee - 1].limit
+        if w.meanings[key - 1].application == 2 then
+            try routine_message(w, shown, out, "this constructs a whole struct, and this position does not take one",
+                "the struct constructed here", "[0700]: a construction fills struct storage, an argument, a return or a discard")
+        else
+            try routine_message(w, shown, out, "a labelled construction names a struct type, and this callee is not one",
+                "this callee", "[0700]: construction labels the fields of the struct it builds; a scalar is converted positionally")
+        end if
+    elsif role == syntax.k_member_selection then
+        try routine_message(w, issue, out, "this case does not belong to the variant part selected here",
+            "the variant part selected here", "D76: a case is identified by the variant part that declared it")
+    else
+        array := w.rows[w.rows[key].typed].kind == checking.fixed_array
+        selected := kind == syntax.k_member_selection
+        if selected then
+            try hosted.append(out, if array then "this selects a whole array field" else "this selects a whole struct field" end if)
+        else
+            try module_part(out, "`", routine_word(w, key), if array then "` is a whole array" else "` is a whole struct" end if)
+        end if
+        mut note: []u8 = "[0670]: a struct is copied, passed, returned or discarded whole, and read by selecting a field"
+        if array and selected then
+            note = "[0520]: an array is copied, passed, returned, discarded or computed with whole, and read by indexing an element"
+        elsif array then
+            note = "[0520]: an array is copied, passed, returned, discarded or computed with whole, lent whole to a slice parameter, and read by indexing an element"
+        end if
+        try routine_message(w, issue, out, ", and this position does not take one",
+            if selected then "the struct selected from" else "declared here" end if, note)
+    end if
+end construction_report
