@@ -313,7 +313,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
     if blame <> 0 then
         try report(w, 346, key, blame, false, false)
         valid = false
-    elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots or (item.kind == syntax.k_function_declaration and child(w, key, 3) <> 0)) then
+    elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots or (item.kind == syntax.k_function_declaration and item.external == 0)) then
         try report(w, 346, key, key, false, true)
         valid = false
     end if
@@ -494,6 +494,10 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         element_site: usize = child(w, key, 2)
         r.element = try describe_part(w, element_site, written, enclosing, indirect)
         e: row = w.rows[r.element]
+        if e.flexible <> 0 then
+            try report(w, 304, key, 0, false, false)
+            r.element = 0
+        end if
         if e.bits <> 0 and e.kind <> atoms and (enclosing == 0 or w.store.items[enclosing - 1].policy <> 2) then
             try report(w, 336, element_site, key, false, false)
             r.element = 0
