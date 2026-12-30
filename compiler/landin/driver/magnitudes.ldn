@@ -1,0 +1,180 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+extent_note: []u8 = "D18: an array's byte extent must fit the target's usize"
+operand_note: []u8 = "[1950]: an operand the operation cannot take is refused where the compiler knows it"
+
+--  An ordinary division in a module initializer can also be folded.
+--  Only the arithmetic under an array's count uses the bound evaluator.
+in_array_bound: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    mut part := key
+    while part <> 0 do
+        parent := expression_parent(w, part)
+        k := expression_kind(w, parent)
+        if k == syntax.k_array_type then
+            yes = checking.child(w, parent, 1) == part
+            return
+        end if
+        return when k < syntax.k_negation or k > syntax.k_logical_or
+        part = parent
+    end while
+end in_array_bound
+
+--  A parameterized alias normalizes to the array itself. A record
+--  keeps it in its substituted field table. Find the application
+--  that demanded storage, including a type passed to another template.
+array_application: (w: checking.table, id: usize) -> (site: usize, written: usize) =
+    site = 0
+    written = 0
+    for tree in w.store.trees[0..<lenof w.slots] do
+        for key in tree.start + 1..tree.start + tree.nodes do
+            if w.rows[key].identity == id and expression_kind(w, key) == syntax.k_type_application then
+                site = key
+                return
+            end if
+        end for
+    end for
+    for shape in w.rows[1..<w.count[checking.high] + 1] do
+        continue when shape.kind <> checking.nominal or shape.fields == 0 or shape.progress <> 3
+        for j in usize(0)..<w.store.items[shape.element - 1].slots do
+            continue when w.cells[shape.fields + j].id <> id
+            field := w.cells[shape.fields + j].formal
+            if expression_kind(w, field) == syntax.k_field then written = checking.child(w, field, 1) end if
+            site = shape.destination
+            while site <> 0 do
+                outer := expression_parent(w, site)
+                return when expression_kind(w, outer) <> syntax.k_type_application
+                site = outer
+            end while
+            return
+        end for
+    end for
+end array_application
+
+extent_failure: (w: checking.table, index: usize, array: usize) -> (id: usize) =
+    mut prior: usize = 0
+    for i in usize(0)..<index do
+        if w.issues[i].code == 300 and w.contexts[i].primary == w.contexts[index].primary then inc prior end if
+    end for
+    id = 0
+    for i in usize(1)..w.count[checking.high] do
+        shape := w.rows[i]
+        continue when shape.kind <> checking.fixed_array or shape.progress <> 3 or (i <> array and shape.destination <> array)
+        if prior == 0 then
+            id = i
+            return
+        end if
+        dec prior
+    end for
+end extent_failure
+
+magnitude_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
+    handled = false
+    mut issue := w.issues[index]
+    return when issue.code <> 300 and issue.code <> 306
+    context := w.contexts[index]
+    key := context.primary
+    return when key == 0
+    k := expression_kind(w, key)
+    parent := expression_parent(w, key)
+    use := expression_kind(w, parent)
+    want := usize(context.expected)
+    mut note: []u8 = ""
+    mut label: []u8 = ""
+    mut message: []u8 = ""
+    if issue.code == 306 then
+        if use == syntax.k_element_index then
+            base := checking.child(w, parent, 1)
+            shape := w.rows[w.rows[base].typed]
+            return when shape.kind <> checking.fixed_array
+            try module_prefix(errors, issue.code)
+            try hosted.append(errors, "this index is outside the ")
+            try hosted.decimal(errors, u128(shape.length))
+            try hosted.append(errors, " elements this array has")
+            try type_note(w, issue, errors, "", "[1950]: an index the compiler knows is refused where it cannot be taken, and one it does not know traps")
+            handled = true
+            return
+        elsif use == syntax.k_shift_left or use == syntax.k_shift_right or (use == syntax.k_assignment and (w.store.items[parent - 1].assignment == 9 or w.store.items[parent - 1].assignment == 10)) then
+            message = "this shift amount is negative, and [0320] gives a shift one form only"
+        elsif (use == syntax.k_divide or use == syntax.k_remainder) and in_array_bound(w, parent) then
+            message = "this fixed-expression divisor is zero"
+        else
+            return
+        end if
+        note = operand_note
+    elsif k == syntax.k_float_literal and context.actual == 0 and (want == 18 or want == 19) then
+        try module_prefix(errors, issue.code)
+        try hosted.append(errors, "no ")
+        try expression_name(errors, want)
+        try hosted.append(errors, " holds this finite literal")
+        try type_note(w, issue, errors, "", "D162/D166: finite literals round to their contextual IEEE type, but may not overflow to infinity")
+        handled = true
+        return
+    elsif use == syntax.k_array_repetition and checking.child(w, parent, 1) == key then
+        if checking.repetition_count_fits(w, key) then
+            issue.first = w.store.items[parent - 1].first
+            issue.limit = w.store.items[parent - 1].limit
+            message = "this inferred array is larger than the target can address"
+        else
+            message = "this is more elements than an array may have"
+        end if
+        note = extent_note
+    elsif k == syntax.k_struct_body then
+        message = "this struct is too large for the target's usize"
+        note = "D45: every padded aggregate extent must fit the selected target"
+    elsif in_array_bound(w, key) then
+        id := extent_failure(w, index, parent)
+        if id == 0 and checking.negative_count(w, key) then
+            message = "this fixed-array bound is negative"
+            note = "D136 accepts zero as a fixed-array bound but refuses a negative answer"
+        elsif id == 0 then
+            message = "this fixed expression overflows the compiler's widest enabled integer magnitude"
+            note = "D136: every intermediate arithmetic answer must remain representable"
+        else
+            (site, written) := array_application(w, id)
+            message = "this array is larger than the target can address"
+            note = extent_note
+            if site <> 0 then
+                mut related := key
+                label = "the template expression folded here"
+                if expression_kind(w, written) == syntax.k_type_reference then
+                    related = written
+                    label = "the substituted by-value use"
+                    message = "this substituted array is larger than the target can address"
+                end if
+                issue.related = w.rows[related].source
+                issue.start = w.store.items[related - 1].first
+                issue.stop = w.store.items[related - 1].limit
+                issue.source = w.rows[site].source
+                issue.first = w.store.items[site - 1].first
+                issue.limit = w.store.items[site - 1].limit
+            end if
+        end if
+    elsif w.rows[key].folded == 3 and k >= syntax.k_negation and k <= syntax.k_logical_or and want >= 6 and want <= 17 then
+        try module_prefix(errors, issue.code)
+        try hosted.append(errors, "this image value works out to ")
+        if w.rows[key].negative <> 0 then try hosted.append(errors, "-") end if
+        try hosted.decimal(errors, w.rows[key].magnitude)
+        try hosted.append(errors, ", and no ")
+        try expression_name(errors, want)
+        try hosted.append(errors, " holds it")
+        try type_note(w, issue, errors, "", "D24/D34/D66/D132: every module image value has to fit its contextual scalar type")
+        handled = true
+        return
+    elsif context.actual == u64(checking.arithmetic_overflow) or w.rows[key].folded == checking.arithmetic_overflow + 1 then
+        if use == syntax.k_array_literal or use == syntax.k_array_repetition or use == syntax.k_mixed_array_repetition or use == syntax.k_field_value or use == syntax.k_call_argument then
+            message = "this image value's fold overflows the widest value the compiler holds"
+        else
+            message = "this fold overflows the widest value the compiler holds"
+        end if
+        note = "[1940]: a module value has no moment in which to trap, so a fold whose result walks past the compiler's widest kernel value is refused"
+    else
+        return
+    end if
+    try module_prefix(errors, issue.code)
+    try hosted.append(errors, message)
+    try type_note(w, issue, errors, label, note)
+    handled = true
+end magnitude_report
