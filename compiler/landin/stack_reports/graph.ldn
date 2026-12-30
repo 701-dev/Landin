@@ -222,7 +222,7 @@ moves_stack: (s: []u8) -> (yes: bool) =
             inc i
         end while
         if i > start then
-            word := text.from_bytes(s[start..<i]) else ""
+            word: utf8 = (text.from_bytes(s[start..<i]) else "")
             return when text.starts_with_ascii_caseless(word, "push") or text.starts_with_ascii_caseless(word, "pop")
             return when text.starts_with_ascii_caseless(word, "call")
             risks: [16]utf8 = ["enter", "leave", "bl", "blx", "blr", "jal", "jalr", "tail", "sp", "rsp", "esp", "wsp", "msp", "psp", "r13", "x2"]
@@ -234,3 +234,61 @@ moves_stack: (s: []u8) -> (yes: bool) =
     end while
     yes = false
 end moves_stack
+
+read_routine: (p: program, inout g: graph, id: usize, m: machine) -> none ! syntax.no_room =
+    r := p.items[id]
+    body := if r.shared_with == 0 then r else p.items[r.shared_with] end if
+    g.w.nodes[id].frame = body.frame
+    g.w.nodes[id].own = body.stack
+    g.w.nodes[id].traps = body.panic
+    g.w.nodes[id].first_edge = g.edges
+    g.w.nodes[id].first_open = g.openings
+    if body.naked then
+        try open(g, assembler_block, id, r.origin, 0)
+    end if
+    for pos in r.start..<r.stop do
+        index := p.order[pos]
+        v := p.values[index]
+        if v.op == function_address then
+            g.w.nodes[v.callee].taken = true
+        elsif not body.naked then
+            if v.op == direct then
+                try call(p, g, id, v.callee, v.origin)
+            elsif v.op == indirect then
+                try resolve(p, g, id, index)
+            elsif v.op == switch_stack then
+                g.w.nodes[id].switches = true
+            elsif v.op == assembly and moves_stack(p.words[v.expanded]) then
+                try open(g, assembler_block, id, v.origin, 0)
+            end if
+        end if
+    end for
+    if body.helpers > 0 then
+        try open(g, helper, id, r.origin, 0)
+    end if
+    if id == p.hosted_entry then
+        if p.initializer <> 0 then
+            try call(p, g, id, p.initializer, r.origin)
+        end if
+        if p.level_check <> 0 then
+            if body.stack < 6 * m.word then
+                g.w.nodes[id].own = 6 * m.word
+            end if
+            try call(p, g, id, p.level_check, r.origin)
+        end if
+    end if
+    g.w.nodes[id].end_edge = g.edges
+    g.w.nodes[id].end_open = g.openings
+end read_routine
+
+prepares_stacks: (p: program) -> (yes: bool) =
+    yes = true
+    for r in p.items do
+        if not r.external then
+            for pos in r.start..<r.stop do
+                return when p.values[p.order[pos]].op == prepare
+            end for
+        end if
+    end for
+    yes = false
+end prepares_stacks

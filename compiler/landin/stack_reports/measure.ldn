@@ -1,0 +1,180 @@
+import compiler/landin/syntax
+
+--  Iterative Tarjan. path holds suspended visits, pending holds the
+--  unassigned nodes. Each component completes after its callees.
+connect: (p: program, inout g: graph) -> none ! syntax.no_room =
+    w := g.w
+    mut visited: usize = 0
+    mut top: usize = 0
+    for root in usize(1)..<lenof p.items do
+        if p.items[root].emitted and w.nodes[root].visit == 0 then
+            mut depth: usize = 1
+            w.path[0] = root
+            while depth > 0 do
+                id := w.path[depth - 1]
+                if w.nodes[id].visit == 0 then
+                    inc visited
+                    w.nodes[id].visit = visited
+                    w.nodes[id].low = visited
+                    w.nodes[id].cursor = w.nodes[id].first_edge
+                    w.pending[top] = id
+                    inc top
+                end if
+                n := w.nodes[id]
+                if n.cursor < n.end_edge then
+                    to := w.edges[n.cursor].to
+                    inc w.nodes[id].cursor
+                    if w.nodes[to].visit == 0 then
+                        w.path[depth] = to
+                        inc depth
+                    elsif w.nodes[to].component == 0 and w.nodes[to].visit < n.low then
+                        w.nodes[id].low = w.nodes[to].visit
+                    end if
+                else
+                    if n.visit == n.low then
+                        loop do
+                            dec top
+                            member := w.pending[top]
+                            w.nodes[member].component = id
+                            w.order[g.count] = member
+                            inc g.count
+                            break when member == id
+                        end loop
+                    end if
+                    dec depth
+                    if depth > 0 then
+                        parent := w.path[depth - 1]
+                        if n.low < w.nodes[parent].low then
+                            w.nodes[parent].low = n.low
+                        end if
+                    end if
+                end if
+            end while
+        end if
+    end for
+    --  Every internal edge opens the graph. Number them in original
+    --  call order after all non-recursive openings.
+    for id in usize(1)..<lenof p.items do
+        n := w.nodes[id]
+        for j in n.first_edge..<n.end_edge do
+            e := w.edges[j]
+            if n.component == w.nodes[e.to].component then
+                try open(g, recursion, id, e.origin, e.to)
+                w.edges[j].opened = g.openings
+            end if
+        end for
+    end for
+end connect
+
+build: (p: program, w: workspace, m: machine, prepares: bool) -> (g: graph from w) ! syntax.no_room =
+    count := lenof p.items
+    fail syntax.no_room when lenof w.nodes < count or lenof w.path < count
+    fail syntax.no_room when lenof w.pending < count or lenof w.order < count
+    g = (w: w, edges: 0, openings: 0, count: 0, prepares: prepares, trap: 0, trap_open: false)
+    for i in usize(0)..<count do
+        w.nodes[i] = zeroed
+    end for
+    for i in usize(1)..<count do
+        if p.items[i].emitted then
+            try read_routine(p, g, i, m)
+        end if
+    end for
+    for t in p.tables do
+        for j in t.start..<t.stop do
+            target := p.entries[j].target
+            if target <> 0 then
+                w.nodes[target].taken = true
+            end if
+        end for
+    end for
+    try connect(p, g)
+end build
+
+--  Only a strictly better candidate displaces a path. Thus the first
+--  callee wins a tie, then the switch, then the failed check.
+measure: (g: graph, m: machine) -> none =
+    w := g.w
+    for pos in usize(0)..<g.count do
+        id := w.order[pos]
+        n := w.nodes[id]
+        mut best: u64 = 0
+        mut next: usize = 0
+        mut ending: usize = 0
+        for j in n.first_edge..<n.end_edge do
+            e := w.edges[j]
+            if e.opened == 0 and w.nodes[e.to].depth > best then
+                best = w.nodes[e.to].depth
+                next = e.to
+            end if
+        end for
+        if n.switches and m.switching > best then
+            best = m.switching
+            next = 0
+            ending = 1
+        end if
+        if n.traps and g.trap > best then
+            best = g.trap
+            next = 0
+            ending = 2
+        end if
+        w.nodes[id].depth = n.own + best
+        w.nodes[id].next = next
+        w.nodes[id].ending = ending
+    end for
+end measure
+
+--  Unlike depth, reachability follows the edges inside a component.
+--  Compact marks in opening order. The list survives until the next walk.
+reach: (g: graph, root: usize) -> (count: usize) =
+    w := g.w
+    for i in usize(0)..<g.count do
+        w.nodes[w.order[i]].reached = false
+    end for
+    for i in usize(0)..<g.openings do
+        w.openings[i].marked = false
+    end for
+    mut top: usize = 1
+    w.pending[0] = root
+    w.nodes[root].reached = true
+    while top > 0 do
+        dec top
+        id := w.pending[top]
+        n := w.nodes[id]
+        for i in n.first_open..<n.end_open do
+            w.openings[i].marked = true
+        end for
+        for j in n.first_edge..<n.end_edge do
+            e := w.edges[j]
+            if e.opened <> 0 then
+                w.openings[e.opened - 1].marked = true
+            end if
+            if not w.nodes[e.to].reached then
+                w.nodes[e.to].reached = true
+                w.pending[top] = e.to
+                inc top
+            end if
+        end for
+    end while
+    count = 0
+    for i in usize(0)..<g.openings do
+        if w.openings[i].marked then
+            inc count
+        end if
+    end for
+end reach
+
+--  Re-entry after a second failure stops at the handler's own frame.
+--  The full report subsequently charges this measured depth at traps.
+handler_depth: (p: program, inout g: graph, m: machine) -> (count: usize) =
+    count = 0
+    if p.handler <> 0 and p.items[p.handler].emitted then
+        g.trap = g.w.nodes[p.handler].own
+        measure(g, m)
+        g.trap = g.w.nodes[p.handler].depth
+        count = reach(g, p.handler)
+        g.trap_open = count <> 0
+    elsif p.reports_default then
+        g.trap = m.report
+        g.trap_open = m.foreign_write and not g.prepares
+    end if
+end handler_depth

@@ -100,7 +100,7 @@ machine: type = struct
     report: u64
     foreign_write: bool
     margin: u64
-    unchecked: u64
+    unchecked_bytes: u64
     before: u64
     word: u64
 end machine
@@ -116,7 +116,7 @@ facts: (target: []u8, fp: bool) -> (m: machine) =
         end if
         return
     end if
-    m.unchecked = 64
+    m.unchecked_bytes = 64
     m.before = 144
     m.margin = 768
     if modules.same(target, "cortex-m0") then
@@ -127,7 +127,7 @@ facts: (target: []u8, fp: bool) -> (m: machine) =
         m.switching = 336
         m.entry_bytes = 32
         m.margin = 1024
-        m.unchecked = 256
+        m.unchecked_bytes = 256
         m.before = 416
     elsif modules.same(target, "rv32") then
         m.switching = 64
