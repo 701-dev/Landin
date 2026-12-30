@@ -155,6 +155,10 @@ discover: (fs: host, names: scanning.table, facts: target, g: graph, store: synt
         builtin: bool = among(word, "landin/compiler landin/assembler landin/linker")
         if builtin then
             try complain(g, 203, t.source, item)
+        elsif lenof fs.roots == 0 and among(word, "compiler assembler linker") then
+            --  Named files use the implicit toolchain bindings without a module edge.
+            inc i
+            continue
         elsif not permitted(facts, head, next, depth) then
             try complain(g, 15, t.source, item)
         else
