@@ -357,7 +357,7 @@ float_value: (w: table, key: usize, static: bool) -> (f: rounded) =
                 --  A conversion can precede the module declaration it
                 --  reads. Type the initializer before caching its bits.
                 if w.rows[init].visited == 0 then
-                    _ = expression(w, init, w.rows[binding].identity, binding) else 0
+                    _ = (expression(w, init, w.rows[binding].identity, binding) else 0)
                 end if
                 return when w.rows[init].typed == 0
                 empty: value = zeroed
