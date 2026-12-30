@@ -379,7 +379,7 @@ end flatten_atoms
 
 invalid_encoding: (w: table, key: usize) -> none ! syntax.no_room =
     tree := w.store.trees[w.rows[key].source - 1]
-    parent := syntax.enclosing(w.store, tree, key - tree.start) else 0
+    parent := (syntax.enclosing(w.store, tree, key - tree.start) else 0)
     try report(w, 336, key, if parent == 0 then usize(0) else tree.start + parent end if, false, false)
 end invalid_encoding
 
@@ -620,16 +620,16 @@ describe_part: (w: table, key: usize, written: usize, enclosing: usize, indirect
         end while
         --  In an error set the pointer itself is the error, even
         --  when that pointer already has an empty case.
-        mut error_set := false
-        if id <> 0 and pointer_site <> 0 and (optional_member or nested or item.slots > 2) then
+        mut extra_atom := id <> 0 and pointer_site <> 0 and (optional_member or nested or item.slots > 2)
+        if extra_atom then
             tree := w.store.trees[w.rows[key].source - 1]
-            parent := syntax.enclosing(w.store, tree, key - tree.start) else 0
+            parent := (syntax.enclosing(w.store, tree, key - tree.start) else 0)
             if parent <> 0 then
                 kind := w.store.items[tree.start + parent - 1].kind
-                error_set = (kind == syntax.k_function_declaration or kind == syntax.k_function_type) and child(w, tree.start + parent, 2) == key
+                if (kind == syntax.k_function_declaration or kind == syntax.k_function_type) and child(w, tree.start + parent, 2) == key then extra_atom = false end if
             end if
         end if
-        if id <> 0 and pointer_site <> 0 and (optional_member or nested or item.slots > 2) and not error_set then
+        if extra_atom then
             try report(w, 696, key, 0, false, false)
             id = 0
         elsif id <> 0 and nested and r.kind <> pointer then
