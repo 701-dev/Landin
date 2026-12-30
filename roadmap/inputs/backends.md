@@ -2409,3 +2409,50 @@ The private comparison still relies on Python for process creation
 and on Ada for program assembly and firmware inputs. It does not
 exercise a Landin host adapter, publication transaction or complete
 driver. Those comparisons remain prerequisites of the switch.
+
+## Host files and snapshots
+
+From a pinned Linux x86-64 shell, use the debug compiler and a fresh
+output directory on a filesystem that permits execution.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/files_cases.py "$refine" "$out/results"
+```
+
+The [filesystem interface](../../compiler/landin/files/files.ldn)
+takes byte strings and caller-owned output space. A snapshot read
+returns the identity of the open file with its bytes. The loader
+appends the name, text and line index to the source table and keeps
+the identity at the same index. When the table fills, the loader
+closes any lease it just obtained. A successful update read gives
+the caller a lease to close after replacing the bytes or abandoning
+the change.
+
+The [overlay](../../compiler/landin/files/overlay.ldn) borrows the
+editor's current buffers. An unsaved file can appear through an
+alias of its parent directory. An edited buffer can hide an existing
+file through a hard link. Neither read supplies a disk identity.
+A read-only overlay now refuses replacing renames in Ada too.
+
+The [native adapter](../../compiler/landin/native_files/native.ldn)
+calls the same C platform primitives as Ada. The comparison tests
+the two bindings and their callers. It cannot independently establish
+the correctness of the shared primitives. The [fake](../../compiler/landin/files_probe/fake.ldn)
+models the comparison tree in memory and injects read and write
+failures. The Landin programs at `none`, `size` and `speed` matched the
+[Ada probe](../../compiler/landin/files_reference.adb) on both hosts.
+The runner retains each transcript in the output directory.
+
+On Linux the runner checks the order of 306 names against a byte
+sort. Two races change the file during an update. One writes new
+bytes through a hard link. The other renames a different file with
+the same bytes over the original. Both updates fail with the same
+diagnostics as Ada. A signal interrupts a third replacement. The
+runner checks the surviving files, modes and links and looks for
+temporary files. The Landin probe compares open descriptors and heap
+use before and after the operations, including short output buffers
+and a full identity table. Process execution and the transaction
+that publishes several outputs remain separate comparisons.

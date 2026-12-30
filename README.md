@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.360 — Host files, identities and snapshots.**
+**Next roadmap item: R37.361 — Child processes, streams and cancellation (planned).**
 
 ## Questions, bugs and ideas
 

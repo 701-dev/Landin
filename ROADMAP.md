@@ -6275,7 +6275,7 @@ Ada remains in production.
 
 ### R37.360 — Host files, identities and snapshots
 
-Status: active
+Status: complete
 Depends on: R37.36
 
 Port the filesystem, overlay and environment interfaces. Keep host
@@ -6286,6 +6286,15 @@ Exit evidence: compare directory order, aliases, overlapping paths,
 links, reads, replacements, locks and cancellation against Ada on
 fake and native hosts. Inject failures and verify diagnostics and
 cleanup, including a file changed between observation and update.
+
+Done: The [file and overlay comparison](roadmap/inputs/backends.md#host-files-and-snapshots)
+matched Ada on fake and native Linux hosts at all three optimization
+settings. Both adapters refused stale updates after a change of bytes
+or identity. Ada now checks the overlay write switch before renaming
+a file. The Landin adapter handles exact-fit temporary names and
+distinguishes invalid source and destination names on moves. SR-5170
+records a separate lowering failure for an unused atom provider.
+Ada remains in production.
 
 ### R37.361 — Child processes, streams and cancellation
 
