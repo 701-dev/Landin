@@ -265,7 +265,7 @@ lifted: (w: table, key: usize, k: usize, a: usize, b: usize) -> (id: usize) ! sy
         floating = literal_family(w, child(w, scalar_site, 1)) == 5
     end if
     if kind < 6 or kind > 19 or (kind <= 17 and floating) or k > syntax.k_wrapping_subtract or (kind >= 18 and not float_operator(k)) or not matching then
-        try report(w, 301, key, array_site, true, false)
+        try report_types(w, 301, key, array_site, true, false, shape, 0)
         return
     end if
     mut first: usize = element
@@ -819,9 +819,9 @@ address_foldable: (w: table, key: usize) -> (yes: bool) =
     end if
 end address_foldable
 
---  Only the root of a module initializer is marked. A pointer
+--  Only the root of a module initializer is marked. A value
 --  inside a record or array literal belongs to that same image.
-address_in_image: (w: table, key: usize) -> (yes: bool) =
+public in_module_image: (w: table, key: usize) -> (yes: bool) =
     yes = false
     tree := w.store.trees[w.rows[key].source - 1]
     for i in key..tree.start + tree.nodes do
@@ -833,7 +833,7 @@ address_in_image: (w: table, key: usize) -> (yes: bool) =
             return
         end if
     end for
-end address_in_image
+end in_module_image
 
 --  A generic destination whose written type is a formal can have a
 --  zero image by conformance, including when its instance is distinct.
@@ -1009,7 +1009,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         if w.rows[id].kind == fixed_array then
             element: usize = w.rows[w.rows[id].element].kind
             return when k == syntax.k_negation and element >= 6 and element <= 19
-            try report(w, 301, key, part, true, false)
+            try report_types(w, 301, key, part, true, false, id, 0)
             id = 0
         elsif k == syntax.k_complement and distinct_flags(w, id) then
             return
@@ -1091,7 +1091,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         address: usize = try expression(w, part, context, 0)
         return when address == 0 or w.rows[part].failed_operand <> 0
-        image := address_in_image(w, key)
+        image := in_module_image(w, key)
         if image then
             _ = try scalar_image(w, part)
         end if

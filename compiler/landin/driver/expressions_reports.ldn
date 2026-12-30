@@ -66,6 +66,16 @@ expression_name: (errors: hosted.output, kind: usize) -> none ! failure =
     end if
 end expression_name
 
+payload_argument: (w: checking.table, key: usize) -> (yes: bool) =
+    yes = false
+    return when expression_kind(w, key) <> syntax.k_call_argument
+    call := expression_parent(w, key)
+    return when expression_kind(w, call) <> syntax.k_labeled_application
+    callee := checking.child(w, call, 1)
+    index := w.meanings[callee - 1].bound
+    yes = index <> 0 and w.declarations[index - 1].sort == 5
+end payload_argument
+
 expression_label: (w: checking.table, key: usize, other: usize, want: usize) -> (text: []u8) =
     k := expression_kind(w, other)
     parent := expression_parent(w, key)
@@ -84,6 +94,8 @@ expression_label: (w: checking.table, key: usize, other: usize, want: usize) -> 
         text = "the memory scalar"
     elsif k == syntax.k_binding then
         text = "the type declared here"
+    elsif payload_argument(w, other) then
+        text = if want == checking.fixed_array then "the payload field named here" else "the variant payload field named here" end if
     elsif k == syntax.k_field_value or k == syntax.k_call_argument then
         text = if want == checking.fixed_array then "the array field named here" else "the struct field named here" end if
     elsif k == syntax.k_if_statement and use == syntax.k_block then
@@ -202,6 +214,10 @@ signature_detail: (w: checking.table, a: usize, b: usize, errors: hosted.output)
         if x <> 0 then break end if
     end for
     if x == 0 then
+        --  Convention and variadic flags alone do not change the
+        --  written parameters or results in the diagnostic.
+        return when w.store.items[left - 1].c_abi <> w.store.items[right - 1].c_abi or
+                    w.store.items[left - 1].variadic <> w.store.items[right - 1].variadic
         try hosted.append(errors, "; one signature is `")
         try expression_signature(w, a, errors)
         try hosted.append(errors, "` and the other is `")
@@ -474,6 +490,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             note = "[0480]: the empty case is written as the atom the union reserves zero for"
         elsif k == syntax.k_pointer_conversion then
             message = "a pointer cannot be constructed from a known zero address"
+            if role == syntax.k_pointer_type or role == syntax.k_type_reference then label = "the reference type written here" end if
             note = "[0460]/[0480]: zero after conversion to target usize is reserved for the empty atom of a named pointer union, even inside unchecked"
         elsif k == syntax.k_call then
             message = "a function value cannot be made from a known zero address"
@@ -517,6 +534,16 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             if role == syntax.k_field then label = "the field it is written in" end if
             if role == syntax.k_array_type then label = "the type it is written in" end if
             note = "[0730]: ordinary values use u8, u16, u32 or u64"
+        elsif k == syntax.k_type_application and role == syntax.k_field then
+            label = "the instantiated packed field"
+            note = "[0730]: packed fields have explicit, disjoint bit positions within one unsigned image"
+            if actual == checking.fixed_array then
+                message = "the bit range must hold a whole number of packed array elements"
+            elsif actual <> 20 and actual <> checking.atoms and (actual < 6 or actual > 9) then
+                message = "this packed field requires a boolean or fixed-width unsigned integer"
+            else
+                message = "this bit range does not fit the field's value type"
+            end if
         elsif k == syntax.k_field and (role == syntax.k_struct_body or role == syntax.k_field) then
             label = "this layout declaration"
             note = "[0730]: packed fields have explicit, disjoint bit positions within one unsigned image"
@@ -657,6 +684,23 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                 message = "this line begins with `(`, which continues the line above as a call of a value that is no function"
                 note = "[1750]: a line end ends no statement; to begin a value with a struct, name its type, `size(rows: 0, ...)`, or assign a parenthesised value to its place"
             end if
+        elsif role == syntax.k_binding and actual == 0 and want == 0 and checking.child(w, other, 1) == 0 and checking.child(w, other, 2) == key and
+              (k == syntax.k_bare_block or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
+            first = w.store.items[key - 1].first
+            limit = w.store.items[key - 1].limit
+            message = "this expression has no answer from which to infer a value type"
+            label = "the declaration it is written in"
+            note = "[1880]/D124: an answerless value needs a sibling or enclosing type context"
+        elsif actual == checking.fixed_array and want == 0 and (k == syntax.k_assignment or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
+            if k == syntax.k_negation or k == syntax.k_complement then
+                message = "only plain numeric array negation is enabled"
+                label = "this array operand"
+                note = "[0590]: array bitwise operators remain refused"
+            else
+                message = "this array operator requires matching plain numeric elements and lengths"
+                label = "the array supplying the element type"
+                note = "[0590]: +, -, *, / lift numeric arithmetic; %, +%, -%, *% lift integer arithmetic only"
+            end if
         elsif role >= syntax.k_multiply and role <= syntax.k_logical_or and w.contexts[index].primary == other and
             (w.rows[w.rows[checking.child(w, other, 1)].typed].kind == 3 or w.rows[w.rows[checking.child(w, other, 2)].typed].kind == 3) then
             message = "this operator has no compatible operand type"
@@ -676,7 +720,24 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             message = "` is a type parameter, which converts one value and constructs nothing"
             label = "this application"
             note = "D1100: `t(value)` converts to each instance's type; a struct is built where its type is known, by the caller or through a concept entry"
-        elsif actual == checking.nominal and want >= 6 and want <= 17 and use == syntax.k_call and checking.child(w, parent, 1) == other then
+        elsif actual == 0 and ((role == syntax.k_array_type or role == syntax.k_any_type or role == syntax.k_function_type) and
+              (k == syntax.k_call or use == syntax.k_call) or (k == syntax.k_type_application and role == syntax.k_call)) then
+            call := if role == syntax.k_call then other elsif k == syntax.k_call then key else parent end if
+            callee := checking.child(w, call, 1)
+            first = w.store.items[call - 1].first
+            limit = w.store.items[call - 1].limit
+            related_first = w.store.items[callee - 1].first
+            related_stop = w.store.items[callee - 1].limit
+            message = "this written type has no conversion from the supplied value"
+            label = "the destination type"
+            note = "[0310]: writing a type admits only the conversions available through an alias"
+        elsif actual == 0 and (role == syntax.k_slice_type or role == syntax.k_pointer_type) and use == syntax.k_call and checking.distinct_part(w, source) <> 0 then
+            message = "this text conversion requires an exact byte or text view"
+            label = "the text type applied here"
+            note = "[0310]/[0600]: text conversion is explicit and preserves its source storage"
+        elsif use == syntax.k_call and checking.child(w, parent, 1) == other and checking.distinct_part(w, destination) == 0 and
+              ((actual == checking.nominal and want >= 6 and want <= 17) or
+               (actual == 0 and checking.distinct_part(w, source) <> 0 and w.rows[destination].kind >= 6 and w.rows[destination].kind <= 17)) then
             message = "this integer conversion requires a numeric, bool or pointer value"
             label = "the integer type applied here"
             note = "[0310]/[0470]: conversion is explicit and preserves its source class"
@@ -723,7 +784,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             message = "this integer literal cannot take the type required here"
             if want == checking.callable then label = "this function-valued parameter" end if
             note = "[1880]: the supplied context must permit an integer literal"
-        elsif actual == checking.callable and want == checking.callable and role <> syntax.k_return_list then
+        elsif actual == checking.callable and want == checking.callable and role <> syntax.k_return_list and role <> syntax.k_array_type then
             message = "this function has a different signature"
             note = "[1000]: function values have the signature written by their type"
             if role == syntax.k_parameter then
@@ -760,9 +821,9 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             note = "[1370]: an `any C` converts only to an `any` of a concept C builds on; build this one from its pointer with `any(addr ...)` instead"
         elsif role == syntax.k_parameter and actual == want and (want == checking.nominal or want == checking.fixed_array) and source <> 0 and destination <> 0 then
             try hosted.append(errors, "this argument has type `")
-            try expression_shape(w, source, errors)
+            try evidence_type(w, issue.source, source, errors)
             try hosted.append(errors, "`, but this parameter requires `")
-            try expression_shape(w, destination, errors)
+            try evidence_type(w, issue.source, destination, errors)
             message = "`"
             note = if want == checking.nominal then "[0710]: ordinary structs are nominal" else "D17: a fixed array is its length and scalar element type" end if
         elsif want == checking.nominal and actual == checking.nominal and use == syntax.k_labeled_application and checking.child(w, parent, 1) == key then
@@ -831,7 +892,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                     note = "[0270]: `\\\\xNN` is only valid where bytes are meant"
                 end if
             end if
-        elsif role == syntax.k_call and checking.child(w, other, 1) == key then
+        elsif (role == syntax.k_call or role == syntax.k_labeled_application) and checking.child(w, other, 1) == key then
             message = "this value is not a function, so this is not a call"
             label = "this call"
             note = "[1920]: a callee has a function type"
@@ -883,7 +944,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             message = ", and an index is a usize"
             label = "the array indexed here"
             note = "D18: indexing accepts exactly usize and performs no implicit conversion"
-        elsif role == syntax.k_element_index then
+        elsif role == syntax.k_element_index and checking.child(w, other, 1) == key then
             label = "the indexing written here"
             if w.rows[w.rows[key].typed].view <> 0 then
                 message = "only utf8 has an indexing operation"
@@ -944,7 +1005,11 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                 note = "[1890]: ordinary arithmetic admits integers and floats; width and bit operators admit integers"
             end if
         elsif role == syntax.k_parameter and (want == checking.slice or want == checking.pointer) then
-            if w.store.items[other - 1].convention == 1 then
+            if want == checking.pointer and w.rows[destination].empty <> 0 then
+                message = "this does not have the required pointer type and shape"
+                label = "this reference parameter"
+                note = "The value must match the complete type, shape and reference permissions required by this context"
+            elsif w.store.items[other - 1].convention == 1 then
                 message = "this `inout` reference argument does not have exactly the parameter's type"
                 label = "this `inout` reference parameter"
                 note = "[0440]/[0900]: permission relaxes only on a value that flows in; an `inout` place also flows out"
@@ -957,19 +1022,35 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             message = "this is not an atom admitted by the set required here"
             if role == syntax.k_parameter then label = "this atom-valued parameter" end if
             note = "[0640]: an atom value may widen only into a union that contains its identity"
-            if actual == checking.atoms then
+            if role == syntax.k_field_value then label = "the atom-valued struct field named here" end if
+            if actual == checking.atoms and w.rows[source].members > 1 then
                 note = "[0640]: an atom value may widen only into a union that contains its identity; a comparison does not narrow a set (D434), so `match` the value, name the atoms the required set lacks, and pass on what `_ (rest):` binds"
             end if
         elsif (actual == checking.nominal or want == checking.nominal) and use >= syntax.k_multiply and use <= syntax.k_greater_or_equal then
             message = "this operator takes two values of one distinct type, and this is another type"
             label = if role == use then "this operator" else "the other operand" end if
             note = "[0650]: a distinct value meets its base or another type only through a conversion"
-        elsif want >= checking.pointer and want <= checking.callable then
+        elsif want == checking.fixed_array and (role == syntax.k_field_value or role == syntax.k_call_argument) and
+              (k == syntax.k_member_selection or k == syntax.k_name_reference) and checking.in_module_image(w, key) then
+            if payload_argument(w, other) then
+                message = if k == syntax.k_member_selection then "this is not an array field of the variant payload's type" else "this is not an array of the variant payload's type" end if
+            else
+                label = "the field named here"
+                message = if k == syntax.k_member_selection then "this is not an array field of the type named by this label" else "this is not a module array of the type named by the struct field" end if
+            end if
+            note = "D17: an array's length and element type are its identity"
+        elsif want >= checking.pointer and want <= checking.callable and not (role == syntax.k_parameter and want == checking.fixed_array and actual >= 6 and actual <= 20) then
             try hosted.append(errors, "this does not have the required ")
-            try hosted.append(errors, expression_type(want))
+            try hosted.append(errors, if checking.distinct_part(w, destination) <> 0 then "distinct" else expression_type(want) end if)
             message = " type and shape"
             note = "The value must match the complete type, shape and reference permissions required by this context"
-            if want == checking.nominal and role == syntax.k_name_reference and checking.multiple_results(w, source) then
+            if want == checking.callable and role == syntax.k_array_type then
+                binding := expression_parent(w, other)
+                if expression_kind(w, binding) == syntax.k_binding then
+                    related_first = w.store.items[binding - 1].first
+                    related_stop = w.store.items[binding - 1].limit
+                end if
+            elsif want == checking.nominal and role == syntax.k_name_reference and checking.multiple_results(w, source) then
                 label = "the result aggregate written here"
             elsif want == checking.nominal and actual == checking.nominal and not checking.multiple_results(w, w.rows[key].typed) then
                 note = "[0710]/D213: nominal identity remains distinct even when representation layouts agree"
@@ -984,8 +1065,8 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                 message = " context required here"
                 note = if want == 20 or want == 0 then "[1890]: a bool has no arithmetic and no bitwise set" else "[0210]: integer and float literals never slide silently between classes" end if
             end if
-        elsif actual <> 0 and want <= 20 then
-            if expression_parameter(w, other) and use == syntax.k_call then label = "the distinct representation" end if
+        elsif actual <> 0 and (want <= 20 or (role == syntax.k_parameter and want == checking.fixed_array)) then
+            if use == syntax.k_call and (expression_parameter(w, other) or checking.distinct_part(w, destination) <> 0) then label = "the distinct representation" end if
             if role == syntax.k_len_of and use == syntax.k_array_literal then
                 related_first = w.store.items[parent - 1].first
                 related_stop = w.store.items[parent - 1].limit
