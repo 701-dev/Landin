@@ -230,6 +230,7 @@ end main
         yield 'verbose-' + style, ['check', *base, *flags, '-vv', 'main.ldn'], simple, 0
         yield 'missing-' + style, ['check', *base, *flags, 'missing.ldn'], simple, 1
         yield 'denied-' + style, [*asm, *flags, '--deny=all'], diagnostics, 1
+    yield 'verbose-static', ['check', '-v', library, 'main.ldn'], simple, 0
     yield 'denied-run', ['run', *base, '--deny=all', 'main.ldn'], diagnostics, 1
     yield 'denied-color', ['check', *base, '--color=always', '--deny=all', 'main.ldn'], diagnostics, 1
     yield 'quiet', ['check', *base, '--quiet', 'main.ldn'], diagnostics, 0

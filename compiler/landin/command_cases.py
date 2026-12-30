@@ -107,6 +107,10 @@ def compare(refine, driver, out):
     (work / 'main.ldn').write_text(simple)
     pair('run-without-library', ['run', 'main.ldn'], 1, calls=0)
     pair('run-without-startup', ['run', '--root=.', 'main.ldn', '--', ''], 1, calls=0)
+    (work / 'main.ldn').write_text('public main: () -> (code: i32) =\n    mut a: i32 = 1\n    code = a\nend main\n')
+    for style in ('human', 'short', 'json'):
+        pair('run-missing-' + style, ['run', '--diagnostics=' + style, 'main.ldn'], 1, calls=0)
+    (work / 'main.ldn').write_text(simple)
     for name in ('check compile run test build fetch init add tree doc fmt fix explain lsp '
                  'version targets completion help').split():
         pair('manual-' + name, ['help', name], 0, calls=0)

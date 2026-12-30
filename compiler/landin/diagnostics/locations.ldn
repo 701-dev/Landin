@@ -33,6 +33,11 @@ public complete: () -> (yes: bool) =
     yes = used <= lenof strings
 end complete
 
+--  Link refusals without a span precede warnings already rendered.
+public prepended: (length: usize) -> none =
+    for i in usize(0)..<count do locations[i].offset += length end for
+end prepended
+
 public recorded: () -> (rows: []site) =
     rows = locations[0..<count]
 end recorded

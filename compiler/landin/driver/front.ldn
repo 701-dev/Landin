@@ -159,12 +159,12 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut entries: [1024]modules.entry = zeroed
     mut paths: [256]usize = zeroed
     mut startup: []u8 = ""
-    if not modules.same(r.mode, "check") then
-        if r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") then
-            startup = "platform/linux"
-        elsif modules.among(r.plan.target, "windows-x86-64 windows-arm64") then
-            startup = "platform/windows"
-        end if
+    --  Check reads the same optional static startup sources as compile.
+    --  Only an emission needs them to be present.
+    if r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") then
+        startup = "platform/linux"
+    elsif not modules.same(r.mode, "check") and modules.among(r.plan.target, "windows-x86-64 windows-arm64") then
+        startup = "platform/windows"
     end if
     mut faults: [4096]scanner.fault = zeroed
     mut declarations: [32768]usize = zeroed
@@ -316,6 +316,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
         try hosted.append(o, r.plan.target)
         try hosted.append(o, " starts at platform/linux's `_landin_start`, and no library holding platform/linux was found\n")
         try hosted.append(o, "  = note: name the directory holding core, hosted, platform, numeric and strings with --library=DIR, or link with --link=libc, which keeps C's runtime\n")
+        diagnostics.prepended(o.used[0])
         try hosted.append(o, host.errors.bytes[0..<host.errors.used[0]])
         host.errors.used[0] = 0
         try hosted.append(host.errors, bytes[0..<used[0]])
