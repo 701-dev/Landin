@@ -185,7 +185,12 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
     job = w.count[jobs] + 1
     fail syntax.no_room when job >= lenof w.work
     mut task: instance = env
-    task.parent = w.count[active_view]
+    --  An ordinary routine has a single body independent of which
+    --  instance first made it live. A provider can itself call the
+    --  generic routine that selected it with a different provider.
+    if task.arity <> 0 then
+        task.parent = w.count[active_view]
+    end if
     --  Keep a separate descriptor for each atom formal. The instance
     --  key compares members, but the original set used for storage is
     --  chosen in discovery order once all calls have been resolved.
