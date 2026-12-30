@@ -132,9 +132,10 @@ run: () -> (code: i32) ! invalid | syntax.no_room =
         words: words[0..<total], items: items[0..<count], values: values[0..<length],
         order: order[0..<length], aggregates: aggregates[0..<images],
         tables: tables[0..<families], entries: entries[0..<next])
-    w: stacks.workspace = (nodes: nodes, path: path, pending: pending, order: sorted,
+    w: stacks.workspace = (nodes: nodes[0..<128], path: path[0..<128],
+        pending: pending[0..<128], order: sorted[0..<128],
         edges: edges[0..<edge_limit], openings: openings[0..<open_limit])
-    o: hosted.output = (bytes: bytes[0..<limit], used: used)
+    o: hosted.output = (bytes: bytes[0..<limit], used: used[0..<1])
     if fit <> 0 then
         result := try stacks.fit_handler(p, w, o)
         if result.refused then
@@ -159,5 +160,6 @@ public main: () -> (code: i32) =
         else
             code = 3
         end if
+        return
     end
 end main
