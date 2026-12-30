@@ -672,7 +672,12 @@ package body Landin.Platform.Overlays is
       Status : out Move_Status;
       Reason : out Ada.Strings.Unbounded.Unbounded_String) is
    begin
-      Host.Under.Rename (From, To, Status, Reason);
+      if Host.Writes_Through then
+         Host.Under.Rename (From, To, Status, Reason);
+      else
+         Status := Not_Movable;
+         Reason := Unbounded.To_Unbounded_String ("the overlay is read-only");
+      end if;
    end Rename;
 
 end Landin.Platform.Overlays;
