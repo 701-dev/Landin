@@ -172,10 +172,25 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     if not plan.reference then
         count_uses(c)
     end if
-    if c.checks and (frame.size > 64 or calls_out(c)) then
+    if c.checks and item == reports.handler then
+        --  The checked margin pays for this handler and its callees.
+        --  A stack switch restores the resumed context's own limit.
+        try binary(c, "movq", "$0", try limit_cell(c))
+    elsif c.checks and (frame.size > 64 or calls_out(c)) then
         try check_limit(c, frame.size)
     end if
     try reserve_area(c, frame.size, "frame", false)
+    if item == reports.handler then
+        --  Claim the process-wide latch before entering the body.
+        --  A second panic, even on another thread, stops immediately.
+        claimed := try cat(c, try label(c, 1), "_panic_first")
+        try ins(c, "movl $1, %eax")
+        try binary(c, "xchgl", "%eax", try cat(c, hosted.word(h, h.prefix), "landin_panic_active(%rip)"))
+        try ins(c, "testl %eax, %eax")
+        try unary(c, "jz", claimed)
+        try ins(c, "ud2")
+        try raw(c, try cat(c, claimed, ":"))
+    end if
     try windows(c, false)
     try preserve(c, false)
     if plan.r.c_abi <> 0 then

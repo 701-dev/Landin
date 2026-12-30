@@ -236,6 +236,16 @@ public support_reporting: (h: hosted.context, symbols_on: bool, objective: usize
     if single then
         try sign_mask(h, "landin_vector_sign_f32", "\t.long 0x80000000\n", 8)
     end if
+    if reports.handler <> 0 then
+        if h.coff then
+            try hosted.append(h.o, "\t.section .bss$landin_panic,\"bw\"\n")
+        else
+            try hosted.append(h.o, "\t.section .bss.landin_panic,\"aw\",@nobits\n")
+        end if
+        try hosted.append(h.o, "\t.balign 4\n")
+        try hosted.append(h.o, hosted.word(h, h.prefix))
+        try hosted.append(h.o, "landin_panic_active:\n\t.zero 4\n")
+    end if
 end support_reporting
 
 public trailer: (h: hosted.context, stack: bool) -> none ! syntax.no_room =
