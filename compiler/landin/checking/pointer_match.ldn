@@ -78,7 +78,14 @@ end pointer_arms
 --  names and unions flattened through an alias. An invalid label
 --  already accounts for a gap in coverage.
 atom_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syntax.no_room =
+    if w.rows[selector].kind <> atoms then
+        try report(w, 333, subject, key, false, false)
+        return
+    end if
+    return when w.rows[key].reported <> 0
+    w.rows[key].reported = 1
     cursor := w.facts[0]
+    if cursor.next == 0 then w.facts[0].next = 1 end if
     mut seen: usize = 0
     mut count: usize = 0
     mut complete: bool = false
@@ -102,6 +109,9 @@ atom_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syn
                         try report_values(w, 333, label, subject, false, false, 1, 0)
                     elsif count == w.rows[selector].members then
                         try report_values(w, 333, label, subject, false, false, 2, 0)
+                    else
+                        try bind_remaining_atoms(w, binder, selector, seen, count)
+
                     end if
                 end if
             else
@@ -131,3 +141,27 @@ atom_arms: (w: table, key: usize, subject: usize, selector: usize) -> none ! syn
     end if
     w.facts[0] = cursor
 end atom_arms
+
+--  D434 narrows only the new binding. The subject retains its full
+--  set, and the remaining declaration identities keep their order.
+bind_remaining_atoms: (w: table, binder: usize, selector: usize, seen: usize, count: usize) -> none ! syntax.no_room =
+    mut r := w.rows[binder]
+    r.kind = atoms
+    r.size = 4
+    r.alignment = 4
+    r.identity = binder
+    r.typed = binder
+    r.inferring = 2
+    r.fields = try reserve(w, w.rows[selector].members - count)
+    for i in usize(1)..w.rows[selector].members do
+        atom_id := atom_at(w, selector, i)
+        mut prior := seen
+        while prior > 1 and w.facts[prior].tag <> atom_id do prior = w.facts[prior].next end while
+        continue when prior > 1
+        at := r.fields + r.members
+        if r.members > 0 then w.cells[at - 1].target = at end if
+        w.cells[at].id = atom_id
+        inc r.members
+    end for
+    w.rows[binder] = r
+end bind_remaining_atoms
