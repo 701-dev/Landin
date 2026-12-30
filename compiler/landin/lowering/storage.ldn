@@ -1063,6 +1063,14 @@ sh_decl: (w: checking.table, key: usize) -> (decl: usize) =
     decl = w.meanings[at - 1].bound
 end sh_decl
 
+--  A variant case uses call syntax but neither runs code nor lends
+--  its arguments to a callee. Its payload expressions are still visited.
+sh_runs_code: (w: checking.table, key: usize) -> (yes: bool) =
+    target: usize = w.rows[key].destination
+    yes = type_at(w, key) <> checking.variant_kind and not sh_constructor(w, key)
+      and (target == 0 or w.declarations[target - 1].sort <> 2)
+end sh_runs_code
+
 sh_exposed: (w: checking.table, decl: usize) -> (yes: bool) =
     yes = true
     return when decl == 0 or w.declarations[decl - 1].sort == 4
@@ -1127,10 +1135,9 @@ sh_conflict: (b: builder, key: usize, decl: usize, shared: bool, unknown: bool) 
         yes = shared and sh_dynamic(w, key, false)
         return when yes
     elsif k == syntax.k_call or k == syntax.k_labeled_application then
-        target: usize = w.rows[key].destination
         --  A recovery arm is attached to the call outside its child
         --  slots and can read the old destination.
-        yes = n.recovery <> 0 or (shared and not sh_constructor(w, key) and (target == 0 or w.declarations[target - 1].sort <> 2))
+        yes = n.recovery <> 0 or (shared and sh_runs_code(w, key))
         return when yes
     elsif k == syntax.k_try_expression or k == syntax.k_recovery_clause or (k >= syntax.k_return_statement and k <= syntax.k_continue_statement) then
         yes = true
@@ -1361,11 +1368,11 @@ sh_alias: (b: builder, key: usize) -> (yes: bool) =
 end sh_alias
 
 keeps_view: (w: checking.table, key: usize, raw: usize, arg: usize, ordinal: usize) -> (yes: bool) =
+    yes = false
+    return when not sh_runs_code(w, key)
     target: usize = w.rows[key].destination
     yes = target == 0
     return when yes
-    yes = false
-    return when w.declarations[target - 1].sort == 2
     routine_key: usize = checking.declared(w, target)
     position: usize = checking.argument_position(w, routine_key, raw, ordinal, 1)
     formal: usize = checking.runtime_part(w, routine_key, position)
