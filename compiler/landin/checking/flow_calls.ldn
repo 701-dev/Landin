@@ -207,6 +207,16 @@ flow_call: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
             if root <> 0 and w.rows[w.rows[f.place].typed].empty <> 0 then
                 e.state = try push_fact(w, e.state, exposed_ref, root, 0, f.place)
             end if
+            e.state = try note_store(w, e.state, f.place)
+        elsif p.convention == 0 then
+            mut refs := f.source
+            while refs > 1 do
+                view := w.facts[refs]
+                if view.tag == loan_ref and view.site == 0 then
+                    e.state = try note_store(w, e.state, view.source)
+                end if
+                refs = view.next
+            end while
         end if
         if p.slots > 1 then
             target: usize = w.meanings[child(w, f.tag, 2) - 1].parameter

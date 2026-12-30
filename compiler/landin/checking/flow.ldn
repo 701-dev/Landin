@@ -437,7 +437,7 @@ flow_read: (w: table, located: edge, key: usize) -> (e: edge) ! syntax.no_room =
             --  Copying an erased descriptor out of a field keeps
             --  its backing origins but does not borrow its container.
             if w.rows[w.rows[key].typed].kind <> erased_type then
-                e.value = try push_fact(w, e.value, loan_ref, 0, root, key)
+                e.value = try push_fact(w, e.value, loan_ref, 0, field_source(w, e.state, root, key), key)
             end if
         end if
     else

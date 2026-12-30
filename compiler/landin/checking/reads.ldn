@@ -203,6 +203,48 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
     if traversal_alias(w, root) then try check_walk(w, e.state, root) end if
 end read_place
 
+--  A call given a record inout or by address can store a reference
+--  into that same record. Keep the exposed path, so a call given just
+--  one field cannot tie an unrelated field to it.
+self_store: usize = 21
+
+note_store: (w: table, state: usize, part: usize) -> (set: usize) ! syntax.no_room =
+    set = state
+    path := loan_path(w, part)
+    root := place_root(w, path)
+    return when root == 0 or w.store.items[root - 1].kind == syntax.k_parameter
+    id := w.rows[path].typed
+    return when w.rows[id].kind <> nominal or not carries(w, id, false, 0)
+    mut i := state
+    while i > 1 do
+        f := w.facts[i]
+        return when f.tag == self_store and f.place == root and covers_path(w, f.source, path)
+        i = f.next
+    end while
+    set = try push_fact(w, state, self_store, root, path, 0)
+end note_store
+
+--  A reference parameter already derives from the whole parameter.
+--  A local field derives from itself and any enclosing place a call
+--  could have stored a reference into.
+field_source: (w: table, state: usize, root: usize, key: usize) -> (path: usize) =
+    path = root
+    return when w.store.items[root - 1].kind == syntax.k_parameter
+    path = key
+    mut i := state
+    while i > 1 do
+        f := w.facts[i]
+        if f.tag == self_store and f.place == root and covers_path(w, f.source, path) then
+            path = f.source
+            if path_parent(w, path) == 0 then
+                path = root
+                return
+            end if
+        end if
+        i = f.next
+    end while
+end field_source
+
 --  Delay a conflict with a named loan until the next reachable
 --  read. A replacement removes the marker along with the old loan.
 lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mode: bool) -> (state: usize) ! syntax.no_room =
