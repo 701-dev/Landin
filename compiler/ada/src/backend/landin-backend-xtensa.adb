@@ -5355,7 +5355,6 @@ package body Landin.Backend.Xtensa is
             Put (Dwarf.Label_Name (Local_Prefix, "begin", Item) & ":");
             Put (Dwarf.Source_Line
               (Debug.all, Landin.IR.Origin_Of (Of_Unit, Item)));
-            Emit (".cfi_startproc");
          end if;
          --  A naked routine is its text and nothing else: no frame record
          --  and no saved register.  It is a process's own entry, which no
@@ -5365,9 +5364,6 @@ package body Landin.Backend.Xtensa is
            (Of_Unit, Landin.IR.Signature_Of (Of_Unit, Item))
              = Landin.Machine.Naked_Routine
          then
-            if Debug /= null then
-               Emit (".cfi_undefined ra");
-            end if;
             for Position in 1 .. Landin.IR.Length (Of_Unit, Item, 1) loop
                declare
                   Value : constant Landin.IR.Value_Id :=
@@ -5413,7 +5409,6 @@ package body Landin.Backend.Xtensa is
             Emit ("unimp");
             if Debug /= null then
                Put (Dwarf.Label_Name (Local_Prefix, "end", Item) & ":");
-               Emit (".cfi_endproc");
             end if;
             Platform_Directive (ELF_Spelling.Size_To_Here (Symbol (Item)));
             Append_Statistics
@@ -5709,7 +5704,6 @@ package body Landin.Backend.Xtensa is
          Emit ("unimp");
          if Debug /= null then
             Put (Dwarf.Label_Name (Local_Prefix, "end", Item) & ":");
-            Emit (".cfi_endproc");
          end if;
          if Words then
             Placed_Fits := Unbounded.To_Unbounded_String (Fresh);
@@ -6610,9 +6604,10 @@ package body Landin.Backend.Xtensa is
       end if;
       Emit (".text");
       if Debug /= null then
+         --  The Xtensa assembler takes DWARF lines but rejects every
+         --  .cfi directive, including the choice of frame section.
          Unbounded.Append (Output, Dwarf.Preamble
-           (Debug.all, Local_Prefix,
-            Mach_O => False));
+           (Debug.all, Local_Prefix, CFI => False));
       end if;
       --  D680, D686: the firmware image's compiler-owned text.
       if Firmware_Entry /= Landin.IR.No_Item then
@@ -6627,8 +6622,7 @@ package body Landin.Backend.Xtensa is
                else "movi a10, " & Trimmed (Positive'Image
                  (Landin.Panics.Code (Panic.all, Landin.Panics.Unreachable)))
                  & LF & "movi a11, 0" & LF & "call8 "
-                 & Symbol (Landin.Panics.Handler (Panic.all))),
-            Debug => Debug /= null));
+                 & Symbol (Landin.Panics.Handler (Panic.all)))));
       end if;
       for Index in 1 .. Landin.IR.Item_Count (Of_Unit) loop
          declare

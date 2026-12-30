@@ -1027,8 +1027,7 @@ package body Landin.Backend.Firmware is
       Symbol : not null access function
         (Item : Landin.IR.Item_Id) return String;
       Limit_Cell : String;
-      Returned : String;
-      Debug : Boolean) return String
+      Returned : String) return String
    is
       use type Landin.IR.Item_Id;
       Profile : constant Profiles.Profile :=
@@ -1192,11 +1191,6 @@ package body Landin.Backend.Firmware is
       Line (".balign 4");
       Line (".global " & Profiles.Reset_Symbol);
       Line (Profiles.Reset_Symbol & ":");
-      if Debug then
-         Line (".cfi_startproc simple");
-         Line (".cfi_def_cfa a1, 0");
-         Line (".cfi_undefined a0");
-      end if;
       Line ("movi a0, 0x3f");
       Line ("wsr a0, PS");
       Line ("rsync");
@@ -1294,9 +1288,6 @@ package body Landin.Backend.Firmware is
          Line (Returned);
       end if;
       Line ("j _landin_firmware_stopped");
-      if Debug then
-         Line (".cfi_endproc");
-      end if;
       for Level in 1 .. 3 loop
          Line ("_landin_firmware_interrupt_" & N (Level) & ":");
          Line ("rsr a0, " & (if Level = 1 then "PS" else "EPS" & N (Level)));

@@ -47,8 +47,7 @@ package Landin.Backend.Firmware is
       Symbol : not null access function
         (Item : Landin.IR.Item_Id) return String;
       Limit_Cell : String;
-      Returned : String;
-      Debug : Boolean) return String;
+      Returned : String) return String;
 
    --  The bytes an RV32 interrupt stub keeps below the interrupted stack:
    --  ra, t0-t6 and a0-a7, and with a limit cell its word, padded to the
