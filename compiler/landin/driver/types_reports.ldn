@@ -307,7 +307,7 @@ abi_report: (w: checking.table, issue: modules.issue, key: usize, other: usize, 
         site.stop = parent.after
     end if
     t := w.rows[w.rows[part].identity]
-    if parent.variadic <> 0 and not modules.c_variadic_calls(w.names, w.target) then
+    if w.store.items[key - 1].variadic <> 0 and not modules.c_variadic_calls(w.names, w.target) then
         arch: []u8 = (scanning.spelling(w.names, w.target.arch) else [])
         try hosted.append(out, if modules.same(arch, "cortex_m0") then "cortex-m0" else arch end if)
         try hosted.append(out, " calls no variadic C function: its C ABI's variadic calls are not enabled")

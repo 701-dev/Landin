@@ -53,6 +53,9 @@ end follow_binding
 
 follow_expression: (w: table, key: usize, root: usize) -> none ! syntax.no_room =
     item: syntax.node = node(w, key)
+    if item.kind == syntax.k_divide or item.kind == syntax.k_remainder then
+        _ = try implicit_divisor(w, key)
+    end if
     if item.kind == syntax.k_name_reference or (item.kind == syntax.k_member_selection and w.meanings[key - 1].bound <> 0) then
         index: usize = w.meanings[key - 1].bound
         if index <> 0 then
@@ -129,12 +132,7 @@ image_dependencies: (w: table, key: usize, operand: bool) -> none ! syntax.no_ro
     end while
     return when operand or not op or before <> w.count[0] or t.kind < 6 or t.kind > 17
     if n.kind == syntax.k_divide or n.kind == syntax.k_remainder then
-        right := child(w, key, 2)
-        d := w.meanings[right - 1].bound
-        if d <> 0 and w.declarations[d - 1].sort == 4 and child(w, declared(w, d), 2) == 0 then
-            try report(w, 306, right, 0, false, false)
-            return
-        end if
+        return when try implicit_divisor(w, key)
     end if
     amount := image_value(w, key, t.kind)
     if amount.kind == arithmetic_overflow or (amount.kind == integer and not fits(amount, t.kind, usize(scalar_bytes(t.kind, w.target.bits)) * 8)) then
@@ -192,23 +190,17 @@ check_cycles: (w: table) -> none ! syntax.no_room =
                 if walk == 0 and w.rows[key].invalid == 0 then
                     init: usize = child(w, key, 2)
                     if init <> 0 and child(w, key, 1) == 0 and w.store.items[init - 1].kind == syntax.k_array_repetition then
-                        id := w.rows[key].identity
-                        if w.rows[id].kind == fixed_array then
-                            size := w.rows[w.rows[id].element].size
-                            if size <> 0 and w.rows[id].length > ceiling(w) / size then
-                                try report(w, 300, child(w, init, 1), 0, false, false)
-                            end if
-                        end if
+                        try repetition_extent(w, init)
                     end if
                     try storage_uses(w, init)
                     at: usize = distinct_image_address(w, init, false)
                     if at <> 0 then
-                        try report(w, 305, at, 0, false, false)
+                        if not image_reported(w, at, 305) then try report(w, 305, at, 0, false, false) end if
                     else
                         id: usize = w.rows[key].identity
                         if init == 0 and w.rows[id].kind == callable then
                             try report(w, 305, key, 0, false, false)
-                        elsif init == 0 and w.rows[id].progress == 2 and w.rows[id].kind <> pointer and not zeroable(w, id) then
+                        elsif init == 0 and w.rows[id].progress == 2 and w.rows[id].kind <> pointer and w.rows[id].kind <> erased_type and not zeroable(w, id) then
                             try report(w, 328, key, child(w, key, 1), false, false)
                         elsif init <> 0 and packed_selection(w, init) <> 0 then
                             try report(w, 305, init, 0, false, false)
@@ -256,3 +248,29 @@ mark_image_fields: (w: table, key: usize) -> none =
         end for
     end if
 end mark_image_fields
+
+image_reported: (w: table, key: usize, code: usize) -> (found: bool) =
+    found = true
+    n := node(w, key)
+    for i in usize(0)..<w.count[0] do
+        issue := w.issues[i]
+        return when issue.code == code and issue.source == w.rows[key].source and issue.first == n.first and issue.limit == n.limit
+    end for
+    found = false
+end image_reported
+
+implicit_divisor: (w: table, key: usize) -> (zero: bool) ! syntax.no_room =
+    right := child(w, key, 2)
+    d := w.meanings[right - 1].bound
+    zero = d <> 0 and w.declarations[d - 1].sort == 4 and child(w, declared(w, d), 2) == 0
+    if zero and not image_reported(w, right, 306) then try report(w, 306, right, 0, false, false) end if
+end implicit_divisor
+
+repetition_extent: (w: table, init: usize) -> none ! syntax.no_room =
+    id := w.rows[init].typed
+    return when w.rows[id].kind <> fixed_array
+    size := w.rows[w.rows[id].element].size
+    if size <> 0 and w.rows[id].length > ceiling(w) / size then
+        try report(w, 300, child(w, init, 1), 0, false, false)
+    end if
+end repetition_extent

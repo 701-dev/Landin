@@ -97,7 +97,9 @@ storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
         end if
     elsif n.kind == syntax.k_assignment or n.kind == syntax.k_binding then
         value := child(w, key, 2)
-        if value <> 0 and w.store.items[value - 1].kind == syntax.k_zeroed_literal then
+        if n.kind == syntax.k_binding and child(w, key, 1) == 0 and value <> 0 and w.store.items[value - 1].kind == syntax.k_array_repetition then
+            try repetition_extent(w, value)
+        elsif value <> 0 and w.store.items[value - 1].kind == syntax.k_zeroed_literal then
             id := w.rows[value].typed
             t := w.rows[id]
             if t.kind == atoms then

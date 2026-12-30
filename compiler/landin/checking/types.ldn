@@ -121,15 +121,6 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
         if w.declarations[i - 1].sort == 2 then
             key := declared(w, i)
             if template(w, key) then try validate_template(w, key) end if
-        elsif w.declarations[i - 1].sort == 0 then
-            key := declared(w, i)
-            if template(w, key) then
-                before := w.count[0]
-                for j in usize(1)..w.store.items[key - 1].slots do
-                    if j <> 3 then try signature_bounds(w, child(w, key, j), false) end if
-                end for
-                if before <> w.count[0] then w.rows[key].invalid = 1 end if
-            end if
         end if
     end for
     mut source: usize = 1
@@ -159,6 +150,11 @@ end check_callbacks
 --  A function type alone does not allocate those values.
 routine_storage: (w: table, part: usize) -> none ! syntax.no_room | unsupported =
     mut key: usize = child(w, part, 1)
+    if key <> 0 and w.store.items[key - 1].kind == syntax.k_type_application then
+        id := w.rows[key].identity
+        if id <> 0 then try measure(w, id, key, 0) end if
+        return
+    end if
     while key <> 0 and w.store.items[key - 1].kind == syntax.k_array_type do
         id: usize = w.rows[key].identity
         if id <> 0 then
@@ -274,6 +270,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
             end while
             if item.kind == syntax.k_function_declaration then
                 try routine_storage(w, result)
+                if w.rows[w.rows[result].identity].progress == 3 then valid = false end if
             elsif not try unique_part(w, results, 1, i) then
                 valid = false
             end if
