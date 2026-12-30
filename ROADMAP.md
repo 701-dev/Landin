@@ -6441,7 +6441,7 @@ expression in a temporary's span.
 
 ### R37.367 — Independent runtime execution
 
-Status: planned
+Status: active
 Depends on: R37.366
 
 Close the runtime differences across every fixture profile. Trace
