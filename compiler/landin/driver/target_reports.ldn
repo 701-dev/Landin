@@ -149,7 +149,7 @@ target_report: (w: checking.table, index: usize, r: request, errors: hosted.outp
             note = "D949: convert input with `utf8(bytes)` or `text.from_bytes`, which check it, or write `unchecked begin ... end unchecked` around a call whose bytes are valid by construction"
         end if
     elsif code == 698 or code == 700 or code == 710 then
-        kind := if context.actual == 18 then "f32" else "f64" end if
+        kind: []u8 = if context.actual == 18 then "f32" else "f64" end if
         try hosted.append(errors, "error[L0")
         try hosted.decimal(errors, u128(code))
         try hosted.append(errors, "]: ")
