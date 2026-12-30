@@ -2814,6 +2814,48 @@ The first Landin run at `8327b79ce` passed 287 positive, 895 runtime and
 or internal limit failures. The full comparison does not establish a
 replacement for the Ada compiler.
 
+### Comparing all negative reports
+
+With the Landin driver at `c85fd4e46`, the negative comparison on
+Linux x86-64 covered 854 recorded and 758 unrecorded fixtures. Each
+driver passed 10,526 checks in the FILTERED launcher run. The two
+drivers produced the same status, ordered codes and combined output
+bytes on all 1,612 inputs. This includes the 116 programs previously
+accepted in error. All eight compilation refusals preserved prior
+products, including `stack-handler-exceeds-margin` and
+`stack-handler-opens-its-graph`. The 71 driver pairs also matched.
+
+For the negative comparison alone, use the same prefix and select
+every recorded negative and every other negative for Linux x86-64.
+Use the same checkout for the harness and the library symlink.
+Pointing the symlink at a second checkout can add L0016 even when
+the files have identical contents. The commands below use Bash.
+Give each comparison a fresh output directory.
+
+```sh
+mapfile -t selection < <(PYTHONPATH=compiler/tests python3 -c '
+import fixture_meta
+for m in fixture_meta.discover(["negative"]):
+    if m.get("expect") or m.applies_to("linux-x86-64"):
+        print("--fixture=" + m.label)')
+./scripts/fixture-compiler.sh "$refine" "${selection[@]}"
+./scripts/fixture-compiler.sh "$out/prefix/bin/refine" "${selection[@]}"
+python3 compiler/landin/driver_cases.py --refine "$refine" \
+    --driver "$out/prefix/bin/refine" --negative-products "$out/products"
+python3 compiler/landin/driver_cases.py --refine "$refine" \
+    --driver "$out/prefix/bin/refine" --negative-streams "$out/reports"
+```
+
+The report comparison installs each executable at the same path in
+turn. It saves the arguments, status and combined output for each
+fixture. It compares the reports using the harness's rule for line
+numbers outside the fixture. The product check runs each rejected
+compile twice per driver with an explicit destination. An empty
+directory must stay empty. In the second run the prior output and
+source map must keep their bytes and file identities.
+
+### Selected fixtures with the independent driver
+
 On the 20 selected fixtures both drivers passed all 346 checks. The
 selection includes the eleven runtime inputs above, now with metadata.
 The speed profile of `dense-lapack-symmetric-drivers-f64` exposed a

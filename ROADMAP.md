@@ -6388,7 +6388,7 @@ Ada remains in production.
 
 ### R37.365 — Independent negative checks and diagnostics
 
-Status: active
+Status: complete
 Depends on: R37.364
 
 Match Ada's refusals, warnings, source labels, notes and repairs for
@@ -6401,6 +6401,15 @@ Exit evidence: run the negative fixtures through
 status, code and recorded stream. Check the output directory after
 failed compilations, including the stack handler refusals. Retain the
 paired results.
+
+Done: Both drivers passed all 10,526 launcher checks on the
+[1,612 negative fixtures](roadmap/inputs/backends.md#comparing-all-negative-reports).
+The independent driver now refuses the 116 programs it accepted
+in error. Reports matched byte for byte, including 758 without
+recordings. All eight failed compilations preserved prior products.
+The comparison uses one checkout to avoid spurious library shadow
+warnings. Both private reader widths now refuse passing a byte-packed
+field inout and accept direct reads and writes.
 
 ### R37.366 — Independent positive emission and recorded commands
 
