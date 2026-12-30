@@ -38,7 +38,7 @@ unwind: (b: builder, base: usize, failing: bool) -> none ! syntax.no_room | unsu
             t.cleanups[i] = action
             t.used[region] = action.depth
             operand: usize = checking.child(b.w, action.key, 1)
-            try drop_value(b, operand, action.scope)
+            try drop_value(b, operand, action.scope, false)
             t.used[region] = depth
         end if
     end while
