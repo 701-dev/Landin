@@ -23,11 +23,10 @@ archive_members: (mapping: []u8, work: []mut member, o: hosted.output, fault: ho
     mut cursor: usize = 0
     mut count: usize = 0
     while cursor < lenof mapping do
-        hit := text.find_bytes_from(mapping, marker, (offset: cursor)) else begin break end
-        first := hit.offset + lenof marker
-        closing := text.find_byte_from(mapping, 41, (offset: first)) else (offset: first)
-        last := closing.offset
-        if last == first then
+        hit := text.find_bytes_from(mapping, marker, text.from_offset(mapping, cursor)) else begin break end
+        first := text.offset(hit) + lenof marker
+        last := first + mem.find(mapping[first..<lenof mapping], 41)
+        if last == first or last == lenof mapping then
             try deny(fault, "the link map names an archive member it does not close")
         end if
         for b in mapping[first..<last] do

@@ -1,0 +1,125 @@
+--  The same length-prefixed description and snapshots feed the Ada oracle.
+import compiler/landin/esp_image
+import compiler/landin/files
+import compiler/landin/firmware
+import compiler/landin/hosted
+import compiler/landin/linked_firmware
+import compiler/landin/syntax
+import core/bits
+import core/mem
+import core/text
+
+extern(c) getchar: () -> (b: i32)
+extern(c) putchar: (b: i32) -> (rc: i32)
+
+mut input: [4194304]u8 = zeroed
+mut storage: [4194304]u8 = zeroed
+
+snapshots: type = struct
+    mode: u8
+    elf: []u8
+    mapping: []u8
+end snapshots
+
+request: (self: snapshots, op: files.operation, path: []u8, other: []u8,
+          token: i32, into: []mut u8) -> (r: files.reply) =
+    r = zeroed
+    if op == files.snapshot and self.mode <> 2 and text.equal_bytes(path, "p.elf") then
+        files.put(r, into, self.elf)
+    elsif op == files.snapshot and self.mode <> 3 and text.equal_bytes(path, "p.elf.map") then
+        files.put(r, into, self.mapping)
+    else
+        r.status = files.missing
+    end if
+end request
+
+snapshots is files.filesystem (request: request)
+
+field: (data: []u8, inout at: usize) -> (s: []u8 from data) ! mem.out_of_bounds =
+    n := try bits.read_u32(data, at, bits.big)
+    s = try bits.take(data, at, usize(n))
+end field
+
+run: (data: []u8) -> none ! mem.out_of_bounds | firmware.unavailable | syntax.no_room =
+    mut at: usize = 0
+    mode := try bits.read_u8(data, at)
+    device := try field(data, at)
+    cpu := usize(try bits.read_u8(data, at))
+    boot := usize(try bits.read_u8(data, at))
+    reference := try bits.read_u8(data, at) == 1
+    ram := try bits.read_u8(data, at) == 1
+    vfp := try bits.read_u8(data, at) == 1
+    cache := try bits.read_u8(data, at) == 1
+    stage := try field(data, at)
+    slots: [512]bool = zeroed
+    count := usize(try bits.read_u16(data, at, bits.big))
+    reserved := u64(try bits.read_u32(data, at, bits.big))
+    chip := try bits.read_u16(data, at, bits.big)
+    minimum := try bits.read_u16(data, at, bits.big)
+    maximum := try bits.read_u16(data, at, bits.big)
+    offset := try bits.read_u32(data, at, bits.big)
+    rom: esp_image.profile = (machine: 0, chip: chip, minimum: minimum,
+        maximum: maximum, offset: u64(offset), regions: [])
+    empty: firmware.region = (name: "", origin: 0, length: 0, writable: false, executable: false)
+    mut regions: [16]firmware.region = [of empty]
+    n := usize(try bits.read_u8(data, at))
+    fail mem.out_of_bounds when n > lenof regions or count > lenof slots
+    for i in usize(0)..<n do
+        regions[i].name = try field(data, at)
+        regions[i].origin = u64(try bits.read_u32(data, at, bits.big))
+        regions[i].length = u64(try bits.read_u32(data, at, bits.big))
+        access := try bits.read_u8(data, at)
+        regions[i].writable = access <> 0
+        regions[i].executable = access <> 1
+    end for
+    placed := try bits.take(data, at, 6)
+    p: firmware.profile = (cpu: cpu, reference: reference, boot: boot, stage: lenof stage > 0,
+        vfp: vfp, cache: cache, interrupts: slots[0..<count], regions: regions[0..<n],
+        vectors: usize(placed[0]), text: usize(placed[1]), rodata: usize(placed[2]),
+        data: usize(placed[3]), bss: usize(placed[4]), stack: usize(placed[5]),
+        reserved: reserved, ram: false, esp_memory: false)
+    r: linked_firmware.report_profile = (selected: try firmware.select_layout(p, ram),
+        device: device, described_boot: boot, rom: rom)
+    esp := try field(data, at)
+    elf := try field(data, at)
+    mapping := try field(data, at)
+    fail mem.out_of_bounds when at <> lenof data
+    host: snapshots = (mode: mode, elf: elf, mapping: mapping)
+    fs: any files.filesystem = any(addr host)
+    mut bytes: [65536]u8 = zeroed
+    mut why: [2048]u8 = zeroed
+    mut used: [2]usize = zeroed
+    mut work: [4096]linked_firmware.member = zeroed
+    out: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    fault: hosted.output = (bytes: why[0..<lenof why], used: used[1..<2])
+    try hosted.append(out, "{\"firmware\":")
+    try hosted.append(fault, "!")
+    start := used[0]
+    if mode == 0 then
+        try linked_firmware.limits(r, out)
+    else
+        valid := try linked_firmware.measure(fs, "p.elf", "p.elf.map", r, stage, esp, storage, work, out, fault)
+        if not valid then
+            fail mem.out_of_bounds when used[0] <> start or used[1] == 1
+            for b in why[0..<used[1]] do _ = putchar(i32(b)) end for
+            return
+        end if
+    end if
+    fail mem.out_of_bounds when used[1] <> 1
+    try hosted.append(out, "}")
+    for b in bytes[0..<used[0]] do _ = putchar(i32(b)) end for
+end run
+
+public main: () -> (code: i32) =
+    code = 2
+    mut n: usize = 0
+    mut b := getchar()
+    while b >= 0 do
+        return when n == lenof input
+        input[n] = u8(b)
+        inc n
+        b = getchar()
+    end while
+    run(input[0..<n]) else begin return end
+    code = 0
+end main
