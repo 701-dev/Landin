@@ -80,9 +80,19 @@ def cases(target, level):
 def decode(raw, requests):
     """Split only at vector and argument boundaries. Require exact framing."""
     fields = iter(raw.split(b"\0"))
+    def vector():
+        result = []
+        while True:
+            word = next(fields, None)
+            if word is None:
+                raise ValueError("truncated vector")
+            if not word:
+                return result
+            result.append(word)
+
     for request in requests:
         count = 1 if request.target.startswith("wasm") else 7
-        yield [list(iter(fields.__next__, b"")) for _ in range(count)]
+        yield [vector() for _ in range(count)]
     if list(fields) != [b""]:
         raise ValueError("trailing or missing argument data")
 
@@ -131,7 +141,8 @@ def execute(refine, programs, out, target, policy):
     cpu = "x86_64" if x86 else "aarch64"
     windows = target.startswith("windows")
     options = ["--target=" + target, "--library=."]
-    r = Request(target, "x86-64-v3" if x86 else "armv8-a", native=x86 and not windows)
+    level = {"x86-64": "x86-64-v3", "arm64": "armv8-a", "rv64": "rv64gc"}
+    r = Request(target, level[target.split("-", 1)[1]], native=x86 and not windows)
     env = os.environ.copy()
     if windows:
         r = replace(r, libraries=("synchronization", "bcrypt", "kernel32"))
@@ -160,13 +171,42 @@ def execute(refine, programs, out, target, policy):
         binary = work / name
         (work / image.decode()).rename(binary)
         if not windows:
-            command = [binary] if x86 else ["qemu-aarch64", binary]
+            runner = "qemu-riscv64" if target == "linux-rv64" else "qemu-aarch64"
+            command = [binary] if x86 else [runner, binary]
             result = subprocess.run(command, capture_output=True, timeout=30)
             if (result.returncode, result.stdout, result.stderr) != (42, b"", b""):
                 raise ValueError(f"{name} {target} unexpected exit {result}")
     if (work / "ada").read_bytes() != (work / "x86_64").read_bytes():
         raise ValueError(f"{target} {policy} images differ")
-    print(target, policy, "images matched", "" if windows else "and returned 42", flush=True)
+    print(target, policy, "images matched" + ("" if windows else " and returned 42"), flush=True)
+
+
+def firmware(refine, programs, out, target, level, module, hard=False):
+    """Use the compiler's published assembly and script, then compare the raw links."""
+    work = out / level
+    (work / "app").mkdir(parents=True)
+    (work / "app/main.ldn").write_text(
+        f"import {module}\nmut count: u32 = 1\nstart: () -> none = count += 1 end start\n")
+    r = Request(target, level, assembly="core.elf.s", output="core.elf", hard=hard)
+    subprocess.run([refine, "compile", "--root=.", "--root=" + str(ROOT / "devices"),
+                    "--library=" + str(ROOT), "--keep-asm", "--firmware-entry=start",
+                    "--target=" + target, "--level=" + level, "app", "-o", r.output],
+                   cwd=work, check=True, timeout=90)
+    plans = compare(programs, [r], work, "link")
+    products = ("core.elf.o", "core.elf.map", "core.elf")
+    # Keep the original publication separate from the two raw tool runs.
+    for name in ("published", "ada", "x86_64"):
+        if name != "published":
+            drivers, _, _, _, assemble, link, _ = plans[name][0]
+            for args in (assemble, link):
+                subprocess.run([drivers[0], *args], cwd=work, check=True, timeout=90)
+        (work / name).mkdir()
+        for product in products:
+            (work / product).rename(work / name / product)
+    for product in products:
+        if (work / "ada" / product).read_bytes() != (work / "x86_64" / product).read_bytes():
+            raise ValueError(f"{level} {product} differs")
+    print(level, "objects, maps and images matched", flush=True)
 
 
 def main():
@@ -187,11 +227,19 @@ def main():
     compare(programs, requests, out, "plans")
     print(len(levels), "target/level pairs,", len(requests), "plans matched", flush=True)
     controls(programs, out)
-    for arch in ("x86-64", "arm64"):
+    for arch in ("x86-64", "arm64", "rv64"):
         for policy in ("static", "libc"):
             execute(refine, programs, out, "linux-" + arch, policy)
+        if arch == "rv64":
+            continue
         for policy in ("mingw", "msvc"):
             execute(refine, programs, out, "windows-" + arch, policy)
+
+    firmware(refine, programs, out, "cortex-m0", "armv6-m", "platform/cortex_m/reference")
+    firmware(refine, programs, out, "cortex-m0", "armv7e-m", "descriptions/stm32h753", hard=True)
+    firmware(refine, programs, out, "rv32", "rv32imac", "platform/riscv/reference")
+    for chip in ("esp32", "esp32s3"):
+        firmware(refine, programs, out, "xtensa", "xtensa-" + chip, "descriptions/" + chip)
 
 
 if __name__ == "__main__":
