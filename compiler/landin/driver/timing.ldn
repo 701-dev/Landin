@@ -20,14 +20,14 @@ end timing
 sample: (self: timing, id: usize, event: modules.event) -> none ! syntax.no_room =
     return when not self.data[0].enabled
     if event == modules.scan then
-        stage_reports.parsing_batch(self.data[0], self.meter, false) else begin fail syntax.no_room end
+        stage_reports.parsing_batch(self.data[0], self.meter, false) else (problem) _ = problem fail syntax.no_room end
     end if
     mut step: stage_reports.source_step = stage_reports.parsing
     if event == modules.scan then step = stage_reports.scan_started
     elsif event == modules.finished then step = stage_reports.done end if
-    stage_reports.watch_source(self.data[0], self.meter, id, step) else begin fail syntax.no_room end
+    stage_reports.watch_source(self.data[0], self.meter, id, step) else (problem) _ = problem fail syntax.no_room end
     if event == modules.finished then
-        stage_reports.parsing_batch(self.data[0], self.meter, true) else begin fail syntax.no_room end
+        stage_reports.parsing_batch(self.data[0], self.meter, true) else (problem) _ = problem fail syntax.no_room end
     end if
 end sample
 

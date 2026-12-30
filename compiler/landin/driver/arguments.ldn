@@ -181,8 +181,8 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
     r.roots = roots[0..<paths]
     r.settings = settings[0..<options]
     r.plan = p
-    observations[0].enabled = lenof r.stage > 0
-    try stage_reports.began(observations[0], host.meter)
+    r.watch.data[0].enabled = lenof r.stage > 0
+    try stage_reports.began(r.watch.data[0], host.meter)
     status = try compile(host, r)
 end parse
 
