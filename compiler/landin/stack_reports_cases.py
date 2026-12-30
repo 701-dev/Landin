@@ -205,11 +205,12 @@ def routine(args, name):
 
 def parity(refine, out, program):
     targets = ("linux-x86-64", "linux-arm64", "linux-rv64", "darwin-arm64", "freebsd-x86-64",
-               "freebsd-arm64", "cortex-m0", "rv32", "xtensa")
+               "freebsd-arm64", "cortex-m0", "rv32", "xtensa", "wasm32", "wasm32-wasi",
+               "wasm32-browser")
     for target in targets:
         args, expected = driver(refine, out, VALUE, target)
         leaf, apply, main = (routine(args, s) for s in ("leaf", "apply", "main"))
-        leaf.update(sig=1, panic=target not in ("cortex-m0", "rv32", "xtensa"))
+        leaf.update(sig=1, panic=target.startswith(("linux", "freebsd", "darwin")))
         apply.update(code=[dict(op="other"), dict(op="indirect", operand=1, sig=1)])
         main.update(code=[dict(op="address", callee=leaf["item"]),
                           dict(op="direct", callee=apply["item"])])
@@ -243,10 +244,7 @@ def parity(refine, out, program):
         args, expected = driver(refine, out, VALUE, target)
         args["items"] = []
         require(probe(program, **args).splitlines()[:2] == expected.splitlines()[:2], target)
-    for target in ("wasm32", "wasm32-wasi", "wasm32-browser"):
-        args, expected = driver(refine, out, VALUE, target)
-        compare(program, args, expected)
-    print(f"Stack reports: {len(targets) + 6} byte comparisons on {len(targets) + 3} targets"
+    print(f"Stack reports: {len(targets) + 3} byte comparisons on {len(targets)} targets"
           " and 2 Windows machine and trap comparisons")
 
 
@@ -263,6 +261,8 @@ def fit_cases(refine, out, program):
             handler["panic"] = body == LARGE
             if body == RECURSIVE:
                 handler["code"] = [dict(op="direct", callee=handler["item"], line=8, column=5)]
+            routine(args, "fibre")["panic"] = True
+            compare(program, args, expected)
             require(not probe(program, **args, fit=True), (target, "no prepared stack"))
             routine(args, "main")["code"] = [dict(op="prepare")]
             observed = probe(program, **args, fit=True)
