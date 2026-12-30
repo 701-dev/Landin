@@ -69,11 +69,7 @@ end expression_name
 payload_argument: (w: checking.table, key: usize) -> (yes: bool) =
     yes = false
     return when expression_kind(w, key) <> syntax.k_call_argument
-    call := expression_parent(w, key)
-    return when expression_kind(w, call) <> syntax.k_labeled_application
-    callee := checking.child(w, call, 1)
-    index := w.meanings[callee - 1].bound
-    yes = index <> 0 and w.declarations[index - 1].sort == 5
+    yes = case_application(w, expression_parent(w, key))
 end payload_argument
 
 expression_label: (w: checking.table, key: usize, other: usize, want: usize) -> (text: []u8) =

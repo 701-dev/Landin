@@ -73,6 +73,13 @@ suggest_directory: (host: context, cfg: modules.request, fs: modules.host, path:
             candidate := listing[i..<limit]
             i = limit + 1
             continue when lenof candidate < 2 or lenof candidate > lenof leaf + bound or lenof leaf > lenof candidate + bound
+            --  A directory spelling that cannot be an import
+            --  segment is not a competing correction.
+            mut valid := candidate[0] >= 97 and candidate[0] <= 122
+            for b in candidate do
+                if b <> 95 and (b < 97 or b > 122) and (b < 48 or b > 57) then valid = false end if
+            end for
+            continue when not valid
             distance := scanning.alignment_distance(leaf, candidate, rows) else bound + 1
             continue when distance == 0 or distance > bound or size + lenof candidate > lenof work
             used[0] = size

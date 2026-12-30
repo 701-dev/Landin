@@ -523,16 +523,6 @@ abi_report: (w: checking.table, issue: modules.issue, context: checking.issue_co
     end if
 end abi_report
 
-payload_argument: (w: checking.table, key: usize) -> (yes: bool) =
-    yes = false
-    call := expression_parent(w, key)
-    return when call == 0 or w.store.items[call - 1].kind <> syntax.k_labeled_application
-    head := checking.child(w, call, 1)
-    return when head == 0
-    index := w.meanings[head - 1].bound
-    yes = index <> 0 and w.declarations[index - 1].sort == 5
-end payload_argument
-
 types_report: (w: checking.table, index: usize, errors: hosted.output) -> (handled: bool) ! failure =
     handled = false
     issue := w.issues[index]
