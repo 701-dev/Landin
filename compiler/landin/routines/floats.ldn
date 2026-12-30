@@ -132,7 +132,7 @@ end pool_entry
 --  A min heap emits the selected patterns in numerical order, including
 --  when routines are visited in another order. Equal patterns share data.
 emit_pool: (h: hosted.context, pooled: []bool) -> none ! syntax.no_room =
-    mut heap: [value_capacity]usize = zeroed
+    mut heap: [327680]usize = zeroed
     mut kind: usize = 18
     while kind <= 19 do
         mut n: usize = 0

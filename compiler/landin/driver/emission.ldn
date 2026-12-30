@@ -90,8 +90,8 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     mut stack: bool = false
     mut homes: [32768]frames.location = zeroed
     mut layouts: [item_capacity]frames.frame = zeroed
-    mut trapped: [value_capacity]bool = zeroed
-    mut pooled: [value_capacity]bool = zeroed
+    mut trapped: [unit_values]bool = zeroed
+    mut pooled: [unit_values]bool = zeroed
     mut d: debug.context = debug.disabled(c)
     if symbols_on then
         d = (h: c, homes: homes[0..<lenof homes], layouts: layouts[0..<item_capacity], gaps: [], trapped: trapped[0..<lenof trapped], scopes: scopes, stack: false)
