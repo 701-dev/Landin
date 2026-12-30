@@ -95,6 +95,7 @@ def compare(programs, out):
             "driver": normal + b"x86_64-linux-gnu-gcc|yes||old|1|-|:./bin::other:\n" + split,
             "description": normal + child.replace(b"|old|old", b"|-|old") + split,
             "signal": signaled,
+            "pipe": signaled,
             "attached": b"in\0!" + child + b"out\0!" + normal + b"\xff",
             "command": child.replace(b"|old|old", b"|new|old") + b"out\0!" + normal + b"\xff",
             "attached-signal": b"\0\1\0\x0f\0SIGTERM\xff",

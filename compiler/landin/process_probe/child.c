@@ -22,13 +22,17 @@ int main(int argc, char **argv)
         /* A descendant with the same group must also lose this lock. */
         int fd = open("held", O_RDWR | O_CREAT, 0600);
         if (fd < 0 || flock(fd, LOCK_EX) || fork() < 0) return 97;
+        alarm(5);
         if (!strcmp(mode, "cancel") && getpid() == getpgrp())
             kill(getppid(), SIGTERM);
         for (;;) pause();
     }
+    if (!strcmp(mode, "pipe"))
+        raise(SIGPIPE);
     if (!strcmp(mode, "signal") || !strcmp(mode, "attached-signal"))
         raise(SIGTERM);
     if (!strcmp(mode, "forward")) {
+        alarm(5);
         kill(getppid(), SIGTERM);
         for (;;) pause();
     }

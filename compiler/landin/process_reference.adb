@@ -1,6 +1,7 @@
 --  Test only. Run the real Ada host in the same disposable directory
 --  as the Landin probe and emit status bytes followed by raw streams.
 with Ada.Command_Line;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Interfaces.C;
 with Landin.Backend.Toolchain;
@@ -169,9 +170,15 @@ procedure Process_Reference is
       exception
          when Failure : Landin.External_Tool_Failed =>
             Tool := (others => <>);
-            Status := (if Mode = "missing" then 1 else 2);
-            Tool.Output := U.To_Unbounded_String
-              (P.Tool_Failure_Reason (Host, Failure));
+            declare
+               Reason : constant String :=
+                 P.Tool_Failure_Reason (Host, Failure);
+            begin
+               Status := (if Ada.Strings.Fixed.Index
+                            (Reason, "tool not found on PATH: ") = 1
+                          then 1 else 2);
+               Tool.Output := U.To_Unbounded_String (Reason);
+            end;
       end Invoke;
    begin
       if Mode = "channel" then
