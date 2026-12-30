@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.370 — Built-in help, information and CLI contracts.**
+**Next roadmap item: R37.371 — Source formatting and exact fixes (planned).**
 
 ## Questions, bugs and ideas
 

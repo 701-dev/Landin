@@ -6517,7 +6517,7 @@ Ada remains in production.
 
 ### R37.370 — Built-in help, information and CLI contracts
 
-Status: active
+Status: complete
 Depends on: R37.37
 
 Finish the command catalogue, help and reference, version and targets,
@@ -6531,6 +6531,14 @@ output, invalid requests, responses, suggestions, source and toolchain
 identity, missing or mismatched installations and completion of
 contributed commands. Compare help and version with all four split tools
 present, missing and incompatible. Check that version runs no contribution.
+
+Done: The [independent driver](roadmap/inputs/backends.md#built-in-commands-and-diagnostics)
+matched Ada on 157 driver and 226 command pairs. Help and version
+agree with all four split tools present, missing or incompatible.
+Version runs no contribution. The driver now checks misplaced emission
+options for `--identify`, handles `--full` and literal operands in
+`explain`, and reports a missing Linux startup library on `run`.
+Denied warnings prevent publication. Ada remains in production.
 
 ### R37.371 — Source formatting and exact fixes
 
