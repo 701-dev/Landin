@@ -116,7 +116,12 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
     r.progress = base.progress
     return when base.kind == 0 or base.progress == 3
     if base.kind <> nominal or base.policy == 2 or w.store.items[base.element - 1].kind <> syntax.k_struct_body then
-        try report(w, 304, selection, 0, false, false)
+        root := child(w, key, 1)
+        if w.meanings[root - 1].bound <> 0 then
+            try report_values(w, 304, root, 0, false, false, u64(base.kind), u64(syntax.k_offset_of))
+        else
+            try report_values(w, 304, selection, 0, false, false, 0, u64(syntax.k_offset_of))
+        end if
         return
     end if
     body: syntax.node = node(w, base.element)
@@ -124,6 +129,10 @@ path: (w: table, key: usize, selection: usize) -> (r: row) ! syntax.no_room | un
     while i <= body.slots do
         field: usize = child(w, base.element, i)
         if w.store.items[field - 1].name == item.name then
+            if w.store.items[field - 1].kind == syntax.k_variant_part then
+                try report_values(w, 304, selection, 0, false, false, u64(variant_kind), u64(syntax.k_offset_of))
+                return
+            end if
             mut id: usize = w.rows[field].identity
             if base.fields <> 0 then
                 id = w.cells[base.fields + i - 1].id
