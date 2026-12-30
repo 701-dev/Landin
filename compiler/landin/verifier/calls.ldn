@@ -633,6 +633,9 @@ calls_invocation: (w: checking.table, t: lowering.table, r: lowering.item, v: lo
                 place: storage_shape = calls_address(w, t, r, input)
                 return when not calls_pair(w, place.descriptor, concept_id)
             end if
+        elsif input.op == 62 then
+            --  Iterable steps address their selected table directly.
+            return when input.payload <> v.payload
         else
             return when input.op <> lowering.load or input.payload == 0 or input.payload > u128(r.slots)
             return when not evidence_home(t, r, usize(input.payload))
