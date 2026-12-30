@@ -189,10 +189,18 @@ def firmware(refine, programs, out, target, level, module, hard=False):
     (work / "app/main.ldn").write_text(
         f"import {module}\nmut count: u32 = 1\nstart: () -> none = count += 1 end start\n")
     r = Request(target, level, assembly="core.elf.s", output="core.elf", hard=hard)
-    subprocess.run([refine, "compile", "--root=.", "--root=" + str(ROOT / "devices"),
-                    "--library=" + str(ROOT), "--keep-asm", "--firmware-entry=start",
-                    "--target=" + target, "--level=" + level, "app", "-o", r.output],
-                   cwd=work, check=True, timeout=90)
+    command = [refine, "compile", "--root=.", "--root=" + str(ROOT / "devices"),
+               "--library=" + str(ROOT), "--keep-asm", "--firmware-entry=start",
+               "--target=" + target, "--level=" + level, "app", "-o", r.output]
+    if target == "xtensa":
+        missing = subprocess.run(command, cwd=work, capture_output=True, timeout=90,
+                                 env=os.environ | {"PATH": str(work)})
+        (work / "missing.log").write_bytes(missing.stderr)
+        driver = (level + "-elf-gcc").encode()
+        if (missing.returncode != 1 or b"error[L0500]: cannot run " + driver not in missing.stderr
+                or b"install " + driver not in missing.stderr or (work / r.output).exists()):
+            raise ValueError(f"{level} wrong missing-driver advice: {missing.stderr!r}")
+    subprocess.run(command, cwd=work, check=True, timeout=90)
     plans = compare(programs, [r], work, "link")
     products = ("core.elf.o", "core.elf.map", "core.elf")
     # Keep the original publication separate from the two raw tool runs.

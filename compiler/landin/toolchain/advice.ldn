@@ -63,7 +63,7 @@ public install_advice: (v: vector, r: request) -> none ! space | invalid =
             try part(v, machine(r))
             try part(v, "-unknown-freebsd14.4-clang")
         else
-            try part(v, "xtensa-esp32-elf-gcc")
+            try part(v, xtensa_driver(r))
         end if
         try part(v, ", or name another driver with --toolchain=NAME")
     end if

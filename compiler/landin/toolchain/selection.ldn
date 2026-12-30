@@ -34,6 +34,14 @@ machine: (r: request) -> (name: []u8) =
     end if
 end machine
 
+xtensa_driver: (r: request) -> (name: []u8) =
+    if modules.same(r.level, "xtensa-esp32s3") then
+        name = "xtensa-esp32s3-elf-gcc"
+    else
+        name = "xtensa-esp32-elf-gcc"
+    end if
+end xtensa_driver
+
 public candidates: (v: vector, r: request) -> none ! space | invalid =
     if wasm(r) then
         return
@@ -69,11 +77,7 @@ public candidates: (v: vector, r: request) -> none ! space | invalid =
         try arg(v, "riscv64-elf-gcc")
         try arg(v, "riscv64-unknown-elf-gcc")
     elsif modules.same(r.target, "xtensa") then
-        if modules.same(r.level, "xtensa-esp32s3") then
-            try arg(v, "xtensa-esp32s3-elf-gcc")
-        else
-            try arg(v, "xtensa-esp32-elf-gcc")
-        end if
+        try arg(v, xtensa_driver(r))
     else
         fail invalid
     end if

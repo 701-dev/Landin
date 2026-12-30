@@ -134,11 +134,13 @@ package Landin.Backend.Toolchain is
 
    --  What to install when no candidate can be started, as a note names
    --  it: the package a stock distribution gives the driver in, or the
-   --  tools an operating system's vendor ships.
+   --  tools an operating system's vendor ships. Use the same level as
+   --  Driver_Candidates where the chip selects a different driver.
    function Install_Advice
      (Facts : Landin.Targets.Target_Facts;
       Named : String;
-      Native : Boolean) return String;
+      Native : Boolean;
+      Level : String := "") return String;
 
    --  D525: the files a failed link's `-lNAME` may have meant, in the
    --  order the target's linker prefers them in one directory: on Darwin
