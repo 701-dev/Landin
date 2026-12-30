@@ -557,7 +557,11 @@ convert_literal: (w: table, call: usize, arg: usize, target: usize) -> none ! sy
     end if
     from_kind := w.rows[w.rows[arg].typed].kind
     return when from_kind <> 18 and from_kind <> 19
-    f: rounded = float_value(w, arg, true)
+    --  A generic body has a private view of the routine. As in the
+    --  bootstrap folder, literals belong to that view, but a module
+    --  initializer is not a literal in the instance.
+    job := w.count[active_view]
+    f: rounded = float_value(w, arg, job == 0 or w.work[job].arity == 0)
     return when f.precision == 0 or f.overflow == 1
     if target == 18 or target == 19 then
         if target == 18 and f.precision == 53 and f.overflow == 0 and f.fraction <> 0 then
