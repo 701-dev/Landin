@@ -1,0 +1,160 @@
+import compiler/landin/modules
+
+--  A projection of verified IR and the backend's routine statistics.
+--  All ids index their slices directly. Reserve index zero for absence
+--  (including an empty string in words). Ranges are half open.
+public site: type = struct
+    file: usize
+    line: usize
+    column: usize
+    source: usize
+    first: usize
+    limit: usize
+end site
+
+public item: type = struct
+    name: usize  -- qualified symbol
+    link: usize  -- effective link name before platform decoration
+    origin: site
+    emitted: bool
+    external: bool
+    exported: bool
+    exposed: bool
+    image: usize
+    signature: usize
+    start: usize
+    stop: usize
+    shared_with: usize
+    frame: u64
+    stack: u64
+    panic: bool
+    naked: bool
+    helpers: usize
+end item
+
+public direct: usize = 1
+public indirect: usize = 2
+public function_address: usize = 3
+public code_address: usize = 4
+public evidence_address: usize = 5
+public evidence_function: usize = 6
+public load: usize = 7
+public store: usize = 8
+public prepare: usize = 9
+public switch_stack: usize = 10
+public assembly: usize = 11
+
+--  Signatures here and on items and entries are ids interned by IR
+--  signature agreement. Instruction operands are absolute value ids.
+public instruction: type = struct
+    op: usize
+    origin: site
+    callee: usize
+    operand: usize
+    slot: usize
+    signature: usize
+    c_abi: bool
+    table: usize
+    which: usize
+    expanded: usize  -- backend-expanded assembly text
+end instruction
+
+public evidence: type = struct
+    family: usize
+    erased: bool
+    start: usize
+    stop: usize
+end evidence
+
+public entry: type = struct
+    target: usize
+    signature: usize  -- dispatch signature
+end entry
+
+public program: type = struct
+    target: []u8
+    level: []u8
+    optimize: []u8
+    specialize: []u8
+    float_unit: bool
+    reports_default: bool
+    handler: usize
+    hosted_entry: usize
+    initializer: usize
+    level_check: usize
+    words: [][]u8
+    items: []item
+    values: []instruction
+    --  IR block order, sliced by item.start..<item.stop. Keep the
+    --  value pool in creation order for address exposure discovery.
+    order: []usize
+    aggregates: []usize
+    tables: []evidence
+    entries: []entry
+end program
+
+machine: type = struct
+    switching: u64
+    prepared: u64
+    entry_bytes: u64
+    report: u64
+    foreign_write: bool
+    margin: u64
+    unchecked: u64
+    before: u64
+    word: u64
+end machine
+
+--  Stack_Facts_Of, including the default reporter's 128-byte line.
+facts: (target: []u8, fp: bool) -> (m: machine) =
+    m = zeroed
+    m.word = 4
+    if modules.among(target, "wasm32 wasm32-browser wasm32-wasi") then
+        if modules.same(target, "wasm32-browser") then
+            m.prepared = 16
+            m.entry_bytes = 16
+        end if
+        return
+    end if
+    m.unchecked = 64
+    m.before = 144
+    m.margin = 768
+    if modules.same(target, "cortex-m0") then
+        m.switching = if fp then 120 else 48 end if
+        m.margin = if fp then 528 else 384 end if
+        m.before = if fp then 260 else 188 end if
+    elsif modules.same(target, "xtensa") then
+        m.switching = 336
+        m.entry_bytes = 32
+        m.margin = 1024
+        m.unchecked = 256
+        m.before = 416
+    elsif modules.same(target, "rv32") then
+        m.switching = 64
+    else
+        m.word = 8
+        m.report = 144
+        m.foreign_write = not modules.among(target, "linux-x86-64 linux-arm64 linux-rv64")
+        if modules.same(target, "linux-rv64") then
+            m.switching = 208
+        else
+            m.margin = 640
+            windows := modules.among(target, "windows-x86-64 windows-arm64")
+            if modules.among(target, "linux-x86-64 freebsd-x86-64 windows-x86-64") then
+                m.before = 152
+                m.switching = if windows then 88 else 64 end if
+                if m.foreign_write then
+                    m.report = 152
+                end if
+            else
+                m.switching = if windows then 192 else 176 end if
+            end if
+            if windows then
+                m.entry_bytes = 16
+                m.prepared = m.switching + 16
+                return
+            end if
+        end if
+    end if
+    m.prepared = m.switching
+end facts
