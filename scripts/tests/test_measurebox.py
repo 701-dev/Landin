@@ -104,6 +104,135 @@ class Rental(unittest.TestCase):
         events = (self.root / "rentals.jsonl").read_text().splitlines()
         self.assertEqual([json.loads(e)["event"] for e in events], ["created", "deleted"])
 
+    def test_remote_checkout_preserves_revision_without_history(self):
+        source = self.root / "source"
+        source.mkdir()
+        (self.root / "results").mkdir()
+
+        def git(*args, cwd=source):
+            return REAL_RUN(["git", *args], cwd=cwd, check=True, capture_output=True,
+                            text=True).stdout.strip()
+
+        git("init", "-q")
+        commits = []
+        for value in ("ancestor", "base", "candidate"):
+            (source / "file").write_text(value)
+            git("add", "file")
+            git("-c", "user.name=test", "-c", "user.email=test@example.org",
+                "commit", "-qm", value)
+            commits.append(git("rev-parse", "HEAD"))
+
+        def local(cmd, **kwargs):
+            if cmd[0] == "git":
+                return REAL_RUN(cmd, cwd=source, **kwargs)
+            if cmd[0] == "ssh" and "git index-pack" in cmd[-1]:
+                script = "nix() { :; }\n" + cmd[-1].replace("/root/", str(self.root) + "/")
+                return REAL_RUN(["bash", "-c", script], cwd=self.root, **kwargs)
+            return self.command(cmd, **kwargs)
+
+        self.run.side_effect = local
+        self.output.side_effect = lambda cmd, **kw: git(*cmd[1:]) + "\n"
+        args = box.parse(["run", "x", "--base", "HEAD^", "--candidate", "HEAD", "--", "true"])
+        box.rent(args, "driver.scope")
+        for side, commit in zip(("base", "candidate"), commits[1:]):
+            checkout = self.root / side
+            self.assertEqual(git("rev-list", "HEAD", cwd=checkout), commit)
+            self.assertEqual(git("status", "--porcelain", cwd=checkout), "")
+            self.assertEqual((checkout / "file").read_text(), side)
+            self.assertEqual((self.root / "results" / (side+".commit")).read_text().strip(),
+                             commit)
+
+    def test_hold_setup_lock_and_abandoned_setup(self):
+        def during_setup(*args, **kwargs):
+            box.reap()
+            self.assertTrue(self.rows["servers"])
+            self.output.assert_not_called()
+            return Mock(returncode=0)
+
+        with patch.object(box, "ssh", side_effect=during_setup):
+            row = self.hold()
+        marker = self.root / box.lease(row) / "setup"
+        self.assertFalse(marker.exists())
+        marker.touch()  # SIGKILL leaves the setup file without its lock.
+        box.reap(backup=True)
+        self.assertTrue(self.rows["servers"])
+        box.reap()
+        self.empty()
+        self.output.assert_not_called()
+
+    def test_reconcile_backup_once_across_separate_states(self):
+        row = self.hold()
+        marker = self.root / box.lease(row) / "active"
+        os.utime(marker, (10000, 10000))
+        backup = self.root / "backup"
+        backup.mkdir()
+        self.clock.time.return_value += 7500
+        with patch.object(box, "STATE", backup):
+            box.reap(backup=True)
+        self.clock.time.return_value += 300
+        box.reap()
+        box.reap()
+        self.empty()
+        self.assertFalse(marker.exists())
+        box.log(row, "deleted")  # A concurrent cleanup confirms the same absence.
+        actual = json.loads((backup / "rentals.jsonl").read_text())
+        self.assertNotIn("upper_bound", actual)
+        self.assertEqual(actual["hours"], 7500/3600)
+        start, end = map(json.loads, (self.root / "rentals.jsonl").read_text().splitlines())
+        self.assertEqual(end["event"], "deleted")
+        self.assertEqual(end["lease"], start["lease"])
+        self.assertEqual(end["server"], actual["server"])
+        self.assertTrue(end["upper_bound"])
+        self.assertEqual(end["hours"], 7800/3600)
+
+    def test_backup_wins_delete_race(self):
+        row = self.hold()
+
+        def race(method, path, data=None):
+            result = self.api(method, path, data)
+            if method == "DELETE" and path == "servers/1":
+                return None  # The other host deleted it first.
+            return result
+
+        self.calls.side_effect = race
+        box.cleanup(box.lease(row), row)
+        self.empty()
+        end = json.loads((self.root / "rentals.jsonl").read_text().splitlines()[-1])
+        self.assertEqual(end["event"], "deleted")
+        self.assertTrue(end["upper_bound"])
+
+    def test_failed_reconciliation_does_not_block_expiry(self):
+        self.hold()
+        stale = self.root / ("a"*32)
+        stale.mkdir()
+        (stale / "active").write_text("99")
+        os.utime(stale / "active", (10000, 10000))
+        self.clock.time.return_value += 7200
+
+        def fail(method, path, data=None):
+            if path == "servers/99":
+                raise TimeoutError
+            return self.api(method, path, data)
+
+        self.calls.side_effect = fail
+        with self.assertRaises(TimeoutError):
+            box.reap()
+        self.empty()
+        self.assertTrue((stale / "active").exists())
+
+    def test_refusals_stay_local(self):
+        self.state = "inactive"
+        self.output.side_effect = subprocess.CalledProcessError(1, "git")
+        for argv, message in [(["hold", "example"], "restore measurebox"),
+                              (["run", "x", "--base", "bad", "--candidate", "HEAD",
+                                "--", "true"], "check --base"),
+                              (["drop", "typo"], "expected one matching")]:
+            with patch.object(sys, "argv", ["measurebox", *argv]), \
+                    contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertEqual(box.main(), 1)
+            self.assertIn(message, errors.getvalue())
+        self.assertFalse(list(self.root.glob("alarm-*")))
+
     def test_sample_shell_preserves_argv_and_records_elapsed_time(self):
         args = box.parse(["run", "x", "--base", "HEAD", "--candidate", "HEAD",
                           "--", "{refine}", "a b", "$(exit 1)", "{out}"])
