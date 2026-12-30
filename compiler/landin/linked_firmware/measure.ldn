@@ -63,9 +63,10 @@ boot_symbol: (elf: []u8, d: sections, wanted: []u8) -> (address: u64, size: u64)
         h := try header(d, i)
         if try word(elf, h + 4) == 2 then
             table := try word(elf, h + 16)
-            count := try word(elf, h + 20) / 16
+            bytes := try word(elf, h + 20)
             names := try contents(elf, d, try word(elf, h + 24))
-            for j in u64(1)..<count do
+            fail mem.out_of_bounds when table > 0x7fffffff or names > 0x7fffffff or bytes > 0x7fffffff
+            for j in u64(1)..<bytes / 16 do
                 at := table + j * 16
                 first := names + try word(elf, at)
                 last := first + u64(lenof wanted)
@@ -90,7 +91,14 @@ read_boot: (elf: []u8, p: firmware.profile, m: extents, fault: hosted.output)
           -> (b: boot_record) ! problem =
     b = zeroed
     return when p.boot <> firmware.boot2 and p.boot <> firmware.image_block
-    d := try directory(elf)
+    --  Stripping the section table can also clear its entry size. This
+    --  leaves no definition, distinct from a table outside the file.
+    mut d: sections = zeroed
+    if try half(elf, 48) > 0 then
+        d = try directory(elf)
+    else
+        fail mem.out_of_bounds when try word(elf, 32) > 0x7fffffff
+    end if
     c: image = (elf: elf, d: d, programs: m.programs, count: m.count, p: p,
                 device: "", used: [], v: [], out: fault)
     if p.boot == firmware.boot2 then
@@ -156,6 +164,14 @@ measured: (elf: []u8, mapping: []u8, r: report_profile, stage: []u8, esp: []u8,
     try hosted.append(o, "}")
 end measured
 
+--  A short diagnostic buffer must leave the caller's prefix intact too.
+diagnose: (fault: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_room =
+    room := lenof fault.bytes - fault.used[0]
+    fail syntax.no_room when lenof message > room or lenof path > room - lenof message
+    try hosted.append(fault, message)
+    try hosted.append(fault, path)
+end diagnose
+
 --  Append exactly one object on success, otherwise append only a fault.
 --  Supply disjoint buffers and one work slot per libgcc.a(...) occurrence.
 --  esp is the member list from esp_image.make, without surrounding braces.
@@ -172,7 +188,7 @@ public measure_bytes: (elf: []u8, mapping: []u8, r: report_profile, stage: []u8,
             fail syntax.no_room
         elsif e == mem.out_of_bounds then
             fault.used[0] = prior
-            try hosted.append(fault, "the linked image's headers or symbols lie outside the file")
+            try diagnose(fault, "the linked image's headers or symbols lie outside the file", "")
         end if
         return
     end
@@ -188,15 +204,13 @@ public measure: (fs: any files.filesystem, executable: []u8, link_map: []u8,
     a := fs.request(files.snapshot, executable, "", 0, storage)
     fail syntax.no_room when a.status == files.exhausted
     if a.status <> files.ok then
-        try hosted.append(fault, "the linked image cannot be read: ")
-        try hosted.append(fault, executable)
+        try diagnose(fault, "the linked image cannot be read: ", executable)
         return
     end if
     b := fs.request(files.snapshot, link_map, "", 0, storage[a.size..<lenof storage])
     fail syntax.no_room when b.status == files.exhausted
     if b.status <> files.ok then
-        try hosted.append(fault, "the link map cannot be read: ")
-        try hosted.append(fault, link_map)
+        try diagnose(fault, "the link map cannot be read: ", link_map)
         return
     end if
     valid = try measure_bytes(storage[0..<a.size], storage[a.size..<a.size + b.size],

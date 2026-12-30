@@ -24,7 +24,7 @@ end snapshots
 request: (self: snapshots, op: files.operation, path: []u8, other: []u8,
           token: i32, into: []mut u8) -> (r: files.reply) =
     r = zeroed
-    if op == files.snapshot and self.mode <> 2 and text.equal_bytes(path, "p.elf") then
+    if op == files.snapshot and self.mode <> 2 and self.mode <> 9 and text.equal_bytes(path, "p.elf") then
         files.put(r, into, self.elf)
     elsif op == files.snapshot and self.mode <> 3 and text.equal_bytes(path, "p.elf.map") then
         files.put(r, into, self.mapping)
@@ -95,6 +95,31 @@ run: (data: []u8) -> none ! mem.out_of_bounds | firmware.unavailable | syntax.no
     try hosted.append(out, "{\"firmware\":")
     try hosted.append(fault, "!")
     start := used[0]
+    --  Exercise caller storage exhaustion independently of Ada's unbounded
+    --  strings. Both cursors must still point just past their input prefix.
+    if mode >= 4 then
+        mut short := out
+        if mode == 4 or mode == 5 then short.bytes = bytes[0..<64] end if
+        mut diagnostic := fault
+        if mode >= 8 then diagnostic.bytes = why[0..<8] end if
+        mut slots_left := lenof work
+        if mode == 6 then slots_left = 0 end if
+        mut space := lenof storage
+        if mode == 7 then space = lenof elf end if
+        if mode == 4 then
+            linked_firmware.limits(r, short) else begin
+                fail mem.out_of_bounds when used[0] <> start or used[1] <> 1
+                return
+            end
+        else
+            _ = linked_firmware.measure(fs, "p.elf", "p.elf.map", r, stage, esp, storage[0..<space],
+                                        work[0..<slots_left], short, diagnostic) else begin
+                fail mem.out_of_bounds when used[0] <> start or used[1] <> 1
+                return
+            end
+        end if
+        fail mem.out_of_bounds
+    end if
     if mode == 0 then
         try linked_firmware.limits(r, out)
     else

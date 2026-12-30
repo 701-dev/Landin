@@ -141,6 +141,8 @@ def controls(probes, images):
         compare(probes, "missing file", facts, elf, mapping, mode=mode, fault=fault)
     compare(probes, "members", facts, elf,
             b"/one/libgcc.a(z.o) /two/libgcc.a(A-7+.o) libgcc.a(z.o) libgcc.a(_mul.o)")
+    compare(probes, "many members", facts, elf,
+            b"".join(b"libgcc.a(unit%d.o)" % (i % 43) for i in reversed(range(400))))
     for bad, fault in [(b"", b"map is empty"), (b"libgcc.a()", b"does not close"),
                        (b"libgcc.a(missing", b"does not close"),
                        (b"libgcc.a(dir/m.o)", b"characters a member name has not")]:
@@ -169,9 +171,21 @@ def controls(probes, images):
         ("region", change(data, 124, 0xfffffff0), b"lies in no region"),
         ("load address", change(data, 128, 0xfffffff0), b"in no region"),
         ("writable load", change(data, 128, 0x20000008), b"in writable memory"),
-        ("no load", change(data, 44, 1)[:68] + bytes(4) + data[72:], b"loads nothing"),
+        ("no load", change(change(data, 44, 1), 68, 0), b"loads nothing"),
     ):
         compare(probes, name, facts, bad, mapping, fault=fault)
+    compare(probes, "empty map precedes bad ELF", facts, b"", b"", fault=b"map is empty")
+    compare(probes, "bad ELF precedes member", facts, b"", b"libgcc.a()", fault=b"32-bit little-endian")
+
+    for mode, image, link_map in (
+        (4, data, mapping), (5, data, mapping), (6, data, b"libgcc.a(unit.o)"),
+        (7, data, mapping), (8, data, b""), (8, change(data, 28, 0xffffffff), mapping),
+        (9, data, mapping),
+    ):
+        request = bytes([mode]) + facts + field(b"") + field(image) + field(link_map)
+        for probe in probes[1:]:
+            if subprocess.check_output(probe, input=request, timeout=30):
+                raise AssertionError((mode, probe, "partial output after storage exhaustion"))
 
     for name, target, missing, unloaded in (
         ("devices-rp2040", b"_landin_firmware_boot2", b"defines no", b"checksum word"),
@@ -180,12 +194,16 @@ def controls(probes, images):
         facts, elf, mapping = images[name]
         at = symbol(elf, target)
         compare(probes, "symbol", facts, change(elf, at, 0), mapping, fault=missing)
+        stripped = change(change(elf, 32, 0), 46, 0)
+        compare(probes, "stripped", facts, stripped, mapping, fault=missing)
         compare(probes, "unloaded", facts, change(elf, at + 4, 0xfffffff0), mapping, fault=unloaded)
         compare(probes, "sections", facts, change(elf, 32, 0xffffffff), mapping, fault=b"headers or symbols")
+        compare(probes, "symbol name offset", facts, change(elf, at, 0xffffffff), mapping,
+                fault=b"headers or symbols")
         if target.endswith(b"block"):
             compare(probes, "partial word", facts, change(elf, at + 8, 19), mapping, fault=missing)
     compare(probes, "missing ESP image", *images["devices-esp32"], fault=b"no application image")
-    print("map, load, symbol and missing product controls matched Ada", flush=True)
+    print("map, load, symbol and missing product controls matched Ada, storage rollback passed", flush=True)
 
 
 def main():
