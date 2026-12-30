@@ -1,0 +1,33 @@
+--  The same POSIX platform objects as the filesystem adapter and Ada.
+linker.library("hostfiles")
+
+extern(c) landin_cancellation_begin: () -> (rc: i32)
+extern(c) landin_cancellation_end: () -> none
+extern(c) landin_cancellation_requested: () -> (rc: i32)
+extern(c) landin_resource_usage: (cpu: ptr mut i64, peak: ptr mut i64) -> (rc: i32)
+extern(c) landin_allocated_bytes: () -> (count: i64)
+extern(c) landin_channel_read: (data: ptr mut u8, n: i64) -> (rc: i64)
+extern(c) landin_channel_pending: () -> (rc: i32)
+extern(c) landin_channel_write: (fd: i32, data: ptr u8, n: i64) -> (rc: i32)
+extern(c) landin_tool_capture: (path: ptr mut u8, room: usize) -> (fd: i32)
+extern(c) landin_tool_capture_read: (fd: i32, data: ptr mut usize, n: ptr mut usize) -> (rc: i32)
+extern(c) landin_tool_capture_free: (data: usize) -> none
+extern(c) landin_tool_capture_close: (fd: i32, why: ptr mut u8, room: usize) -> (rc: i32)
+extern(c) landin_tool_start_in_directory: (args: ptr usize, env: ptr usize, isolated: i32,
+    input: i32, capture: i32, errors: i32, directory: i32, child: ptr mut i32) -> (rc: i32)
+extern(c) landin_tool_wait_reserved: (child: i32, status: ptr mut i32, poll: i32, owned: ptr mut i32) -> (rc: i32)
+extern(c) landin_tool_cancel_reserved: (child: i32, status: ptr mut i32, owned: ptr mut i32) -> (rc: i32)
+extern(c) landin_tool_stop: (child: i32, status: ptr mut i32) -> (rc: i32)
+extern(c) landin_program_run: (args: ptr usize, signal: ptr mut i32, status: ptr mut i32, child: ptr mut i32) -> (rc: i32)
+extern(c) landin_command_run: (args: ptr usize, setting: ptr u8, signal: ptr mut i32,
+    status: ptr mut i32, child: ptr mut i32) -> (rc: i32)
+extern(c) landin_process_start_error: (rc: i32) -> (p: usize)
+extern(c) landin_signal_name: (number: i32) -> (p: usize)
+extern(c) landin_private_path_current: (path: ptr u8) -> (rc: i32)
+extern(c) landin_private_read_descriptor: (path: ptr u8) -> (fd: i32)
+extern(c) landin_private_argument_directory: (arg: ptr u8) -> (fd: i32)
+extern(c) landin_publication_stage_directory: (arg: ptr u8) -> (fd: i32)
+extern(c) landin_private_rebase_argument: (arg: ptr u8, fd: i32, into: ptr mut u8, room: usize) -> (rc: i32)
+extern(c) landin_publication_rebase_argument: (arg: ptr u8, fd: i32, into: ptr mut u8, room: usize) -> (rc: i32)
+extern(c) landin_list_every_entry: (path: ptr u8, data: ptr mut usize, n: ptr mut usize) -> (rc: i32)
+extern(c) landin_snapshot_free: (data: usize) -> none

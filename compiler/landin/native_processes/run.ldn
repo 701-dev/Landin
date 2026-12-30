@@ -1,0 +1,284 @@
+import compiler/landin/processes
+import core/mem
+import core/text
+import core/region
+import platform/posix
+import platform/libc
+
+failure: atom
+refuse: (inout why: text.builder, reason: []u8, name: []u8) -> none ! failure | mem.out_of_memory =
+    text.clear(why)
+    try text.append(why, reason)
+    try text.append(why, name)
+    fail failure
+end refuse
+
+start_failure: (inout why: text.builder, rc: i32, fallback: []u8, name: []u8)
+               -> none ! failure | mem.out_of_memory =
+    text.clear(why)
+    reason := landin_process_start_error(rc)
+    if reason <> 0 then
+        try text.append(why, string(reason))
+        try text.append(why, "; ")
+    end if
+    try text.append(why, fallback)
+    try text.append(why, name)
+    fail failure
+end start_failure
+
+attached: (memory: scratch, q: processes.request, argv: ptr usize,
+           inout r: processes.result, inout out: text.builder)
+          -> none ! failure | mem.out_of_memory =
+    mut child: i32 = 0
+    mut rc: i32 = 0
+    if q.action == processes.command then
+        if lenof q.environment <> 1 then
+            try refuse(out, "expected one command setting", "")
+        end if
+        setting := try terminated(memory, q.environment[0])
+        rc = landin_command_run(argv, setting, addr r.signal, addr r.code, addr child)
+    else
+        if landin_private_path_current(ptr(argv.val)) == 0 then
+            try text.append(out, "private program directory changed before launch: ")
+            try text.append(out, q.program)
+            try text.append(out, "; rerun to compile in a fresh private directory")
+            fail failure
+        end if
+        rc = landin_program_run(argv, addr r.signal, addr r.code, addr child)
+    end if
+    if rc <> 0 then
+        message: []u8 = if child == 0 then "cannot start " else "cannot wait for " end if
+        try start_failure(out, rc, message, q.program)
+    elsif r.signal <> 0 then
+        r.ended = processes.signaled
+        name := landin_signal_name(r.signal)
+        if name == 0 then try text.append(out, "signal")
+        else try text.append(out, string(name)) end if
+    end if
+end attached
+
+resources: type = struct
+    directory: i32
+    input: i32
+    output: i32
+    errors: i32
+    child: i32
+end resources
+
+capture: (inout out: text.builder, reason: []u8) -> (fd: i32) ! failure | mem.out_of_memory =
+    mut path: [4096]u8 = zeroed
+    fd = landin_tool_capture(addr path[0], lenof path)
+    if fd < 0 then
+        cell := libc.errno_cell()
+        try refuse(out, reason, string(libc.strerror(cell.val)))
+    end if
+end capture
+
+collect: (fd: i32, inout bytes: text.builder) -> none ! failure | mem.out_of_memory =
+    mut data: usize = 0
+    mut size: usize = 0
+    fail failure when landin_tool_capture_read(fd, addr data, addr size) <> 0
+    defer landin_tool_capture_free(data)
+    try text.append(bytes, view(data, size))
+end collect
+
+now: () -> (ns: u64) ! failure =
+    t := posix.clock_time(posix.monotonic_clock) else begin fail failure end
+    ns = u64(t.seconds) * 1000000000 + u64(t.nanoseconds)
+end now
+
+--  Only the direct child reserves the group ID. Forget the ID even on
+--  failure if the host says that reservation has gone.
+supervise: (inout held: resources, q: processes.request, start: u64,
+            inout r: processes.result, inout out: text.builder)
+           -> (cancelled: bool) ! failure | mem.out_of_memory =
+    mut pause: u32 = 1000000
+    mut status: i32 = 0
+    mut owned: i32 = 0
+    cancelled = false
+    loop do
+        child := held.child
+        if landin_cancellation_requested() <> 0 then
+            stopped := landin_tool_cancel_reserved(child, addr status, addr owned)
+            if owned == 0 then held.child = 0 end if
+            if stopped <> child then try refuse(out, "could not stop cancelled tool: ", q.program) end if
+            held.child = 0
+            cancelled = true
+            r.ended = processes.signaled
+            return
+        end if
+        reaped := landin_tool_wait_reserved(child, addr status, 1, addr owned)
+        if owned == 0 then held.child = 0 end if
+        if reaped < 0 then
+            try refuse(out, "could not wait for tool: ", q.program)
+        elsif reaped > 0 then
+            held.child = 0
+            if status < 0 then r.ended = processes.signaled
+            else r.code = status end if
+            return
+        end if
+        stamp := try now()
+        if stamp - start > q.limit_ns then
+            if landin_tool_stop(child, addr status) <> child then
+                err := libc.errno_cell()
+                if posix.errno_of(err.val) == posix.echild then held.child = 0 end if
+                try refuse(out, "could not stop tool process group: ", q.program)
+            end if
+            held.child = 0
+            r.ended = processes.timed_out
+            return
+        end if
+        span: posix.time_value = (seconds: 0, nanoseconds: pause)
+        posix.sleep(span) else none
+        if pause < 10000000 then pause *= 2 else pause = 20000000 end if
+    end loop
+end supervise
+
+execute: (self: host, memory: scratch, q: processes.request, inout held: resources,
+          inout r: processes.result, inout out: text.builder, inout err: text.builder)
+         -> none ! failure | mem.out_of_memory =
+    captured := q.action <> processes.command and q.action <> processes.attached
+    if captured and cancellation(self) <> 0 then
+        r.ended = processes.signaled
+        try text.append(out, "refine: command cancelled before starting ")
+        try text.append(out, q.program)
+        try text.append_byte(out, 10)
+        return
+    end if
+    if not valid(q) then
+        try refuse(out, "a tool argument holds a NUL byte, which no program can be given: ", q.program)
+    end if
+    if not captured then
+        list := try arguments(memory, q, q.program, false, held.directory, out)
+        table := mem.used(list)
+        try attached(memory, q, addr table[0], r, out)
+        return
+    end if
+    mut path: [8192]u8 = zeroed
+    found := resolve(self, q.program, path)
+    fail mem.out_of_memory when found.status == processes.exhausted
+    if found.status == processes.missing then
+        r.status = processes.missing
+        try refuse(out, "tool not found on PATH: ", q.program)
+    end if
+    args := try arguments(memory, q, path[0..<found.size], true, held.directory, out)
+    env := try variables(memory, q, out)
+    argv := mem.used(args)
+    envp := mem.used(env)
+    held.output = try capture(out, "could not create temporary tool output: ")
+    if q.separate then
+        held.errors = try capture(out, "could not create temporary tool error output: ")
+    end if
+    if lenof q.input > 0 then
+        p := try terminated(memory, q.input)
+        held.input = landin_private_read_descriptor(p)
+        if held.input == -2 then held.input = libc.open(p, libc.o_rdonly | libc.o_cloexec) end if
+        if held.input < 0 then try refuse(out, "could not open standard input: ", q.input) end if
+    end if
+    isolated: i32 = if q.action == processes.inherit or
+        (q.action == processes.settings and lenof q.environment == 0) then 0 else 1 end if
+    start := try now()
+    rc := landin_tool_start_in_directory(addr argv[0], addr envp[0], isolated,
+        held.input, held.output, held.errors, held.directory, addr held.child)
+    if rc <> 0 then try start_failure(out, rc, "could not run tool: ", q.program) end if
+    cancelled := try supervise(held, q, start, r, out)
+    try collect(held.output, out)
+    if held.errors >= 0 then
+        collect(held.errors, err) else (e)
+            text.clear(out)
+            fail e
+        end
+    end if
+    if r.ended == processes.timed_out then
+        try text.append(out, "landin: ")
+        try text.append(out, q.program)
+        try text.append(out, " ran longer than the limit of ")
+        try text.append_u64(out, q.limit_ns / 1000000000)
+        try text.append_byte(out, 46)
+        mark := text.length(out)
+        try text.append_u64(out, q.limit_ns % 1000000000)
+        try text.align_right(out, mark, 9, 48)
+        try text.append(out, " seconds and was stopped\n")
+    elsif cancelled then
+        try text.append(out, "refine: command cancelled; tool stopped: ")
+        try text.append(out, q.program)
+        try text.append_byte(out, 10)
+    end if
+end execute
+
+--  A diagnostic running out of space must never skip a close. Retain
+--  both the original failure and any subsequent cleanup refusal.
+note: (inout r: processes.result, inout out: text.builder, message: []u8,
+       detail: []u8) -> none ! mem.out_of_memory =
+    if r.status == processes.ok then
+        text.clear(out)
+        r.status = processes.refused
+    else
+        try text.append(out, "; cleanup: ")
+    end if
+    try text.append(out, message)
+    try text.append(out, detail)
+end note
+
+cleanup: (held: resources, program: []u8, inout r: processes.result, inout out: text.builder) -> none =
+    mut status: i32 = 0
+    if held.child > 0 and landin_tool_stop(held.child, addr status) <> held.child then
+        note(r, out, "could not stop tool process group: ", program) else (e)
+            _ = e
+            r.status = processes.exhausted
+        end
+    end if
+    captures: [2]i32 = [held.output, held.errors]
+    mut why: [16384]u8 = zeroed
+    mut i: usize = 0
+    while i < 2 do
+        if captures[i] >= 0 and landin_tool_capture_close(captures[i], addr why[0], lenof why) <> 0 then
+            note(r, out, "could not release temporary tool output: ", string(usize(addr why[0]))) else (e)
+                _ = e
+                r.status = processes.exhausted
+            end
+        end if
+        inc i
+    end while
+    mut failed := false
+    if held.input >= 0 then failed = libc.close(held.input) <> 0 end if
+    if held.directory >= 0 and libc.close(held.directory) <> 0 then failed = true end if
+    if failed then
+        note(r, out, "could not release temporary tool output: ", "") else (e)
+            _ = e
+            r.status = processes.exhausted
+        end
+    end if
+end cleanup
+
+run: (self: host, q: processes.request, output: []mut u8, errors: []mut u8) -> (r: processes.result) =
+    mut ledger: region.growing_space = zeroed
+    memory := region.over(ledger, self.memory)
+    defer region.release(ledger, self.memory)
+    mut held: resources = (directory: -1, input: -1, output: -1, errors: -1, child: 0)
+    mut out := text.over(output)
+    mut err := text.over(errors)
+    r = zeroed
+    execute(self, memory, q, held, r, out, err) else (e)
+        if e == mem.out_of_memory then
+            r.status = processes.exhausted
+        elsif r.status == processes.ok then
+            r.status = processes.refused
+            if text.length(out) == 0 then
+                text.append(out, "could not read retained tool output") else (problem)
+                    _ = problem
+                    r.status = processes.exhausted
+                end
+            end if
+        end if
+    end
+    cleanup(held, q.program, r, out)
+    if r.status == processes.exhausted then
+        r = zeroed
+        r.status = processes.exhausted
+        return
+    end if
+    if r.status <> processes.ok then r = (status: r.status, ended: 0, code: 0, signal: 0, size: 0, errors: 0) end if
+    r.size = text.length(out)
+    if r.status == processes.ok then r.errors = text.length(err) end if
+end run

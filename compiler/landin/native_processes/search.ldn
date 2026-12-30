@@ -1,0 +1,164 @@
+import compiler/landin/processes
+import core/cmp
+import core/mem
+import core/text
+import platform/libc
+
+--  Only the platform primitives below lend these counted allocations
+--  and terminated strings. Consume each view before the next call or free.
+view: (base: usize, n: usize) -> (data: []u8) =
+    data = []
+    return when n == 0
+    first: ptr [1]u8 = ptr(base)
+    data = first.val[0..<1]
+    unchecked begin
+        data = data[0..<n]
+    end unchecked
+end view
+
+string: (base: usize) -> (data: []u8) =
+    data = []
+    if base <> 0 then data = view(base, libc.strlen(ptr(base))) end if
+end string
+
+search_path: () -> (path: []u8) =
+    key: []u8 = "PATH\x00"
+    path = string(libc.getenv(addr key[0]))
+end search_path
+
+--  Also used by programs, which preserves the PATH spelling.
+runnable: (dir: []u8, name: []u8, buffer: []mut u8) -> (length: usize) =
+    length = 0
+    mut b := text.over(buffer)
+    if lenof dir > 0 then
+        text.append(b, dir) else (problem) _ = problem return end
+        text.append_byte(b, 47) else (problem) _ = problem return end
+    end if
+    text.append(b, name) else (problem) _ = problem return end
+    text.append_byte(b, 0) else (problem) _ = problem return end
+    mut info: libc.file_status = zeroed
+    if libc.stat(addr buffer[0], addr info) == 0
+      and (u32(info.mode) & libc.s_ifmt) == libc.s_ifreg
+      and libc.access(addr buffer[0], libc.x_ok) == 0 then
+        length = text.length(b) - 1
+    end if
+end runnable
+
+--  Match the bootstrap's lexical absolute spelling without following
+--  symlinks. A named compiler wrapper may dispatch on argv[0].
+absolute: (path: []u8, output: []mut u8) -> (n: usize) ! mem.out_of_memory =
+    mut cwd: [4096]u8 = zeroed
+    mut b := text.over(output)
+    if path[0] <> 47 then
+        base := libc.getcwd(addr cwd[0], lenof cwd)
+        fail mem.out_of_memory when base == 0
+        if cwd[1] <> 0 then try text.append(b, string(base)) end if
+    end if
+    mut at: usize = 0
+    while at < lenof path do
+        last := at + mem.find(path[at..<lenof path], 47)
+        part := path[at..<last]
+        if text.equal_bytes(part, "..") then
+            mut i := text.length(b)
+            while i > 0 do
+                dec i
+                break when output[i] == 47
+            end while
+            text.truncate(b, i)
+        elsif lenof part > 0 and not text.equal_bytes(part, ".") then
+            try text.append_byte(b, 47)
+            try text.append(b, part)
+        end if
+        at = last + 1
+    end while
+    n = text.length(b)
+end absolute
+
+resolve: (self: host, name: []u8, output: []mut u8) -> (r: processes.result) =
+    _ = self
+    r = zeroed
+    r.status = processes.missing
+    return when lenof name == 0 or mem.find(name, 0) < lenof name
+    mut buffer: [4096]u8 = zeroed
+    mut n: usize = 0
+    if mem.find(name, 47) < lenof name then
+        n = runnable("", name, buffer)
+    else
+        path := search_path()
+        mut at: usize = 0
+        while at < lenof path do
+            last := at + mem.find(path[at..<lenof path], 58)
+            if last > at then
+                n = runnable(path[at..<last], name, buffer)
+                break when n <> 0
+            end if
+            at = last + 1
+        end while
+    end if
+    return when n == 0
+    r.size = absolute(buffer[0..<n], output) else (problem) _ = problem
+        r.status = processes.exhausted
+        return
+    end
+    r.status = processes.ok
+end resolve
+
+--  Each result includes its terminating NUL. Keep the first occurrence
+--  of each basename even when a later directory sorts before the first.
+insert: (inout r: processes.result, output: []mut u8, name: []u8, path: []u8)
+        -> none ! mem.out_of_memory =
+    mut at: usize = 0
+    while at < r.size do
+        last := at + mem.find(output[at..<r.size], 0)
+        mut i := last
+        while i > at and output[i - 1] <> 47 do dec i end while
+        order := cmp.compare(name, output[i..<last])
+        return when order == cmp.equal
+        break when order == cmp.less
+        at = last + 1
+    end while
+    fail mem.out_of_memory when lenof path > lenof output - r.size
+    mem.copy(output[at + lenof path..<lenof output], output[at..<r.size]) else (problem) _ = problem fail mem.out_of_memory end
+    mem.copy(output[at..<lenof output], path) else (problem) _ = problem fail mem.out_of_memory end
+    r.size += lenof path
+end insert
+
+scan: (inout r: processes.result, dir: []u8, prefix: []u8, output: []mut u8)
+      -> none ! mem.out_of_memory =
+    mut buffer: [4096]u8 = zeroed
+    return when lenof dir >= lenof buffer
+    mem.copy(buffer, dir) else (problem) _ = problem return end
+    mut data: usize = 0
+    mut size: usize = 0
+    return when landin_list_every_entry(addr buffer[0], addr data, addr size) <> 0
+    defer landin_snapshot_free(data)
+    names := view(data, size)
+    mut at: usize = 0
+    while at < size do
+        last := at + mem.find(names[at..<size], 0)
+        name := names[at..<last]
+        if lenof name >= lenof prefix and text.equal_bytes(name[0..<lenof prefix], prefix) then
+            n := runnable(dir, name, buffer)
+            if n > 0 then try insert(r, output, name, buffer[0..<n + 1]) end if
+        end if
+        at = last + 1
+    end while
+end scan
+
+programs: (self: host, prefix: []u8, output: []mut u8) -> (r: processes.result) =
+    _ = self
+    r = zeroed
+    path := search_path()
+    mut at: usize = 0
+    while at < lenof path do
+        last := at + mem.find(path[at..<lenof path], 58)
+        if last > at then
+            scan(r, path[at..<last], prefix, output) else (problem) _ = problem
+                r = zeroed
+                r.status = processes.exhausted
+                return
+            end
+        end if
+        at = last + 1
+    end while
+end programs

@@ -1,0 +1,116 @@
+--  Private driver interfaces. All returned strings occupy prefixes of
+--  disjoint caller buffers. A refused operation leaves its diagnostic in
+--  output. A short buffer is exhaustion, never a partial success.
+import compiler/landin/toolchain
+import core/mem
+
+public ok: u8 = 0
+public missing: u8 = 1
+public refused: u8 = 2
+public exhausted: u8 = 3
+
+public exited: u8 = 0
+public signaled: u8 = 1
+public timed_out: u8 = 2
+
+public inherit: atom
+public exact: atom
+public settings: atom
+public description: atom
+public attached: atom
+public command: atom
+public mode: type = inherit | exact | settings | description | attached | command
+
+--  exact accepts NAME and NAME=VALUE. settings overlays assignments.
+--  description drops LANDIN_REFINE. Only command takes one assignment
+--  with attached streams. Attached launches use paths and have no limit.
+public request: type = struct
+    program: []u8
+    arguments: [][]u8
+    action: mode
+    environment: [][]u8
+    input: []u8
+    separate: bool
+    limit_ns: u64
+end request
+
+public tool: (program: []u8, arguments: [][]u8) -> (q: request from program, arguments) =
+    q = (program: program, arguments: arguments, action: inherit,
+         environment: [], input: "", separate: false, limit_ns: 600000000000)
+end tool
+
+--  Only attached programs and commands expose a signal number and
+--  name (in output). A tool that exited unsuccessfully still has status ok.
+public result: type = struct
+    status: u8
+    ended: u8
+    code: i32
+    signal: i32
+    size: usize
+    errors: usize
+end result
+
+public runner: type = concept (provider: type)
+    resolve: (self: provider, name: []u8, output: []mut u8) -> (r: result)
+    programs: (self: provider, prefix: []u8, output: []mut u8) -> (r: result)
+    run: (self: provider, q: request, output: []mut u8, errors: []mut u8) -> (r: result)
+    begin_invocation: (self: provider) -> (ok: bool)
+    cancellation: (self: provider) -> (number: i32)
+    end_invocation: (self: provider) -> none
+end runner
+
+public usage: type = struct
+    processor_us: i64
+    peak_kib: i64
+    allocated: i64
+end usage
+
+public unavailable: atom
+public meter: type = concept (provider: type)
+    sample: (self: provider) -> (counts: usage) ! unavailable
+end meter
+
+public channel: type = concept (provider: type)
+    read: (self: provider, into: []mut u8) -> (n: usize) ! unavailable
+    pending: (self: provider) -> (ready: bool) ! unavailable
+    write: (self: provider, bytes: []u8) -> none ! unavailable
+    log: (self: provider, line: []u8) -> none ! unavailable
+end channel
+
+--  Select once. No other candidate is tried if the selected tool fails.
+--  Keep the original spelling for diagnostics and let run resolve it
+--  again. The planner supplies NUL-terminated candidates and settings.
+public run_driver: (host: any runner, plan: toolchain.request, args: [][]u8,
+                    scratch: []mut u8, output: []mut u8, errors: []mut u8)
+                   -> (r: result) ! toolchain.space | toolchain.invalid =
+    mut used: [1]usize = zeroed
+    v: toolchain.vector = (bytes: scratch, used: used[0..<1])
+    try toolchain.candidates(v, plan)
+    stop := used[0]
+    try toolchain.settings(v, plan)
+    mut at: usize = 0
+    r = zeroed
+    r.status = missing
+    while at < stop do
+        last := at + mem.find(scratch[at..<stop], 0)
+        name := scratch[at..<last]
+        r = host.resolve(name, output)
+        if r.status == ok then
+            mut q := tool(name, args)
+            q.separate = true
+            if stop < used[0] then
+                --  The static Linux wrapper is currently the only setting.
+                fail toolchain.invalid when mem.find(scratch[stop..<used[0]], 0) <> used[0] - stop - 1
+                values: [1][]u8 = [scratch[stop..<used[0] - 1]]
+                q.action = settings
+                q.environment = values[0..<1]
+                r = host.run(q, output, errors)
+            else
+                r = host.run(q, output, errors)
+            end if
+            return
+        end if
+        return when r.status <> missing
+        at = last + 1
+    end while
+end run_driver
