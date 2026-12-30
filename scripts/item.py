@@ -4,7 +4,7 @@
     python3 scripts/item.py start ITEM          # worktree, branch, brief, identities
     python3 scripts/item.py resume [ITEM]       # where a reopened session stands
     python3 scripts/item.py note ITEM TEXT      # one line in the item's journal
-    python3 scripts/item.py run ITEM NAME --limit S [--cwd DIR] -- COMMAND ...
+    python3 scripts/item.py run ITEM NAME --limit S [--here] [--cwd DIR] -- COMMAND ...
     python3 scripts/item.py push ITEM [--watch] [--boards] [--no-check]
                                                 # pre-push checks, push, gate
     python3 scripts/item.py gate ITEM [--watch] # the gate runs of the branch head
@@ -20,7 +20,7 @@
     python3 scripts/item.py finish ITEM         # remove worktree and branches
     python3 scripts/item.py status              # every item this clone runs
     python3 scripts/item.py stalled             # active items nothing moves
-    python3 scripts/item.py report ITEM         # the report, with what is known
+    python3 scripts/item.py report ITEM [--save FILE]  # draft or save a finished report
 
 An item's state lives on disk, not in a session: a directory per item under
 the clone's common Git directory, `landin-items/ITEM/`, which every worktree
@@ -97,7 +97,7 @@ jobs, `boards --rerun-failed` re-runs only the failed jobs of that run.
 `push` refuses a stale `citations.txt` before pushing, then runs the cheap
 checks the changed paths select (the formatting case, the lowering suite,
 the debugger workloads' closures, the library's comments, the whole
-`check.py` after a merge), refusing on the first that fails unless
+`check.py` after a merge or on arm64), refusing on the first that fails unless
 `--no-check`; `--boards` dispatches the boards beside the gate.
 
 A member of a batch refuses to push, merge, wait for the token or promote
@@ -132,6 +132,7 @@ import datetime
 import fcntl
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -142,9 +143,13 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import manager  # noqa: E402
+import projectlib  # noqa: E402
+
 #  The clone the item runs in; --repo names another, as the tests do.
 REPOSITORY = [ROOT]
-STATE_DIRECTORY = "landin-items"
+STATE_DIRECTORY = projectlib.STATE_DIRECTORY
 DONE_DIRECTORY = "done"
 #  How many of each identity an item reserves when it starts.
 BLOCKS = {"D": 20, "SR": 10, "Q": 5}
@@ -583,7 +588,7 @@ def mark_active(worktree, item, entry):
     return changed
 
 
-def launch_notes(worktree):
+def launch_notes(worktree, item):
     """What `start` says about the session an item's agent runs in: the
     checked-in hooks a worktree cut before them lacks, and the directory
     to give the agent."""
@@ -599,11 +604,11 @@ def launch_notes(worktree):
             " branch left main before them; `git -C %s merge origin/main`"
             " gives them" % (worktree, worktree))
     notes.append(
-        "start its agent in %s; from inside a Paseo agent, `env -u"
-        " PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run"
-        " --cwd %s ...`,"
-        " since without that paseo run starts it in the caller's directory"
-        % (worktree, worktree))
+        f'create_agent with workspaceId for {worktree}, detached: true, subscribe: true, '
+        f'labels: {{"landin-item": "{item}", "landin-role": "coder"}} and the brief as prompt. '
+        'Shell: `env -u PASEO_AGENT_CWD -u PASEO_WORKSPACE_ID -u PASEO_AGENT_ID paseo run'
+        f' --cwd {shlex.quote(str(worktree))} --label landin-item={shlex.quote(item)}'
+        ' --label landin-role=coder --no-wait ...`, then `subscribe_agent ID`')
     return notes
 
 
@@ -652,8 +657,8 @@ def start(arguments):
     if arguments.adopt:
         worktree = Path(arguments.adopt).resolve()
         branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=worktree)
-        base = arguments.base or git("merge-base", "HEAD", landing,
-                                     cwd=worktree)
+        base = (git("rev-parse", arguments.base, cwd=worktree) if arguments.base
+                else git("merge-base", "HEAD", landing, cwd=worktree))
     else:
         base = git("rev-parse", arguments.base or landing, cwd=cwd)
         branch = arguments.branch or slug(item)
@@ -729,6 +734,7 @@ def start(arguments):
         if arguments.work is not None:
             state["work"] = True
         save(state, cwd)
+    build_session("open", item, worktree)
     if not reservation:
         #  A batch: no brief and no reservations of its own; its members
         #  bring theirs.
@@ -760,7 +766,7 @@ def start(arguments):
     if target != MAIN:
         print("it lands on %s, its phase's breaking window" % target)
     print("brief: %s" % (item_directory(item, cwd) / "brief.md"))
-    for note in launch_notes(worktree):
+    for note in launch_notes(worktree, item):
         print(note)
     if reservation:
         print("reserved: D%d-D%d, SR-%d-%d, Q-%d-%d" % (
@@ -770,24 +776,72 @@ def start(arguments):
 
 # ----------------------------------------------------------- runs and gates
 
+def build_configured():
+    """Use the same file as build_host.py, even in a linked worktree."""
+    try:
+        return bool(projectlib.load_config(main_checkout()).get("build"))
+    except (OSError, ValueError, projectlib.ConfigError) as error:
+        raise Refused(f"cannot read build configuration: {error}") from error
+
+
+def build_client(operation, item):
+    # finish may already have removed the checkout we ran from.
+    root = ROOT if ROOT.is_dir() else main_checkout()
+    return [sys.executable, str(root / "scripts/build_host.py"), operation, slug(item)]
+
+
+def build_session(operation, item, cwd):
+    """Sessions can also open lazily. Leave a retry when cleanup cannot run."""
+    try:
+        if not build_configured():
+            return
+        command = build_client(operation, item)
+        result = subprocess.run(command, cwd=cwd, text=True, capture_output=True)
+        if result.returncode:
+            raise Refused((result.stderr or result.stdout).strip())
+    except (Refused, OSError) as error:
+        print(f"note: could not {operation} build session for {item}: {error}"
+              f"\nretry: python3 scripts/build_host.py {operation} {slug(item)}")
+
+
+def remote_result(path):
+    """Only the worker can say the command ended, including with 124 or 125."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(record, dict):
+            if record.get("outcome") == "finished" and type(record.get("exit_status")) is int:
+                return record["exit_status"], ""
+            reason = record.get("reason") or "client ended without a verdict"
+            if record.get("id") and not reason.startswith("cancelled"):
+                reason += f"; python3 scripts/build_host.py attach {record['id']}"
+            return None, reason
+    except (OSError, ValueError):
+        pass
+    return None, f"missing or invalid {path}"
+
+
 def run_state(directory):
-    """finished (with its status), running, or lost, for a run directory."""
+    """The local wrapper owns liveness, the remote command its result."""
     directory = Path(directory)
     result = directory / "result.json"
+    running = directory / "running.json"
     if result.exists():
         data = json.loads(result.read_text(encoding="utf-8"))
-        return "finished, exit %s" % data.get("exit_status", "?")
-    running = directory / "running.json"
-    if running.exists():
-        pid = json.loads(running.read_text(encoding="utf-8")).get("pid")
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return "lost: its wrapper ended without a result"
-        except (PermissionError, TypeError):
-            pass
-        return "running"
-    return "not started"
+        state = "finished, exit %s" % data.get("exit_status", "?")
+    elif running.exists():
+        data = json.loads(running.read_text(encoding="utf-8"))
+        if gate_module("run_logged").wrapper_alive(data):
+            return "running"
+        state = "lost: its wrapper ended without a result"
+    else:
+        return "not started"
+    remote = directory / "remote.json"
+    command = data.get("command", [])
+    if remote.exists() or (len(command) > 2 and Path(command[1]).name == "build_host.py"
+                           and command[2] == "full" and str(remote) in command):
+        status, reason = remote_result(remote)
+        return f"no result: {reason}" if status is None else f"finished, exit {status}"
+    return state
 
 
 #  Seconds a printed background wait allows past a run's limit, for its
@@ -812,10 +866,23 @@ def run(arguments):
     directory.parent.mkdir(parents=True, exist_ok=True)
     #  A watch only waits, and takes none of the host's heavy-job slots.
     light = ["--light"] if getattr(arguments, "light", False) else []
+    launch, limit = command, arguments.limit
+    if not light and not arguments.here and build_configured():
+        if limit <= 0:
+            raise Refused("--limit must be positive")
+        root = git("rev-parse", "--show-toplevel", cwd=where, check=False)
+        if not root or common_directory(where) != common_directory():
+            raise Refused("remote --cwd must be in this clone; use --here to run locally")
+        launch = [*build_client("full", item), "--wait", "0", "--limit", str(limit),
+                  "--result", str(directory / "remote.json"), "--cwd",
+                  str(where.relative_to(Path(root).resolve())), "--", *command]
+        # Slot wait, preparation and transfer margin outside the worker limit.
+        limit += RUN_WAIT_MARGIN + 1200
+        light = ["--light"]
     started = subprocess.run(
         [sys.executable, str(ROOT / "scripts/run_logged.py"), "--output",
-         str(directory), "--detach", "--limit", str(arguments.limit), *light,
-         "--", *command], cwd=where, stdout=subprocess.PIPE,
+         str(directory), "--detach", "--limit", str(limit), *light,
+         "--", *launch], cwd=where, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, text=True)
     if started.returncode != 0:
         said = (started.stderr.strip().splitlines() or ["it said nothing"])[-1]
@@ -832,7 +899,7 @@ def run(arguments):
     #  outlasts the run's limit and a slot's wait before it rather than
     #  returning 124 at --wait's default while the run goes on.
     print("wait: python3 scripts/run_logged.py --wait %s --timeout %d" % (
-        directory, arguments.limit + RUN_WAIT_MARGIN))
+        directory, limit + RUN_WAIT_MARGIN))
     print("  in the background, for its completion notification; from a"
           " tool with a shorter limit, without --timeout, again on exit 124")
     return 0
@@ -1702,7 +1769,7 @@ def wait_command(item, session=False):
         return ("python3 scripts/item.py queue --wait %s --why TEXT, again"
                 " on exit 124 (the line keeps %s while it asks at least every"
                 " %d seconds)" % (item, item, SESSION_LINE))
-    return ("python3 scripts/item.py run %s queue-wait --limit 7200 --"
+    return ("python3 scripts/item.py run %s queue-wait --limit 7200 --light --"
             " python3 scripts/item.py queue --wait %s --timeout 7000, then"
             " wait on the run it names; or python3 scripts/item.py queue"
             " --wait %s, again on exit 124" % (item, item, item))
@@ -1956,7 +2023,22 @@ def citations_problem(worktree):
 REGISTER_PATHS = ("ROADMAP.md", "roadmap/")
 
 
-def register_problem(worktree, since=None):
+def prepush_directory(item):
+    runs = item_directory(item) / "runs" / "prepush"
+    runs.mkdir(parents=True, exist_ok=True)
+    # A previous attempt's remote result must never answer for a new one.
+    return Path(tempfile.mkdtemp(dir=runs))
+
+
+def documents_command(logs):
+    # Command inference is architecture-specific. Declare the whole lane
+    # explicitly so the local --uncovered also sees it on an arm64 host.
+    return [sys.executable, str(ROOT / "scripts/run_logged.py"), "--output",
+            str(logs / "documents"), "--lane", "documents", "--",
+            sys.executable, "check.py"]
+
+
+def register_problem(worktree, since=None, item=None):
     """What `check.py` refuses in the worktree's register, or None.
 
     A merge can bring completed items that age an open row past its limit,
@@ -1971,7 +2053,7 @@ def register_problem(worktree, since=None):
     changed = since and git("diff", "--name-only", since, "HEAD", "--",
                             *REGISTER_PATHS, cwd=worktree, check=False)
     if changed:
-        result = subprocess.run([sys.executable, "check.py"], cwd=worktree,
+        result = subprocess.run(documents_command(prepush_directory(item)), cwd=worktree,
                                 text=True, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT)
         if result.returncode == 0:
@@ -2055,7 +2137,7 @@ def prepush_checks(worktree, since, roadmap_checked=False):
     """The cheap checks the push's changes since SINCE call for, as
     (what they hold, command) pairs: one dev-test.sh invocation with every
     selector, the library's comment check, and the whole check.py after a
-    merge, which brings other items' rows and completions."""
+    merge or on arm64 unless the roadmap check already ran it."""
     paths = changed_paths(worktree, since)
     added = changed_paths(worktree, since, added=True)
     selectors = []
@@ -2082,9 +2164,11 @@ def prepush_checks(worktree, since, roadmap_checked=False):
                         "test_library_docs"]))
     merged = since and git("rev-list", "--merges", "%s..HEAD" % since,
                            cwd=worktree, check=False)
-    if merged and not roadmap_checked:
-        checks.append(("the whole check.py, after a merge",
-                       [sys.executable, "check.py"]))
+    # On arm64 --uncovered cannot infer documents from an earlier bare
+    # check.py. Run the declared lane before asking for coverage.
+    arm64 = platform.machine().lower() in ("arm64", "aarch64")
+    if not roadmap_checked and (merged or (arm64 and (Path(worktree) / "check.py").is_file())):
+        checks.append(("the whole check.py", [sys.executable, "check.py"]))
     if since:
         checks += base_checks(worktree, since)
     return checks
@@ -2182,25 +2266,44 @@ def run_prepush(item, worktree, checks):
     """Run CHECKS in WORKTREE, each logged under the item's runs; the
     first that fails as a refusal naming it, unless it is REPORTED, whose
     finding is printed and the push goes on."""
-    logs = item_directory(item) / "runs" / "prepush"
-    logs.mkdir(parents=True, exist_ok=True)
+    logs = prepush_directory(item)
+    build = build_configured()
     for number, (what, command, *mode) in enumerate(checks, 1):
         log = logs / ("%d.log" % number)
         print("pre-push check: %s: %s" % (what, shlex.join(command)),
               flush=True)
+        remote = None
+        launch = command
+        if command == [sys.executable, "check.py"]:
+            launch = documents_command(logs)
+        elif build and (command[0] == DEV_TEST_COMMAND and "--uncovered" not in command
+                        or command[:2] in ([sys.executable, "scripts/script_tests.py"],
+                                            [sys.executable, FIRMWARE_LIMITS])):
+            remote = logs / f"{number}.json"
+            # The worker supplies its own pinned Python, possibly on a
+            # different architecture from the interpreter driving the push.
+            cmd = ["python3", *command[1:]] if command[0] == sys.executable else command
+            launch = [*build_client("full", item), "--wait", "0", "--reuse",
+                      "--result", str(remote), "--", *cmd]
         with open(log, "w", encoding="utf-8") as out:
-            result = subprocess.run(command, cwd=worktree, text=True,
+            result = subprocess.run(launch, cwd=worktree, text=True,
                                     stdout=out, stderr=subprocess.STDOUT,
                                     stdin=subprocess.DEVNULL)
-        if result.returncode != 0 and REPORTED in mode:
+        status = result.returncode
+        if remote:
+            status, reason = remote_result(remote)
+            if status is None:
+                raise Refused(f"pre-push check of {what}: no result, nothing was pushed"
+                              f"\n{reason}\nlog: {log}\nrepeat the push to reuse the run")
+        if status != 0 and REPORTED in mode:
             lines = log.read_text(encoding="utf-8",
                                   errors="replace").splitlines()
             print("  reported, not refused (exit %d)%s:\n%s" % (
-                result.returncode, "; the first 40 lines of %d, the rest in"
+                status, "; the first 40 lines of %d, the rest in"
                 " %s" % (len(lines), log) if len(lines) > 40 else "",
                 "\n".join("    " + line for line in lines[:40])), flush=True)
             continue
-        if result.returncode != 0:
+        if status != 0:
             text = log.read_text(encoding="utf-8", errors="replace")
             tail = text.splitlines()[-15:]
             named = repairs(text)
@@ -2208,7 +2311,7 @@ def run_prepush(item, worktree, checks):
                 "the pre-push check of %s failed (exit %d): %s\n%s\nits"
                 " log: %s\n%snothing was pushed; fix it, or push with"
                 " --no-check when the failure is not the change's"
-                % (what, result.returncode, shlex.join(command),
+                % (what, status, shlex.join(command),
                    "\n".join("  " + line for line in tail), log,
                    "the repair it names, once the differences are read:\n%s\n"
                    % "\n".join("  " + each for each in named)
@@ -2519,6 +2622,10 @@ def merge_member(batch, name, branch, head, worktree, member=None):
     commit; None, or why it was not merged, the worktree then as before.
     MEMBER is NAME's state when it is an item."""
     before = git("rev-parse", "HEAD", cwd=worktree)
+    if member:
+        problem = missing_review_base(member, head, before)
+        if problem:
+            return problem
     gate_inputs = gate_module("gate_inputs")
     log = git("log", "--format=%B%x00", "%s..%s" % (before, head),
               cwd=worktree, check=False) or ""
@@ -3334,7 +3441,7 @@ def push(arguments):
         pushed_base = pushed
     since = pushed_base or git("merge-base", "HEAD", landing_base(
         target_of(state), worktree), cwd=worktree, check=False)
-    refused = register_problem(worktree, since)
+    refused = register_problem(worktree, since, item)
     if refused:
         raise Refused(refused + "\nnothing was pushed")
     if arguments.no_check:
@@ -3870,6 +3977,12 @@ def promote(arguments):
         for member in state["batch"]["members"]:
             if member["kind"] == "item" and alive(member["name"]):
                 mstate = load(member["name"])
+                # The batch tip at add time includes any commits the
+                # integrator made between members.
+                problem = missing_review_base(mstate, member["head"],
+                                              member["merge"] + "^1")
+                if problem:
+                    problems.append(problem)
                 mhead = git("rev-parse", "HEAD", cwd=mstate["worktree"],
                             check=False) or member["head"]
                 why_review = review_reason(mstate, mhead)
@@ -3878,6 +3991,9 @@ def promote(arguments):
                         "%s needs a review (%s): `item.py review %s`"
                         % (member["name"], why_review, member["name"]))
     else:
+        problem = missing_review_base(state, commit)
+        if problem:
+            problems.append(problem)
         why_review = review_reason(state, commit)
         if why_review and not passing_review(state, commit):
             problems.append("%s needs a review (%s): `item.py review %s`"
@@ -4060,6 +4176,38 @@ def unique_done_path(done, item):
     return candidate
 
 
+def archive_item_agents(item, home):
+    """Leave a workspace open if anyone in it still needs it."""
+    try:
+        session = manager.Manager(home)
+        workspaces, keep = set(), {os.environ.get("PASEO_WORKSPACE_ID")}
+        for row in manager.active_agents(session):
+            workspace = row.get("workspaceId")
+            if (row.get("labels") or {}).get("landin-item") != item:
+                keep.add(workspace)
+                continue
+            agent = row["id"]
+            if workspace:
+                workspaces.add(workspace)
+            if agent == os.environ.get("PASEO_AGENT_ID"):
+                reason = "caller"
+            elif row.get("status") not in ("idle", "closed", "error"):
+                reason = row.get("status") or "unknown status"
+            elif not manager.archive(session, agent, ""):
+                reason = "archive failed"
+            else:
+                continue
+            print(f"skipped agent {agent}: {reason}")
+            keep.add(workspace)
+        for workspace in sorted(workspaces):
+            if workspace in keep:
+                print(f"skipped workspace {workspace}: still in use")
+            elif not manager.archive_workspace(session, workspace):
+                print(f"could not archive workspace {workspace}")
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f"note: Paseo cleanup incomplete for {item}: {error}")
+
+
 def finish(arguments):
     item = arguments.item
     if not alive(item):
@@ -4097,6 +4245,8 @@ def finish(arguments):
     if Path(home).resolve() == worktree.resolve():
         raise Refused("%s is the clone's main checkout, not an item's"
                       " worktree" % worktree)
+    if worktree.resolve() in (Path.cwd(), *Path.cwd().parents):
+        print(f"your shell is inside the worktree being removed; change directory to {home}")
     REPOSITORY[0] = home
     os.chdir(home)
     descendant_gate = None
@@ -4187,6 +4337,8 @@ def finish(arguments):
     done.mkdir(parents=True, exist_ok=True)
     destination = unique_done_path(done, item)
     os.replace(item_directory(item), destination)
+    build_session("close", item, home)
+    archive_item_agents(item, home)
     print("finished %s; its state is kept in %s" % (item, destination))
     if removed_fixes:
         print("removed fix branches: %s" % ", ".join(removed_fixes))
@@ -4294,11 +4446,16 @@ def next_step(state):
 
 def phase_step(state):
     item = state["item"]
-    lost = [entry for entry in state["runs"]
-            if run_state(entry["directory"]).startswith("lost")]
-    if lost:
-        return ("run %s was lost (%s); read its log and start it anew under"
-                " another name" % (lost[0]["name"], lost[0]["directory"]))
+    for entry in state["runs"]:
+        status = run_state(entry["directory"])
+        if status.startswith("no result:"):
+            # A lost client may still have a live worker. Keep the attach
+            # command when known instead of recommending a duplicate run.
+            return (f"run {entry['name']}: {status}; "
+                    f"check {entry['directory']}/command.log before retrying")
+        if status.startswith("lost"):
+            return ("run %s was lost (%s); read its log and start it anew under"
+                    " another name" % (entry["name"], entry["directory"]))
     phase = state["phase"]
     member = in_batch(state)
     if member:
@@ -4465,6 +4622,29 @@ def process_config(worktree):
     return lib.load_config(root, local=True)
 
 
+def review_base(state, head):
+    """Exclude the item's starting chain even before it lands. Advance
+    past that base only for landing changes also merged into the item."""
+    worktree = state["worktree"]
+    landing = landing_base(target_of(state), worktree)
+    return member_base(worktree, state["base"], landing, head) or state["base"]
+
+
+def missing_review_base(state, head, before=None):
+    """A member review excludes its base. Do not let the member bring
+    that base into a batch or onto its target without separate scrutiny."""
+    worktree = state["worktree"]
+    base = review_base(state, head)
+    landing = landing_base(target_of(state), worktree)
+    if git("merge-base", "--is-ancestor", base, landing, cwd=worktree,
+           check=False) is not None or (before and git(
+               "merge-base", "--is-ancestor", base, before, cwd=worktree,
+               check=False) is not None):
+        return None
+    return ("%s's review excludes %s: add its predecessor to the batch"
+            " first or wait for it to land" % (state["item"], base[:12]))
+
+
 def review_change_id(worktree, base_ref, head):
     """What the candidate changes against BASE_REF, as one patch-id that a
     merge of main leaves alone and any edit of the change moves."""
@@ -4509,7 +4689,7 @@ def review_reason(state, head):
                 return "the item says `Review: required`"
     always = tuple(config.get("review", {}).get("always") or ())
     if always:
-        landing = landing_base(target_of(state), worktree)
+        landing = review_base(state, head)
         touched = [path for path in change_of(worktree, landing, head)
                    if path.startswith(always)]
         if touched:
@@ -4522,7 +4702,7 @@ def passing_review(state, head):
     worktree = state["worktree"]
     if not Path(worktree).exists():
         return None
-    landing = landing_base(target_of(state), worktree)
+    landing = review_base(state, head)
     wanted = review_change_id(worktree, landing, head)
     for entry in reversed(state.get("reviews", [])):
         if entry.get("change") == wanted:
@@ -4534,7 +4714,7 @@ def review_brief(state, head):
     """Diff-fitted cross-provider review brief for STATE at HEAD."""
     name = state["item"]
     worktree = state["worktree"]
-    landing = landing_base(target_of(state), worktree)
+    landing = review_base(state, head)
     text = ""
     if not state.get("work"):
         roadmap_text = git("show", head + ":ROADMAP.md", cwd=worktree,
@@ -4670,7 +4850,7 @@ def review(arguments):
         shutil.copyfile(src, findings)
     elif not arguments.passed:
         raise Refused("a failed review comes with its findings: --findings FILE")
-    landing = landing_base(target_of(state), worktree)
+    landing = review_base(state, head)
     state.setdefault("reviews", []).append({
         "commit": head,
         "change": review_change_id(worktree, landing, head),
@@ -4725,6 +4905,17 @@ def open_questions(item, worktree):
 def report(arguments):
     item = resolve_item(arguments)
     state = load(item)
+    if arguments.save:
+        text = arguments.save.read_text(encoding="utf-8")
+        if not text.strip() or "TODO" in text:
+            raise Refused("finish the report and remove every TODO before saving")
+        target = item_directory(item) / "report.md"
+        with tempfile.NamedTemporaryFile(mode="w", dir=target.parent,
+                                         encoding="utf-8", delete=False) as stream:
+            stream.write(text)
+        os.replace(stream.name, target)
+        print(target)
+        return 0
     worktree = state["worktree"]
     head = git("rev-parse", "--short=12", "HEAD", cwd=worktree, check=False)
     lines = ["RESULT: TODO done | partly done | stopped | failed",
@@ -4806,6 +4997,9 @@ def main(argv=None):
             ("report", report, "draft the report in the skill's form")):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("item", nargs="?")
+        if name == "report":
+            sub.add_argument("--save", type=Path, metavar="FILE",
+                             help="save a finished report as report.md")
         sub.set_defaults(handler=handler)
 
     sub = commands.add_parser("status", help="every item this clone runs")
@@ -4827,7 +5021,8 @@ def main(argv=None):
     sub.add_argument("--cwd", metavar="DIR", help="the directory the command"
                      " runs in, such as a stream's worktree (the item's"
                      " worktree)")
-    sub.add_argument("--light", action="store_true", help="take none of the"
+    sub.add_argument("--here", action="store_true", help="run locally even with a build host")
+    sub.add_argument("--light", action="store_true", help="wait locally, taking none of the"
                      " host's heavy-job slots: a command that only waits")
     sub.set_defaults(handler=run)
 
@@ -5015,6 +5210,18 @@ def main(argv=None):
     arguments.command = command
     REPOSITORY[0] = Path(arguments.repo)
     try:
+        name = arguments.command_name
+        if name not in ("status", "resume", "report"):
+            common = common_directory()
+            moved = common / STATE_DIRECTORY / "MOVED"
+            if moved.exists():
+                raise Refused(moved.read_text())
+            if name in ("start", "batch", "push", "merge-main", "promote", "queue", "finish"):
+                agent = os.environ.get("PASEO_AGENT_ID")
+                if agent and (common / "manager").exists():
+                    with projectlib.locked(common):
+                        if projectlib.suspended_manager(common, agent):
+                            raise Refused("manager handed over; stop this turn")
         return arguments.handler(arguments)
     except Refused as error:
         print("item.py: %s" % error, file=sys.stderr)

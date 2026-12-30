@@ -162,8 +162,9 @@ A static executable or assembly request is refused with L0500 before any
 tool runs, its note naming `--link=libc`, in three cases: no library holding
 `platform/linux` was found; the program asks for `linker.library` or
 `linker.directory`, or the request names `-L`; or the program refers to a
-bodyless external symbol that no program item defines. That last check counts only what the
-entry reaches, as the link keeps it: every Linux backend collects per-item
+bodyless external symbol that no program item defines. That last check
+counts only what the entry reaches, as the link keeps it: every Linux
+backend collects per-item
 sections, so a reference from an unreached routine never reaches the linker.
 It follows calls and addresses taken from `_landin_start`, a C name to the
 routine that defines it, `main`, the argument initializer and the panic
@@ -204,7 +205,8 @@ rather than by comparing it with Darwin's:
 | hosted system (`Hosted_System_Of`) | `__error`, `open` flags `0x601` | system calls through `platform/linux`, beneath `platform/posix`; under `--link=libc` too, with C's `__errno_location` and `open` flags 577 left to a program that calls C |
 
 The driver is `aarch64-linux-gnu-gcc`, the name the pinned aarch64 GNAT
-installs and Debian's cross compiler too, then the others D364 names. Under `--link=libc` the program links as a position-independent
+installs and Debian's cross compiler too, then the others D364 names.
+Under `--link=libc` the program links as a position-independent
 executable, the driver's default, which the arm64 addressing already is; the
 default static link is fixed-address, as on x86-64. Linux's library
 spelling and build identity apply as on x86-64. The assembler is held to the
@@ -310,15 +312,17 @@ its host's `/proc/cpuinfo`; a cross Linux lane asks its runner rather than
 assuming an emulator has everything, because QEMU's `-cpu cortex-a53` has
 no LSE, so a C program the lane's driver links copies `/proc/cpuinfo` as the
 runner presents it; on a Mac the test program asks the `hw.optional.arm`
-sysctls `FEAT_LSE`, `FEAT_CRC32` and `FEAT_RDM`, and the Darwin lane `FEAT_LSE`. A level nothing
-confirmed fails as `UNVERIFIED` rather than being skipped, and is never
+sysctls `FEAT_LSE`, `FEAT_CRC32` and `FEAT_RDM`, and the Darwin lane
+`FEAT_LSE`. A level nothing confirmed fails as `UNVERIFIED` rather than
+being skipped, and is never
 inferred from the default's run or from another target's lane. The test
 program says on standard error which levels were confirmed and by what.
 Each lane requires the executable it ran to show the level: the ISA note on
 Linux x86-64; on arm64 the LSE instructions and no exclusive loop, `ldxr`
-or `ldaxr` and `stxr` or `stlxr`, at `armv8.1-a`, and no LSE instruction in the default's image of the same
-fixture; and on Cortex-M no product or 32-bit quotient asked of the runtime
-at a Thumb-2 level, with the instructions a fixture's corpus row names,
+or `ldaxr` and `stxr` or `stlxr`, at `armv8.1-a`, and no LSE instruction
+in the default's image of the same fixture; and on Cortex-M no product
+or 32-bit quotient asked of the runtime at a Thumb-2 level, with the
+instructions a fixture's corpus row names,
 where `armv7-m` runs on QEMU's Cortex-M3 and `armv8-m.main` on its
 Cortex-M33.
 
@@ -404,9 +408,10 @@ Apple's dsymutil requires a relocatable compilation-unit low address when
 rewriting the selected location/range lists. The Darwin encoder supplies it;
 ELF retains its existing address-base convention. Both formats now describe
 empty payload structures without claiming child DIEs, avoiding the native
-verifier warning while retaining the same represented byte size. Native object and dSYM verification
-and LLDB sessions check the result. Compilation-unit and assembler line tables
-use DWARF 4; the native CIE is version 1. These are output encodings, not IR
+verifier warning while retaining the same represented byte size. Native
+object and dSYM verification and LLDB sessions check the result.
+Compilation-unit and assembler line tables use DWARF 4; the native CIE
+is version 1. These are output encodings, not IR
 versions or language rules.
 
 Debuggers display Landin's represented types through their C presentation.
@@ -429,10 +434,11 @@ lldb -o "settings set target.source-map /landin-library /path/to/library" ./prog
 In GDB a breakpoint by a library file's module path, `core/vec/vec.ldn:120`,
 needs no mapping; showing its source does.
 
-LLDB canonicalizes scalar display names, such as `i32` to `int`. It does not evaluate Landin expressions. Source aliases from
-matches, named-result destructuring and loops remain inspectable in their
-live scopes. On arm64 source slots keep stack homes without optimization;
-at size a source variable may hold a general or d register for its whole
+LLDB canonicalizes scalar display names, such as `i32` to `int`. It does
+not evaluate Landin expressions. Source aliases from matches, named-result
+destructuring and loops remain inspectable in their live scopes. On
+arm64 source slots keep stack homes without optimization; at size a
+source variable may hold a general or d register for its whole
 routine, and at speed its location follows that register over its
 interval. Uninitialized
 or unavailable variables have no valid location, and ranges end before frame
@@ -461,8 +467,9 @@ the panic sessions do.
 ### Windows
 
 `refine compile --target=windows-x86-64 --debug=full program.ldn -o
-program.exe`, or `--target=windows-arm64`, writes `program.exe`, `program.pdb` beside it and
-`program.exe.sources.json`. The objects carry CodeView, and LLD links it
+program.exe`, or `--target=windows-arm64`, writes `program.exe`,
+`program.pdb` beside it and `program.exe.sources.json`. The objects
+carry CodeView, and LLD links it
 into the PDB; the image names the PDB by its file name alone, so a debugger
 finds it beside the image wherever the two are copied (D2289). The source
 files are not copied: a program compiled on Linux or in WSL records their
@@ -484,8 +491,9 @@ llvm-mingw's driver adds the suffix itself (D2485).
 
 The debugger is LLDB as [llvm-mingw](https://github.com/mstorsjo/llvm-mingw/releases)
 ships it for Windows, LLVM's own and free (D2292): unpack its
-`ucrt-x86_64` release, or `ucrt-aarch64` on Windows arm64, and run `bin\lldb.exe program.exe`, then
-`breakpoint set -f program.ldn -l 12`, `run`, `bt` and `frame variable`.
+`ucrt-x86_64` release, or `ucrt-aarch64` on Windows arm64, and run
+`bin\lldb.exe program.exe`, then `breakpoint set -f program.ldn -l 12`,
+`run`, `bt` and `frame variable`.
 Name a source file by its name or the end of its path: LLDB puts a recorded
 POSIX path on a drive of its own choosing. Microsoft's debuggers read the
 same PDB; the gate runs none of them.
@@ -586,8 +594,9 @@ attestations against a modified executable.
 `--debug=none` remains the default and emits only a caller-needed source map.
 Neither that map nor source filenames need deployment. `strip -S -x` removes
 optional source-debugging information from a copy while preserving executable
-behavior, the identity section and UUID. When debugger acceptance is selected, it runs the copy alone in a
-fresh deployment directory, refuses source breakpoints without debug artifacts,
+behavior, the identity section and UUID. When debugger acceptance is
+selected, it runs the copy alone in a fresh deployment directory,
+refuses source breakpoints without debug artifacts,
 and separately resolves its caller coordinates against retained matching data.
 
 Platform references, checked against the pinned Apple tools:
@@ -619,8 +628,8 @@ profiles retain successful assembly/linking followed by the original failed
 status-42 execution and matching control. The result is explicitly
 `platform-limited`; no passing runtime verdict or general large-image support
 is claimed. Large-image placement and preflight belong to the scale and
-self-hosting successor, with an explicit activation condition. No giant materialized object sweep or
-new exhaustion guarantee is introduced.
+self-hosting successor, with an explicit activation condition. No giant
+materialized object sweep or new exhaustion guarantee is introduced.
 
 ## Deterministic artifacts
 
@@ -694,10 +703,12 @@ does not claim identity when the source-path spelling changes.
 
 D227 admits unsigned scalar memory primitives through
 `Targets.Capabilities.Memory_Access`, independently of backend availability.
-Widths are 1/2/4/8 bytes on hosted targets and 1/2/4 on Cortex-M. Every implemented access
-checks natural alignment at runtime, including inside `unchecked`. Cortex-M
+Widths are 1/2/4/8 bytes on hosted targets and 1/2/4 on Cortex-M. Every
+implemented access checks natural alignment at runtime, including inside
+`unchecked`. Cortex-M
 refuses exchange, add and compare-exchange at every level. The backend emits the
-admitted loads/stores and barriers; it introduces no atomic runtime helper. Synthetic-32 refuses these operations.
+admitted loads/stores and barriers; it introduces no atomic runtime
+helper. Synthetic-32 refuses these operations.
 
 Each atomic is lowered by its ordering (D499), by its architecture's published
 mapping of the C/C++11 orderings, and is a full compiler memory boundary
@@ -746,7 +757,8 @@ an arbitrary user pointer into a valid device mapping or drain a device's
 internal command queue. On x86, MFENCE provides global visibility ordering,
 not instruction serialization or a peripheral acknowledgment; posted writes
 can require a device-specific readback. On Arm, DSB waits for architectural
-completion, which also does not imply peripheral-command completion. No portable cache-maintenance builtin is enabled.
+completion, which also does not imply peripheral-command completion. No
+portable cache-maintenance builtin is enabled.
 
 Cache maintenance is a library provider's, `core/cache`'s concept over whole
 lines (D970). Its cacheless provider is the completion barrier on every
@@ -766,7 +778,8 @@ registers.
 The mappings for x86-64, arm64 and Cortex-M0 are those collected in
 [Sewell's C/C++11 mappings to processors](https://www.cl.cam.ac.uk/~pes20/cpp/cpp0xmappings.html),
 x86-TSO's and ARMv8's, and ARMv7's for a core without acquire and release
-instructions, ARMv8's again at `armv8-m.main`; RV64's is Table A.6 of the memory model appendix of
+instructions, ARMv8's again at `armv8-m.main`; RV64's is Table A.6 of
+the memory model appendix of
 [the RISC-V unprivileged ISA](https://github.com/riscv/riscv-isa-manual/releases).
 
 Official architecture and toolchain references checked on 2026-09-16:
@@ -830,8 +843,9 @@ slot may hold a register over its live interval: x0-x7, or d18-d31 for a
 float, where no call crosses it, else x19-x24 or d8-d15. Its optimized
 value plan reuses nonoverlapping scalar homes and at speed may hold
 eligible values in the same registers, with all of x19-x28 where a slot
-takes only x19-x24; assembly leaves values only x19-x28 and d8-d15, which a block names only
-by declaring. A block's declared registers are excluded from that plan. A
+takes only x19-x24; assembly leaves values only x19-x28 and d8-d15,
+which a block names only by declaring. A block's declared registers are
+excluded from that plan. A
 float input is loaded first, at its width as `sN` or `dN`, straight from its
 home while x15 is free to address a distant one (D630). Each integer input
 is loaded through its own register, which addresses its home first, and
@@ -928,5 +942,6 @@ on how the chip boots:
 
 An ESP chip's ROM boots from an application image at that offset, and
 `OUT.bin` is that image of the ELF's loaded segments (D683, D685); the
-ELF is for the debugger. The board tools are not this route: they drive the maintainer's rig, its
-prepared bundles and its probes, and their runs are evidence for the gate.
+ELF is for the debugger. The board tools are not this route: they drive
+the maintainer's rig, its prepared bundles and its probes, and their runs
+are evidence for the gate.

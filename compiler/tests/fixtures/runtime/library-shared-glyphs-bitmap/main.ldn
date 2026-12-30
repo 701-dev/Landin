@@ -1,0 +1,55 @@
+import core/glyphs
+
+same: (a: []u8, b: []u8) -> (equal: bool) =
+    equal = false
+    for i in usize(0)..<lenof a do
+        return when a[i] <> b[i]
+    end for
+    equal = true
+end same
+
+public main: () -> (code: i32) =
+    code = 1
+    mut d: glyphs.target = zeroed
+    d.format = glyphs.mono
+    d.width = 6
+    d.height = 8
+    d.stride = 1
+    mut rendered: [768]u8 = zeroed
+    for i in usize(0)..<96 do
+        mut scalar: u32 = u32(i) + 32
+        if i == 95 then scalar = 0xfffd end if
+        g := glyphs.lookup5x7(scalar)
+        return when g.entry.scalar <> scalar or g.entry.advance <> 6
+        return when g.entry.width <> 5 or g.entry.height <> 7 or g.entry.offset <> 0
+        return when g.entry.left <> 0 or g.entry.top <> 0
+        for j in usize(0)..<35 do
+            return when g.mask[j] <> 0 and g.mask[j] <> 255
+        end for
+        glyphs.draw(g.entry, g.mask, rendered[i * 8..<(i + 1) * 8], d, 0, 0, 1, 0xffffffff) else begin return end
+        -- Every pair, including O/0, I/l/1, B/8 and S/5, must differ on glass.
+        for j in usize(0)..<i do
+            return when same(rendered[i * 8..<(i + 1) * 8], rendered[j * 8..<(j + 1) * 8])
+        end for
+    end for
+    code = 2
+    return when not same(rendered[0..<8], "\x00\x00\x00\x00\x00\x00\x00\x00")
+    return when not same(rendered[264..<272], "\x70\x88\x88\xf8\x88\x88\x88\x00")
+    return when not same(rendered[760..<768], "\x20\x50\xf8\xd8\xf8\x50\x20\x00")
+    return when not same(rendered[128..<136], "\x70\x88\x98\xa8\xc8\x88\x70\x00") -- 0
+    return when not same(rendered[136..<144], "\x20\x60\xa0\x20\x20\x20\xf8\x00") -- 1
+    return when not same(rendered[168..<176], "\xf8\x80\x80\xf0\x08\x08\xf0\x00") -- 5
+    return when not same(rendered[192..<200], "\x70\x88\x88\x70\x88\x88\x70\x00") -- 8
+    return when not same(rendered[272..<280], "\xf0\x88\x88\xf0\x88\x88\xf0\x00") -- B
+    return when not same(rendered[328..<336], "\xf8\x20\x20\x20\x20\x20\xf8\x00") -- I
+    return when not same(rendered[376..<384], "\x70\x88\x88\x88\x88\x88\x70\x00") -- O
+    return when not same(rendered[408..<416], "\x78\x88\x80\x70\x08\x88\xf0\x00") -- S
+    return when not same(rendered[608..<616], "\x60\x20\x20\x20\x20\x20\x18\x00") -- l
+    absent: [6]u32 = [0, 31, 127, 0xd800, 0x110000, 0xffffffff]
+    replacement := glyphs.lookup5x7(0xfffd)
+    for i in usize(0)..<lenof absent do
+        g := glyphs.lookup5x7(absent[i])
+        return when g.entry.scalar <> 0xfffd or not same(g.mask, replacement.mask)
+    end for
+    code = 42
+end main

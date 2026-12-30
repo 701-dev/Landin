@@ -55,9 +55,11 @@ A language's geometric mean is taken over the programs it ran.
 A Hetzner Cloud CCX33 machine: eight dedicated vCPUs of an AMD EPYC
 (Milan), 32 GB, Debian 13 on Linux 6.12, running nothing else; every run
 on vCPU 3. Measured on `2026-12-26` at `main` `6882075bf` (default
-`x86-64-v3` level, [report](../compiler/tests/measure/benchmarks-runs/2026-12-26-x86-64/report.md)). Its load average was 1.11 at the start and 1.89 at
-the end. Node.js's fasta stopped with exit status 134 and has no figure;
-every other output was byte-identical to C's.
+`x86-64-v3` level,
+[report](../compiler/tests/measure/benchmarks-runs/2026-12-26-x86-64/report.md)).
+Its load average was 1.11 at the start and 1.89 at the end. Node.js's
+fasta stopped with exit status 134 and has no figure; every other output
+was byte-identical to C's.
 
 Time in seconds, with the multiple of C's in parentheses (`2026-12-26`,
 `6882075bf`, rented Hetzner Cloud CCX33):
@@ -102,9 +104,11 @@ Hetzner Cloud CCX33):
 One Cortex-X925 core of a 20-core NVIDIA arm64 workstation, ten
 Cortex-X925 and ten Cortex-A725 cores (a Linux container on Ubuntu,
 Linux 6.17), running on core 9 on a host otherwise idle. Measured on
-`2026-12-26` at `main` `6882075bf` ([report](../compiler/tests/measure/benchmarks-runs/2026-12-26-arm64/report.md)). Its load average was 1.60 at the
-start and 1.79 at the end. Go's mandelbrot #1 printed an image other than
-C's and Node.js's fasta stopped with exit status 134, and neither has a
+`2026-12-26` at `main` `6882075bf`
+([report](../compiler/tests/measure/benchmarks-runs/2026-12-26-arm64/report.md)).
+Its load average was 1.60 at the start and 1.79 at the end. Go's
+mandelbrot #1 printed an image other than C's and Node.js's fasta stopped
+with exit status 134, and neither has a
 figure; every other output was byte-identical to C's. C's regex-redux
 takes 11.2 seconds on this core against 2.28 on the x86-64 machine, so
 every regex-redux multiple below is small. On this workstation, Landin's
@@ -156,22 +160,18 @@ The game's program each language ran, by its number:
 | Node.js | #8 | #2 | #8 | #2 | #7 | #6 | #7 | #8 | #2 | #4 |
 | Python 3 | #6 | #3 | #2 | #3 | #2 | #1 | #6 | #1 | #4 | #1 |
 
-What separates them:
-
-- Threads held to one: Ada's fannkuch-redux and k-nucleotide run tasks;
-  Rust's fannkuch-redux, mandelbrot, reverse-complement, binary-trees,
-  spectral-norm and regex-redux use rayon with one thread, and its
-  k-nucleotide starts threads of its own; C's k-nucleotide and
-  regex-redux are written for OpenMP and were compiled without it, and
-  Go's regex-redux and Python's regex-redux start workers on the one
-  core.
-- Rust's mandelbrot computes eight pixels together, which
-  `target-cpu=native` makes vector code, and its binary-trees takes nodes
-  from an arena, as Landin's `core/zone` does, where C's calls `malloc`
-  for each node.
-- C's, Ada's and Rust's pidigits use GMP's arithmetic; Landin uses its
-  own `core/big`, Go `math/big`, Node.js `BigInt` and Python its built-in
-  integers.
+What separates them is how each language handles threads, vectors and
+big integers. Ada's fannkuch-redux and k-nucleotide run tasks; Rust's
+fannkuch-redux, mandelbrot, reverse-complement, binary-trees,
+spectral-norm and regex-redux use rayon with one thread, and its
+k-nucleotide starts threads of its own; C's k-nucleotide and regex-redux
+are written for OpenMP and were compiled without it, and Go's regex-redux
+and Python's regex-redux start workers on the one core. Rust's mandelbrot
+computes eight pixels together, which `target-cpu=native` makes vector
+code, and its binary-trees takes nodes from an arena, as Landin's
+`core/zone` does, where C's calls `malloc` for each node. C's, Ada's and
+Rust's pidigits use GMP's arithmetic; Landin uses its own `core/big`, Go
+`math/big`, Node.js `BigInt` and Python its built-in integers.
 
 Landin's largest multiples on both machines remain k-nucleotide, whose
 time is dominated by hash-map lookup, and pidigits, whose time is in
@@ -189,61 +189,62 @@ image holds its runtime (about 0.4 to 2.2 MB), while C's image (3 to
 
 Earlier measurements on rented Hetzner Cloud CCX33 instances and on the
 Cortex-X925 arm64 workstation are archived under
-`compiler/tests/measure/benchmarks-runs/`:
+`compiler/tests/measure/benchmarks-runs/`.
 
-- **28 November 2026 (`0e8f33eca`):** first two-machine ten-program run;
-  Landin geometric mean 1.99 times C on CCX33
-  ([x86-64](../compiler/tests/measure/benchmarks-runs/2026-11-28-x86-64/report.md))
-  and 1.83 on Cortex-X925
-  ([arm64](../compiler/tests/measure/benchmarks-runs/2026-11-28-arm64/report.md)).
-- **5 December 2026 (`994044ea4`):** Landin geometric mean 1.87 on CCX33
-  ([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-05-x86-64/report.md))
-  and 1.67 on Cortex-X925
-  ([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-05-arm64/report.md)).
-- **8 December 2026 (`26e8f6218`, `x86-64-v3` default):** since 8
-  December a hosted x86-64 build assumes `x86-64-v3` (D5154). Measured on
-  a CCX33 beside `--level=x86-64-v1`
-  ([report](../compiler/tests/measure/benchmarks-runs/2026-12-08-x86-64/report.md)),
-  Landin's geometric mean fell to 1.45 at `x86-64-v3` and 1.47 at
-  `x86-64-v1` (k-nucleotide dropping from 8.29 to 3.07 times C and
-  binary-trees from 0.72 to 0.51; `x86-64-v3` took 0.99 times
-  `x86-64-v1`'s geometric mean, with pidigits 0.92 and fasta 0.97, and
-  each image about 4 KB larger for the entry's level check).
-- **9 December 2026 (`core/big` short quotients and one-limb products,
-  D5269-D5271):** pidigits dropped from 1.96 to 1.41 s (5.69 to 4.09
-  times C's 0.344 s) on CCX33
-  ([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-09-x86-64/report.md))
-  and from 2.08 to 1.31 s (5.95 to 3.76 times C's 0.349 s) on
-  Cortex-X925
-  ([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-09-arm64/report.md)).
-- **10 December 2026 (`core/big` 64-bit limbs, D5337-D5342):** pidigits
-  dropped from 1.39 to 1.23 s (4.08 to 3.58 times C's 0.342 s) on CCX33
-  and ran 1.31 to 1.34 s (3.75 to 3.85 times C's 0.349 s) on Cortex-X925;
-  alternating reports on x86-64
-  ([base-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-base-1/report.md),
-  [mine-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-mine-1/report.md),
-  [base-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-base-2/report.md),
-  [mine-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-mine-2/report.md))
-  and arm64
-  ([base-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-base-1/report.md),
-  [mine-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-mine-1/report.md),
-  [base-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-base-2/report.md),
-  [mine-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-mine-2/report.md)).
-- **10 December 2026 (`hosted/heap` page reuse, D5377):** all ten
-  programs stayed within 4 per cent of earlier time and memory on both
-  CCX33
-  ([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-10-x86-64/report.md))
-  and Cortex-X925
-  ([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/report.md),
-  with reverse-complement
-  [re-timed](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/reverse-complement/report.md)).
-- **12 December 2026 (`18f2ee254`):** two-machine ten-program run;
-  Landin geometric mean 1.34 times C on CCX33 and 1.30 on Cortex-X925.
-- **19 December 2026 (`97f8cef03`):** two-machine ten-program run;
-  Landin geometric mean 1.23 times C on CCX33
-  ([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-19-x86-64/report.md))
-  and 1.15 on Cortex-X925
-  ([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-19-arm64/report.md)).
+The first two-machine ten-program run was on 28 November 2026
+(`0e8f33eca`), with Landin's geometric mean at 1.99 times C on CCX33
+([x86-64](../compiler/tests/measure/benchmarks-runs/2026-11-28-x86-64/report.md))
+and 1.83 on Cortex-X925
+([arm64](../compiler/tests/measure/benchmarks-runs/2026-11-28-arm64/report.md)).
+On 5 December 2026 (`994044ea4`) the mean was 1.87 on CCX33
+([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-05-x86-64/report.md))
+and 1.67 on Cortex-X925
+([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-05-arm64/report.md)).
+
+Since 8 December 2026 (`26e8f6218`) a hosted x86-64 build assumes
+`x86-64-v3` (D5154). Measured on a CCX33 beside `--level=x86-64-v1`
+([report](../compiler/tests/measure/benchmarks-runs/2026-12-08-x86-64/report.md)),
+Landin's geometric mean fell to 1.45 at `x86-64-v3` and 1.47 at
+`x86-64-v1` (k-nucleotide dropping from 8.29 to 3.07 times C and
+binary-trees from 0.72 to 0.51; `x86-64-v3` took 0.99 times
+`x86-64-v1`'s geometric mean, with pidigits 0.92 and fasta 0.97, and
+each image about 4 KB larger for the entry's level check).
+
+On 9 December 2026 (`core/big` short quotients and one-limb products,
+D5269-D5271), pidigits dropped from 1.96 to 1.41 s (5.69 to 4.09 times
+C's 0.344 s) on CCX33
+([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-09-x86-64/report.md))
+and from 2.08 to 1.31 s (5.95 to 3.76 times C's 0.349 s) on Cortex-X925
+([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-09-arm64/report.md)).
+On 10 December 2026 (`core/big` 64-bit limbs, D5337-D5342), pidigits
+dropped from 1.39 to 1.23 s (4.08 to 3.58 times C's 0.342 s) on CCX33
+and ran 1.31 to 1.34 s (3.75 to 3.85 times C's 0.349 s) on Cortex-X925;
+alternating reports on x86-64
+([base-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-base-1/report.md),
+[mine-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-mine-1/report.md),
+[base-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-base-2/report.md),
+[mine-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-x86-64/bench-mine-2/report.md))
+and arm64
+([base-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-base-1/report.md),
+[mine-1](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-mine-1/report.md),
+[base-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-base-2/report.md),
+[mine-2](../compiler/tests/measure/benchmarks-runs/2026-12-10-big-arm64/bench-mine-2/report.md)).
+Also on 10 December 2026 (`hosted/heap` page reuse, D5377), all ten
+programs stayed within 4 per cent of earlier time and memory on both
+CCX33
+([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-10-x86-64/report.md))
+and Cortex-X925
+([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/report.md),
+with reverse-complement
+[re-timed](../compiler/tests/measure/benchmarks-runs/2026-12-10-arm64/reverse-complement/report.md)).
+
+The 12 December 2026 run (`18f2ee254`) was a two-machine ten-program
+run, giving a geometric mean of 1.34 times C on CCX33 and 1.30 on
+Cortex-X925. The 19 December 2026 run (`97f8cef03`) was also a two-machine
+ten-program run, giving 1.23 on CCX33
+([x86-64](../compiler/tests/measure/benchmarks-runs/2026-12-19-x86-64/report.md))
+and 1.15 on Cortex-X925
+([arm64](../compiler/tests/measure/benchmarks-runs/2026-12-19-arm64/report.md)).
 
 ## Compile time and memory
 
@@ -352,16 +353,13 @@ measurement machines: the rented Hetzner Cloud CCX33 (x86-64) and the
 Cortex-X925 arm64 workstation. Earlier revisions of this page also
 recorded figures measured on a shared build host (an AMD EPYC 7302 under
 NixOS), which were not re-measured on these two machines and are omitted
-from the tables above:
-
-- The 15 October 2026 five-program baseline (`main` at `2c5e6b706`) and
-  the October and November build-host follow-up tables (including the
-  20 November `0.2.10` comparison and the 25 November `binary-trees`
-  zone switch).
-- The October build-host compile-time and peak-memory tables (including
-  unoptimized `--optimize none` / `-O0` builds).
-- Zig, which appeared in the October five-program tables via translated
-  ports; the Benchmarks Game no longer carries Zig, and Zig was removed
-  from the pinned environment.
+from the tables above. They are the 15 October 2026 five-program
+baseline (`main` at `2c5e6b706`) and the October and November build-host
+follow-up tables (including the 20 November `0.2.10` comparison and the
+25 November `binary-trees` zone switch); the October build-host
+compile-time and peak-memory tables (including unoptimized
+`--optimize none` / `-O0` builds); and Zig, which appeared in the October
+five-program tables via translated ports. The Benchmarks Game no longer
+carries Zig, and Zig was removed from the pinned environment.
 
 Those historical tables remain in the repository's git history.
