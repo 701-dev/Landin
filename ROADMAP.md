@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.37, R37.38, R37.39, R37.40, R38, R39, R40, R41
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -6251,24 +6251,100 @@ engine comparisons passed on 1,332 freestanding fixtures, 23 boundary
 cases, 1,461 WASI cases and 18 browser cases including nested Workers.
 Ada remains in production.
 
-### R37.36 — Host adapters, linking and driver
+### R37.36 — Toolchain selection, assembly and link plans
 
-Status: active
+Status: complete
 Depends on: R37.35
 
-Port the platform interfaces, toolchain selection, assembly and
-linking, driver and build reports. Connect the separate Landin stages
-in their own executable. Preserve host effects behind testable seams.
+Port driver selection, assembly and link arguments and child settings
+to Landin. Split host effects, reports and the integrated driver at
+the [measured boundaries](roadmap/inputs/backends.md#toolchain-plans)
+under Q-1878. Keep every comparison before R37.37.
 
-Exit evidence: compare cancellation, child environments, output streams,
-status, file publication, diagnostics and cleanup under injected failures
-and on native hosts. Compare system and cross linkers, including both
-Windows link paths. Run independent fixtures against both drivers.
+Exit evidence: compare candidates, installation advice and argument
+order across targets and levels. Replay system and cross links,
+including both Windows command lines, and compare the products.
+
+Done: All four Landin builds matched Ada on 244 requests. Fifteen
+paired links matched on Linux, Windows and firmware targets. Both
+Windows paths used LLD. The missing ESP32-S3 driver diagnostic now
+recommends its own GCC. The board trigger and cached profile text
+in SR-4246 is corrected. R37.360 through R37.364 carry the native
+adapters, publication, reports and independent driver comparisons.
+Ada remains in production.
+
+### R37.360 — Host files, identities and snapshots
+
+Status: planned
+Depends on: R37.36
+
+Port the filesystem, overlay and environment interfaces. Keep host
+effects behind testable seams. Connect source loading to the Landin
+snapshot table and retain file identities through updates.
+
+Exit evidence: compare directory order, aliases, overlapping paths,
+links, reads, replacements, locks and cancellation against Ada on
+fake and native hosts. Inject failures and verify diagnostics and
+cleanup, including a file changed between observation and update.
+
+### R37.361 — Child processes, streams and cancellation
+
+Status: planned
+Depends on: R37.360
+
+Port tool lookup, the process runner, channels and resource sampling.
+Use the compared candidate lists and environment settings. Preserve
+the distinction between a missing tool and one that ran and failed.
+
+Exit evidence: compare child environments, working directories,
+captured and attached streams, status, signals, timeouts, cancellation
+and cleanup with Ada under injected failures and on native hosts.
+
+### R37.362 — Assembly, linking and file publication
+
+Status: planned
+Depends on: R37.361
+
+Run the assembly and link plans through the Landin adapters. Port
+response files, library searches, assembly diagnostics, debug bundles,
+firmware post-link checks and publication. Protect inputs and roll
+back partial output sets.
+
+Exit evidence: compare system and cross linkers against Ada, including
+native Windows MinGW and Microsoft links and Darwin debug packaging.
+Compare diagnostics, file publication, prior outputs and cleanup on
+native hosts and with failures and cancellation at each output step.
+
+### R37.363 — Build reports and source maps
+
+Status: planned
+Depends on: R37.362
+
+Port build, stage and stack reports, source digests and maps, including
+the target-specific identity records and firmware measurements.
+
+Exit evidence: compare report contents, ordering, build identities
+and source coordinates with Ada across targets. Include partial and
+failed builds, input aliases and failed report publication.
+
+### R37.364 — Independent compiler driver
+
+Status: planned
+Depends on: R37.363
+
+Port the core driver and connect the separate Landin stages in their
+own executable, from arguments, configuration and source loading to
+execution and reporting. Keep all host effects injectable.
+
+Exit evidence: run the independent fixtures against both drivers.
+Compare diagnostics, output streams, status, cancellation, child
+environments, file publication and cleanup under injected failures
+and on native hosts. Retain the paired inputs and products.
 
 ### R37.37 — Project, editor and split commands
 
 Status: planned
-Depends on: R37.36
+Depends on: R37.364
 
 Port the remaining commands including projects, formatting,
 documentation, the language server, bindings, DAP, site and SVD.

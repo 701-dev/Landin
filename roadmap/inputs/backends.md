@@ -2347,3 +2347,65 @@ repeated entry, trap markers and numeric boundaries. Wasmtime ran
 Node and Chromium both passed all 18 browser cases, including
 nested Workers, reuse, join order and the distinction between shadow
 stack exhaustion and an engine stack trap.
+
+## Toolchain plans
+
+At `27ad676013eb`, the Ada bodies and specifications under
+`compiler/ada/src/platform/` span 5,266 lines. The native tool runner
+accounts for 1,172 of them. The 29,266 lines under `driver/` include
+7,212 in `Landin.Driver` itself and 3,047 in the three
+`Landin.Build_Reports` children. The toolchain package adds 1,262
+lines under `backend/`. We can check its choices before a host
+looks up an executable or opens an output file.
+
+From the repository root in the pinned Linux x86-64 environment,
+build the debug compiler and choose a new output directory.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/toolchain_cases.py "$refine" "$out/results"
+```
+
+The [Ada reader](../../compiler/landin/toolchain_reference.adb)
+enumerates the feature levels for 14 targets. The
+[Landin planner](../../compiler/landin/toolchain/selection.ldn)
+takes a checked target and level, paths, flags and ordered library
+and directory lists. It writes each argument into caller storage
+with a terminating zero byte. The caller discards the vector on
+failure. The [probe](../../compiler/landin/toolchain_probe/main.ldn)
+adds one zero byte after each vector so the reader can distinguish
+empty lists from missing results.
+
+Both Python translations, the native x86-64 program and arm64 under
+QEMU matched Ada on 244 requests across 43 target and level pairs.
+The comparison covers candidate order, installation advice, child
+settings, linked image names, library filenames, assembly, linking
+and Darwin debug packaging arguments. WebAssembly has no candidate,
+even with a named driver. The controls refuse a truncated field list,
+an embedded zero, invalid static links and an output area one byte
+short. An exact fit reproduces every byte.
+
+The Linux and Windows links use Ada's assembly for the runtime fixture
+`constant-return-exits-with-its-code`. Python invokes the tools twice
+in the same directory, first with Ada's vectors and then with those
+from the x86-64 Landin build. All ten pairs produced identical images.
+Static and libc programs returned 42 with empty streams on Linux
+x86-64 and under QEMU on arm64 and RV64. On Windows x86-64 and arm64
+the two paths use MinGW and MSVC-target Clang. Both cross links use
+LLD and MinGW import libraries. Execution and the Microsoft linker
+with the Windows SDK still need native Windows tests.
+
+Five firmware pairs reuse Ada's assembly and script. The raw objects,
+maps and linked images matched for Cortex-M0, STM32H753 with hard
+float, RV32IMAC, ESP32 and ESP32-S3. With no tools on the search
+path, the ESP32-S3 diagnostic used to name the correct missing driver
+but recommend installing the ESP32 driver. The advice now uses the
+same level as candidate selection. Both Xtensa builds check that
+refusal before running the tools.
+
+The private comparison still relies on Python for process creation
+and on Ada for program assembly and firmware inputs. It does not
+exercise a Landin host adapter, publication transaction or complete
+driver. Those comparisons remain prerequisites of the switch.
