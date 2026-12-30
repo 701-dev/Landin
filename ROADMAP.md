@@ -6319,7 +6319,7 @@ lookup bindings passed on Linux and Darwin. Ada remains in production.
 
 ### R37.362 — Assembly, linking and file publication
 
-Status: planned
+Status: active
 Depends on: R37.361
 
 Run the assembly and link plans through the Landin adapters. Port
