@@ -16,7 +16,7 @@ request: type = struct
     roots: [][]u8
     library: []u8
     settings: [][]u8
-    responses_used: [][]u8
+    protected: publication.inputs
     mode: []u8
     build_mode: []u8
     optimize: []u8
@@ -37,11 +37,15 @@ invalid: atom
 
 usage: (errors: hosted.output, problem: []u8, subject: []u8) -> none ! syntax.no_room | bad_use =
     try hosted.append(errors, "error[L0002]: ")
+    try usage_tail(errors, problem, subject)
+end usage
+
+usage_tail: (errors: hosted.output, problem: []u8, subject: []u8) -> none ! syntax.no_room | bad_use =
     try hosted.append(errors, problem)
     try hosted.append(errors, subject)
     try hosted.append(errors, "\n")
     fail bad_use
-end usage
+end usage_tail
 
 context: type = struct
     fs: any files.filesystem
@@ -52,12 +56,18 @@ context: type = struct
     errors: hosted.output
 end context
 
-parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failure =
+fixed if compiler.arch == arm64 then
+    native: []u8 = "linux-arm64"
+else
+    native: []u8 = "linux-x86-64"
+end if
+
+parse: (host: context, args: [][]u8, protected: publication.inputs) -> (status: i32) ! failure =
     errors := host.errors
     mut roots: [256][]u8 = [256 of ""]
     mut settings: [256][]u8 = [256 of ""]
     empty: toolchain.paths = (bytes: "", items: [])
-    mut p: toolchain.request = (target: "linux-x86-64", level: "", driver: "", linker: "",
+    mut p: toolchain.request = (target: native, level: "", driver: "", linker: "",
         assembly: "", output: "", directory: "", script: "", identity: "", directories: empty,
         libraries: empty, native: true, debug: false, static_link: true, threads: false,
         hard_float: false, object: false)
@@ -66,7 +76,7 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
     mut times: [257]stage_reports.times = zeroed
     mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
     watch: timing = (meter: host.meter, data: observations[0..<1])
-    mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], responses_used: consumed,
+    mut r: request = (plan: p, source: "", roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", stack: "", build: "", stage: "", watch: watch,
         args: [], cpu: 0, dry: false, panic: false)
     mut command: []u8 = ""
@@ -158,6 +168,10 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
     if not modules.among(r.optimize, "none size speed") then try usage(errors, "unknown optimization: ", r.optimize) end if
     if not modules.among(r.specialize, "auto all off") then try usage(errors, "unknown specialization: ", r.specialize) end if
     if not modules.among(r.build_mode, "debug release") then try usage(errors, "unknown build mode: ", r.build_mode) end if
+    if modules.same(command, "check") then
+        if lenof r.stack > 0 then try usage(errors, "--stack-report is not an option of check", "") end if
+        if r.dry then try usage(errors, "--dry-run is not an option of check", "") end if
+    end if
     if not modules.same(command, "compile") then
         r.mode = command
     elsif lenof p.output == 0 then
@@ -167,8 +181,14 @@ parse: (host: context, args: [][]u8, consumed: [][]u8) -> (status: i32) ! failur
     if not arm and not modules.among(p.target, "linux-x86-64 windows-x86-64 freebsd-x86-64") then
         try usage(errors, "unsupported target: ", p.target)
     end if
-    p.native = modules.same(p.target, "linux-x86-64")
-    if not p.native and modules.same(command, "run") then try usage(errors, "cannot run target: ", p.target) end if
+    p.native = modules.same(p.target, native)
+    if not p.native and modules.same(command, "run") then
+        try hosted.append(errors, "error[L0002]: run runs a program on this compiler's own host, and not on ")
+        try hosted.append(errors, p.target)
+        try hosted.append(errors, "; build one for ")
+        try hosted.append(errors, p.target)
+        try usage_tail(errors, " with refine compile --target=", p.target)
+    end if
     if lenof p.level == 0 then p.level = if arm then "armv8-a" else "x86-64-v3" end if end if
     x86: [5][]u8 = ["x86-64-v1", "x86-64-v2", "x86-64-v3", "x86-64-v4", "x86-64-v3-crypto"]
     a64: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
@@ -197,14 +217,19 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
         try usage(host.errors, expanded.problem, bytes[expanded.subject.first..<expanded.subject.limit])
     end if
     mut words: [8192][]u8 = [8192 of ""]
-    mut paths: [8192][]u8 = [8192 of ""]
+    mut paths: [3145728]u8 = zeroed
+    mut starts: [16384]usize = zeroed
+    mut ids: [32768]u64 = zeroed
+    mut protected: publication.inputs = (bytes: paths[0..<lenof paths], used: 0,
+        starts: starts[0..<lenof starts], count: 0, identities: ids[0..<lenof ids], pairs: 0)
     for i in usize(0)..<expanded.count do
         words[i] = bytes[arguments[i].first..<arguments[i].limit]
     end for
     for i in usize(0)..<expanded.consumed do
-        paths[i] = bytes[inputs[i].path.first..<inputs[i].path.limit]
+        path := bytes[inputs[i].path.first..<inputs[i].path.limit]
+        publication.protect(protected, path, inputs[i].object) else begin fail syntax.no_room end
     end for
-    status = try parse(host, words[0..<expanded.count], paths[0..<expanded.consumed])
+    status = try parse(host, words[0..<expanded.count], protected)
 end dispatch
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,

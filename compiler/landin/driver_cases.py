@@ -47,7 +47,15 @@ def cases():
     asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
     reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
     yield 'together', [*asm, '--debug=full', *reports], simple, 0
-    yield 'clock', ['check', *base, '--stage-report=stage.json', 'main.ldn'], simple, 0
+    yield 'clock', ['check', *base, '--stage-report=stage.json', '--build-report=build.json', 'main.ldn'], simple, 0
+    yield 'check-alias', ['check', *base, '--stage-report=main.ldn', 'main.ldn'], simple, 2
+    yield 'check-stack', ['check', *base, '--stack-report=stack.json', 'main.ldn'], simple, 2
+    yield 'response-alias', ['@request'], simple, 2
+    yield 'directory', ['run', *base, 'entry'], simple, 42
+    yield 'trap', ['run', *base, 'main.ldn'], b"""public main: () -> (code: i32) =
+    compiler.unreachable()
+end main
+""", 132
     yield 'linked', ['compile', *base, *reports, 'main.ldn', '-o', 'program'], simple, 0
     yield 'configuration', ['run', *base, '--option=yes=true', 'main.ldn'], b"""option yes: bool = false
 fixed if yes then
@@ -106,6 +114,11 @@ def prepare(work, name, data):
     if name == 'root':
         (work / 'sibling').mkdir()
         (work / 'sibling/value.ldn').write_text('public answer: () -> (n: i32) =\n    n = 42\nend answer\n')
+    if name == 'directory':
+        (work / 'entry').mkdir()
+        (work / 'entry/main.ldn').write_bytes(data)
+    if name == 'response-alias':
+        (work / 'request').write_text('compile\n--link=libc\n--emit=asm\nmain.ldn\n-o\nrequest\n')
     if name == 'response':
         (work / 'request').write_text('run\n--link=libc\nmain.ldn\n')
     if name == 'abi':

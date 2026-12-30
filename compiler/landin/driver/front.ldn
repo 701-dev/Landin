@@ -1,3 +1,5 @@
+import compiler/landin/files
+import compiler/landin/publication
 import compiler/landin/checking
 import compiler/landin/diagnostics
 import compiler/landin/driver_inputs
@@ -86,7 +88,9 @@ diagnose: (cfg: modules.request, fs: modules.host, count: usize, errors: hosted.
     fail refused when count > 0
 end diagnose
 
-compile: (host: context, r: request) -> (status: i32) ! failure =
+compile: (host: context, initial: request) -> (status: i32) ! failure =
+    mut r := initial
+    mut objects: [257]files.identity = zeroed
     mut names_data: [1048576]u8 = zeroed
     mut heads: [8193]usize = zeroed
     mut words: [32768]scanning.entry = zeroed
@@ -104,7 +108,13 @@ compile: (host: context, r: request) -> (status: i32) ! failure =
             startup = "platform/windows"
         end if
     end if
-    fs := try driver_inputs.discover(host.fs, names, r.source, r.roots, r.library, startup, slots, bytes, lines, entries, paths, host.errors)
+    fs := try driver_inputs.discover(host.fs, names, r.source, r.roots, r.library, startup, slots, bytes, lines, entries, paths, objects, host.errors)
+    --  Keep the identity returned by each read. A new lookup here or
+    --  at publication would forget a source renamed during compilation.
+    for i in usize(0)..<lenof fs.slots do
+        original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
+        publication.protect(r.protected, original.name, objects[i]) else begin fail syntax.no_room end
+    end for
     mut trees: [257]syntax.tree = zeroed
     mut items: [32768]syntax.node = zeroed
     mut edges: [32768]usize = zeroed

@@ -18,7 +18,6 @@ import compiler/landin/syntax
 import compiler/landin/build_reports
 import compiler/landin/driver_outputs
 import compiler/landin/stack_projection
-import compiler/landin/sources
 import core/text/scanning
 
 emit: (host: context, r: request, w: checking.table, t: lowering.table,
@@ -135,17 +134,11 @@ end debug_sections
 publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
           sizes: []usize, depths: []usize, e: build_reports.evidence) -> (status: i32) ! failure =
     w := c.w
-    mut inputs: [8449][]u8 = [8449 of ""]
     mut logical: [257][]u8 = [257 of ""]
     mut cache: [257]build_reports.digest = zeroed
     for i in usize(0)..<lenof w.slots do
-        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, i + 1)
-        inputs[i] = snap.name
         key := units[w.owners[i].owner - 1].logical
         logical[i] = scanning.spelling(w.names, key) else ""
-    end for
-    for i in usize(0)..<lenof r.responses_used do
-        inputs[lenof w.slots + i] = r.responses_used[i]
     end for
     mut plan := r.plan
     mut side: [1048576]u8 = zeroed
@@ -201,6 +194,6 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         build: (path: r.build, bytes: build[0..<used[3]]),
         stage: (path: r.stage, bytes: ""))
     status = driver_outputs.finish(host.fs, host.tools, host.adapter, plan,
-        inputs[0..<lenof w.slots + lenof r.responses_used], c.o.bytes[0..<c.o.used[0]],
+        r.protected, r.source, c.o.bytes[0..<c.o.used[0]],
         docs, any(addr watch), r.mode, r.args, host.errors)
 end publish

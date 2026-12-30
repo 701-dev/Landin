@@ -115,7 +115,7 @@ end walk
 public discover: (fs: any files.filesystem, names: scanning.table, main: []u8,
                   roots: [][]u8, library: []u8, startup: []u8, slots: []mut sources.record,
                   data: []mut u8, lines: []mut usize, entries: []mut modules.entry,
-                  paths: []mut usize, errors: hosted.output)
+                  paths: []mut usize, objects: []mut files.identity, errors: hosted.output)
                  -> (tree: modules.host from slots, lines, entries, paths) ! syntax.no_room =
     fail syntax.no_room when lenof errors.used == 0
     before := errors.used[0]
@@ -140,12 +140,11 @@ public discover: (fs: any files.filesystem, names: scanning.table, main: []u8,
             if same.flag then lib = paths[i] end if
         end if
     end for
-    mut objects: [257]files.identity = zeroed
     mut folders: [1024]folder = zeroed
     mut seen: [1024]usize = zeroed
     mut listing: [131072]u8 = zeroed
     mut scratch: [1048576]u8 = zeroed
-    table: files.table = (slots: slots, data: data, lines: lines, objects: objects[0..<257], count: 0)
+    table: files.table = (slots: slots, data: data, lines: lines, objects: objects, count: 0)
     mut s: search = (fs: fs, names: names, roots: paths[0..<lenof roots], library: lib,
                      sources: table, entries: entries, folders: folders[0..<1024],
                      count: 0, named: 0, imports: seen[0..<1024], followed: 0,

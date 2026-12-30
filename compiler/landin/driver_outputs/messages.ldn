@@ -26,8 +26,11 @@ path_error: (errors: hosted.output) -> none ! syntax.no_room =
     try hosted.append(errors, "error[L0005]: output path is too long; choose a shorter path\n")
 end path_error
 
-check_paths: (fs: any files.filesystem, inputs: [][]u8, names: [][]u8, errors: hosted.output)
+public check_paths: (fs: any files.filesystem, protected: publication.inputs, names: [][]u8, errors: hosted.output)
              -> (ok: bool) ! syntax.no_room =
+    mut inputs: [16384][]u8 = [16384 of ""]
+    fail syntax.no_room when protected.count > lenof inputs
+    for i in usize(0)..<protected.count do inputs[i] = publication.path_at(protected, i) end for
     kinds: [6][]u8 = ["artifact", "artifact", "artifact", "build report", "stage report", "stack report"]
     ok = false
     for i in usize(0)..<lenof names do
@@ -43,7 +46,7 @@ check_paths: (fs: any files.filesystem, inputs: [][]u8, names: [][]u8, errors: h
                 try hosted.append(errors, "; create the parent directory or choose an output path under an existing directory, then retry\n")
                 return
             end if
-            if files.overlaps_any(fs, path, inputs) then
+            if files.overlaps_any(fs, path, inputs[0..<protected.count]) then
                 try hosted.append(errors, "error[L0002]: ")
                 try hosted.append(errors, kinds[i])
                 try hosted.append(errors, " collides with source: ")

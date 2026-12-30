@@ -41,7 +41,7 @@ lower: (host: context, r: request, cfg: modules.request, fs: modules.host,
     fail invalid when not try verifier.check(w, t, seen, queue)
     try next_stage(r, "lowering")
     if modules.same(r.mode, "check") then
-        status = try check_report(host, r, w, cfg.g.units, t.used[0])
+        status = try check_report(host, r, w, cfg.g.units, t)
         return
     end if
     try step(r, "optimization")
@@ -51,14 +51,7 @@ end lower
 optimize: (host: context, r: request, w: checking.table, t: lowering.table,
            units: []modules.unit, scopes: []resolution.scope, seen: []mut usize, queue: []mut usize)
           -> (status: i32) ! failure =
-    mut objective: usize = 1
-    if modules.same(r.optimize, "none") then objective = 0
-    elsif modules.same(r.optimize, "speed") then objective = 2 end if
-    mut mode: usize = 1
-    if modules.same(r.specialize, "off") then mode = 0
-    elsif modules.same(r.specialize, "all") then mode = 2 end if
-    options: optimization.pipeline_options = (objective: objective, mode: mode,
-        keep_locals: r.plan.debug, level: optimization.vector_features(w, r.plan.level))
+    options := choices(r, w)
     mut carriers: [40961]usize = zeroed
     mut inl_items: [512]lowering.item = zeroed
     mut inl_slots: [16384]lowering.slot = zeroed
@@ -191,3 +184,14 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     try step(r, "backend")
     status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, options, report.instances, inl_work)
 end optimize
+
+choices: (r: request, w: checking.table) -> (result: optimization.pipeline_options) =
+    mut objective: usize = 1
+    if modules.same(r.optimize, "none") then objective = 0
+    elsif modules.same(r.optimize, "speed") then objective = 2 end if
+    mut mode: usize = 1
+    if modules.same(r.specialize, "off") then mode = 0
+    elsif modules.same(r.specialize, "all") then mode = 2 end if
+    result = (objective: objective, mode: mode,
+        keep_locals: r.plan.debug, level: optimization.vector_features(w, r.plan.level))
+end choices

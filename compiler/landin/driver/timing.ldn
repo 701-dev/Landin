@@ -1,3 +1,5 @@
+import compiler/landin/build_reports
+import compiler/landin/lowering
 import compiler/landin/driver_outputs
 import compiler/landin/checking
 import compiler/landin/report_publication
@@ -60,23 +62,35 @@ timings: (r: request, w: checking.table, units: []modules.unit, items: usize,
     o.used[0] = text.length(b)
 end timings
 
-check_report: (host: context, r: request, w: checking.table, units: []modules.unit, items: usize)
+check_report: (host: context, r: request, w: checking.table, units: []modules.unit, t: lowering.table)
               -> (status: i32) ! failure =
     status = 0
-    return when lenof r.stage == 0
-    if r.dry then
-        try action(host.output, "write ", r.stage)
+    return when lenof r.stage == 0 and lenof r.build == 0
+    names: [6][]u8 = ["", "", "", r.build, r.stage, ""]
+    if not try driver_outputs.check_paths(host.fs, r.protected, names, host.errors) then
+        status = 2
         return
     end if
     mut bytes: [262144]u8 = zeroed
-    mut used: [1]usize = zeroed
+    mut used: [2]usize = zeroed
     clock: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
-    try timings(r, w, units, items, clock)
-    mut paths: [1048576]u8 = zeroed
-    mut starts: [8449]usize = zeroed
-    mut ids: [16898]u64 = zeroed
-    mut protected: publication.inputs = (bytes: paths[0..<1048576], used: 0,
-        starts: starts[0..<8449], count: 0, identities: ids[0..<16898], pairs: 0)
+    try timings(r, w, units, t.used[0], clock)
+    mut build: [1048576]u8 = zeroed
+    if lenof r.build > 0 then
+        mut logical: [257][]u8 = [257 of ""]
+        mut cache: [257]build_reports.digest = zeroed
+        for i in usize(0)..<lenof w.slots do
+            logical[i] = scanning.spelling(w.names, units[w.owners[i].owner - 1].logical) else ""
+        end for
+        f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
+            logical: logical[0..<lenof w.slots], cache: cache[0..<lenof w.slots])
+        options := choices(r, w)
+        e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: options.objective,
+            mode: options.mode, instances: [], copies: [], routines: [], layouts: [], offsets: [])
+        out: hosted.output = (bytes: build[0..<lenof build], used: used[1..<2])
+        mut work: [16896]usize = zeroed
+        try build_reports.json(out, r.plan, f, w, t, e, "", work)
+    end if
     mut entries: [4]publication.entry = zeroed
     mut timing: [1]publication.entry = zeroed
     mut why: [8192]u8 = zeroed
@@ -87,20 +101,11 @@ check_report: (host: context, r: request, w: checking.table, units: []modules.un
         state: 0, why: why[0..<8192], size: 0, cleanup: cleanup[0..<8192], retained: 0)
     mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false,
         state: 0, why: reason[0..<8192], size: 0, cleanup: retained[0..<8192], retained: 0)
-    mut inputs: [8449][]u8 = [8449 of ""]
-    for i in usize(0)..<lenof w.slots do
-        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, i + 1)
-        inputs[i] = snap.name
-    end for
-    for i in usize(0)..<lenof r.responses_used do
-        inputs[lenof w.slots + i] = r.responses_used[i]
-    end for
-    report_publication.protect_paths(host.fs, protected, inputs[0..<lenof w.slots + lenof r.responses_used]) else begin fail refused end
     policy: report_publication.policy = zeroed
     absent: report_publication.document = (path: "", bytes: "")
-    docs: report_publication.reports = (source_map: absent, stack: absent, build: absent,
+    docs: report_publication.reports = (source_map: absent, stack: absent, build: (path: r.build, bytes: build[0..<used[1]]),
         stage: (path: r.stage, bytes: bytes[0..<used[0]]))
-    report_publication.publish(host.fs, host.adapter, artifacts, stage, protected, [], docs, policy) else (problem)
+    report_publication.publish(host.fs, host.adapter, artifacts, stage, r.protected, [], docs, policy) else (problem)
         try hosted.append(host.errors, reason[0..<stage.size])
         status = if problem == report_publication.conflict then 2 else 1 end if
     end

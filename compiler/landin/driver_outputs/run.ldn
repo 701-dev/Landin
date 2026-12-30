@@ -9,10 +9,8 @@ import compiler/landin/modules
 import core/text
 import core/mem
 
-program_name: (inputs: [][]u8) -> (name: []u8 from inputs) =
+program_name: (path: []u8) -> (name: []u8 from path) =
     name = "program"
-    return when lenof inputs == 0
-    path := inputs[0]
     mut n := lenof path
     while n > 0 and path[n - 1] == 47 do dec n end while
     base := path[files.split(path[0..<n])..<n]
@@ -55,11 +53,11 @@ launch: (tools: any processes.runner, program: []u8, name: []u8,
 end launch
 
 execute: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-          request: toolchain.request, inputs: [][]u8, assembly: []u8, reports: report_publication.reports,
+          request: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, reports: report_publication.reports,
           watch: any observer, directory: []u8, args: [][]u8, errors: hosted.output)
          -> (status: i32) ! syntax.no_room | mem.out_of_memory =
     mut plan := request
-    name := program_name(inputs)
+    name := program_name(main)
     mut path: [8192]u8 = zeroed
     mut b := text.over(path)
     try text.append(b, directory)
@@ -79,7 +77,7 @@ execute: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
 end execute
 
 run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-      plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
+      plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,
       watch: any observer, args: [][]u8, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     status = 1
     if not plan.native then
@@ -101,7 +99,7 @@ run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.
     end if
     directory := path[0..<made.size]
     --  Even a full diagnostic buffer must not bypass removal.
-    status = execute(fs, tools, h, plan, inputs, assembly, docs,
+    status = execute(fs, tools, h, plan, inputs, main, assembly, docs,
                      watch, directory, args, errors) else 71
     removed := files.ask(fs, files.remove_tree, directory)
     if removed.status <> files.ok and removed.status <> files.missing then

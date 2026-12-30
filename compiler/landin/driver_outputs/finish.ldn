@@ -19,9 +19,6 @@ end observer
 --  One compiler invocation at a time. Keep the linker's input scan off
 --  the call stack. Each call starts with empty tables and fresh handles.
 mut content: [67108864]u8 = zeroed
-mut paths: [1048576]u8 = zeroed
-mut starts: [4096]usize = zeroed
-mut ids: [16384]u64 = zeroed
 mut keys: [4096]usize = zeroed
 mut seen: [4096]files.identity = zeroed
 mut kinds: [4096]bool = zeroed
@@ -84,7 +81,7 @@ publish_stage: (fs: any files.filesystem, h: any publication.adapter,
 end publish_stage
 
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-          plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
+          plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
           watch: any observer, link: bool, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
@@ -111,18 +108,12 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
     mut stage: publication.group = (entries: timing[0..<1], count: 0, committed: false, state: 0,
         why: why[32768..<49152], size: 0, cleanup: cleanup[32768..<49152], retained: 0)
     mut w: linking.work = (
-        protected: (bytes: paths[0..<lenof paths], used: 0, starts: starts[0..<4096], count: 0,
-            identities: ids[0..<16384], pairs: 0),
+        protected: inputs,
         outputs: (entries: linked[0..<3], count: 0, committed: false, state: 0,
             why: why[16384..<32768], size: 0, cleanup: cleanup[16384..<32768], retained: 0),
         scanned: (names: keys[0..<4096], seen: seen[0..<4096], assembly: kinds[0..<4096], count: 0, total: 0),
         data: content[0..<lenof content], diag: (output: transcript[0..<lenof transcript], child: zeroed,
             blocks: [], messages: why[0..<0], reports: [], count: 0, missing: 0, phase: ""))
-    report_publication.protect_paths(fs, w.protected, inputs) else (e)
-        _ = e
-        try hosted.append(errors, "error[L0005]: cannot protect compiler input paths\n")
-        return
-    end
     if link then
         linking.assembly_inputs(fs, w.protected, w.scanned, assembly, 0, w.data) else (e)
             _ = e
@@ -190,12 +181,12 @@ publish: (fs: any files.filesystem, tools: any processes.runner, h: any publicat
 end publish
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-                plan: toolchain.request, inputs: [][]u8, assembly: []u8, docs: report_publication.reports,
+                plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,
                 watch: any observer, mode: []u8, args: [][]u8, errors: hosted.output) -> (status: i32) =
     if tools.cancellation() <> 0 then
         status = 1
     elsif modules.same(mode, "run") then
-        status = (run(fs, tools, h, plan, inputs, assembly, docs, watch, args, errors) else 71)
+        status = (run(fs, tools, h, plan, inputs, main, assembly, docs, watch, args, errors) else 71)
     elsif modules.among(mode, "asm exe") then
         status = (publish(fs, tools, h, plan, inputs, assembly, docs, watch,
                          modules.same(mode, "exe"), errors) else 71)
