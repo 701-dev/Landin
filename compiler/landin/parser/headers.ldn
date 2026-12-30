@@ -129,6 +129,16 @@ complain: (p: header_state, site: usize, code: usize, at: scanner.token, owner: 
     issue.inside = c.owner
     issue.first = primary.first
     issue.limit = primary.limit
+    if site == at_shared_field or site == at_shared_atom or site == at_shared_local then
+        --  Splitting a declaration moves the entire line, prefixes included.
+        mut head := token_from(p.seq, owner.first)
+        while head > 0 and (p.seq[head - 1].kind == scanner.kw_public or p.seq[head - 1].kind == scanner.kw_mut) do
+            dec head
+        end while
+        if p.facts[head].starts <> 0 and (p.facts[c.index].starts <> 0 or peek(p, 0) == scanner.end_of_input) then
+            issue.exact = 1
+        end if
+    end if
     if code <> 100 and code <> 696 and code <> 110 and code <> 10 and code <> 105 and code <> 112 then
         issue.related = owner.first
         issue.until = owner.limit
