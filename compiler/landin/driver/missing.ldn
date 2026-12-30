@@ -77,7 +77,8 @@ suggest_directory: (host: context, cfg: modules.request, fs: modules.host, path:
             continue when distance == 0 or distance > bound or size + lenof candidate > lenof work
             used[0] = size
             try hosted.append(dir, candidate)
-            continue when not files.ask(host.fs, files.directory, work[0..<used[0]]).flag
+            folder := files.ask(host.fs, files.directory, work[0..<used[0]])
+            continue when not folder.flag
             name := try scanning.intern(cfg.names, candidate)
             tied = distance == bound and answer <> 0 and (tied or answer <> name)
             answer = name

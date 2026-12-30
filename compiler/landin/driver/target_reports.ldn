@@ -143,7 +143,7 @@ target_report: (w: checking.table, index: usize, r: request, errors: hosted.outp
     mut note: []u8 = ""
     code := issue.code
     handled = false
-    if (code == 344 or code == 301) and try stack_argument(w, index, errors) then
+    if ((code == 344 and context.actual == 0) or code == 301) and try stack_argument(w, index, errors) then
         handled = true
         return
     end if
