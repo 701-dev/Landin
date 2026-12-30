@@ -2466,6 +2466,10 @@ also checks assignment, cleanup and reference lifetimes on a subset
 of the language. Its [IR verifier](../compiler/landin/verifier/graph.ldn)
 checks lowered units before the [comparison driver](../compiler/landin/compare.py)
 compares them with Ada on in-memory projects at two target widths.
+Use `--native-only` for every comparison mode on the current sources.
+This runs the compiled Linux x86-64 and arm64 readers against Ada.
+The trial Python translator cannot read the module loader's listener
+concept, so these runs omit both translations and their mutation controls.
 The driver also compares the [Landin simplifier](../compiler/landin/optimization/simplification.ldn)
 with Ada after check proofs and dead code removal. It checks which
 instructions survive and compares the verified result, including

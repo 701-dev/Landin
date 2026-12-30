@@ -332,7 +332,7 @@ def compare(reference, programs, output, host, frame, run):
                 raise ValueError(f"{key}: wrong rotate for this width, objective or level")
         evidence = Counter()
         if accepted:
-            # All four readers agreed byte-for-byte. Assemble one of them
+            # All readers agreed byte-for-byte. Assemble one of them
             # and the independent bootstrap result with identical flags.
             evidence = compare_objects(output, key, cpu, name, assembly,
                                        actual.partition(b"\n\n")[2], run)

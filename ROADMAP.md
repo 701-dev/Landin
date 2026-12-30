@@ -6377,8 +6377,10 @@ and on native hosts. Retain the paired inputs and products.
 Done: The [independent driver](roadmap/inputs/backends.md#independent-compiler-driver)
 matched 71 pairs on two Linux x86-64 hosts, including library imports,
 warnings, cancellation and reports from the IR. A failed map write
-preserves both cursors. Both drivers passed the 20 selected fixtures
-after fixes to startup and register use. The full launcher passed
+preserves both cursors. Every `compare.py` mode accepts `--native-only`
+to run both compiled readers without translating the module listener.
+Both drivers passed the 20 selected fixtures after fixes to startup
+and register use. The full launcher passed
 all four groups with Ada and failed all four with Landin, which
 accepted 116 negative fixtures. Under [Q-1908](roadmap/questions/Q-1908.md),
 R37.365 through R37.368 must close every difference before R37.37.

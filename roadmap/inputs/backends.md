@@ -22,6 +22,12 @@ emits startup code and linker scripts for Cortex-M, RV32 and
 builds freestanding, WASI and browser modules.
 The production optimizer and emitters remain in Ada.
 
+Use [the compiled readers](frontend.md#repeat-from-the-repository-root)
+with `--native-only` for every `compare.py` mode, including `--debug-only`.
+The historical four-reader runs below also checked two Python translations
+and their mutation controls. The current module listener requires the
+compiled readers.
+
 ## Comparison boundaries
 
 At `769d4a92bb78`, counting lines including comments in tracked Ada
@@ -60,12 +66,12 @@ In the pinned Linux x86-64 shell, run from the repository root.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --liveness-only "$refine" "$out/ada/reference" "$out/live"
-python3 compiler/landin/malformed.py "$out/live/x86_64.py" "$out/ada/reference"
-python3 compiler/landin/compare.py --lowering-only "$refine" "$out/ada/reference" "$out/ir"
+python3 compiler/landin/compare.py --native-only --liveness-only "$refine" "$out/ada/reference" "$out/live"
+python3 compiler/landin/compare.py --native-only --lowering-only "$refine" "$out/ada/reference" "$out/ir"
 ```
 
 Tags 65,518 and 65,517 select Linux x86-64 and RV32 target facts.
@@ -146,7 +152,7 @@ the complete compiler must run the passes.
 Using the shell and builds from [Slot intervals](#slot-intervals), run
 
 ```sh
-python3 compiler/landin/compare.py --layout-only "$refine" "$out/ada/reference" "$out/layout"
+python3 compiler/landin/compare.py --native-only --layout-only "$refine" "$out/ada/reference" "$out/layout"
 ```
 
 The [reader](../../compiler/landin/compare/optimization.ldn) takes tags
@@ -227,7 +233,7 @@ python3 -I -B "$out/before-layout.py" compiler/landin/compare x86_64 > "$out/old
 Use the [same builds](#slot-intervals) to run the first pass by itself.
 
 ```sh
-python3 compiler/landin/compare.py --transport-only "$refine" "$out/ada/reference" "$out/transport"
+python3 compiler/landin/compare.py --native-only --transport-only "$refine" "$out/ada/reference" "$out/transport"
 ```
 
 The [reader](../../compiler/landin/compare/optimization.ldn) takes tags
@@ -282,7 +288,7 @@ Build `refine` and the Ada reference as in [Slot intervals](#slot-intervals).
 Then run
 
 ```sh
-python3 compiler/landin/compare.py --specialization-only "$refine" "$out/ada/reference" "$out/special"
+python3 compiler/landin/compare.py --native-only --specialization-only "$refine" "$out/ada/reference" "$out/special"
 ```
 
 The driver reserves 64 MiB of stack for the specialization reader.
@@ -357,7 +363,7 @@ The SHA-256 over Ada responses in request order was
 Build `refine` and the Ada reference as in [Slot intervals](#slot-intervals), then run
 
 ```sh
-python3 compiler/landin/compare.py --inlining-only "$refine" "$out/ada/reference" "$out/inline"
+python3 compiler/landin/compare.py --native-only --inlining-only "$refine" "$out/ada/reference" "$out/inline"
 ```
 
 The [comparison](../../compiler/landin/inlining_cases.py) starts each
@@ -489,7 +495,7 @@ Run the [slot comparison](../../compiler/landin/slot_cases.py) with
 the reference built above and a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --slots-only "$refine" "$out/ada/reference" "$out/slots"
+python3 compiler/landin/compare.py --native-only --slots-only "$refine" "$out/ada/reference" "$out/slots"
 ```
 
 [The reader](../../compiler/landin/compare/homes.ldn) starts from verified
@@ -565,7 +571,7 @@ Run the [comparison](../../compiler/landin/bit_cases.py) with the
 [builds above](#slot-intervals) and a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --bits-only "$refine" "$out/ada/reference" "$out/bits"
+python3 compiler/landin/compare.py --native-only --bits-only "$refine" "$out/ada/reference" "$out/bits"
 ```
 
 [The reader](../../compiler/landin/compare/bits.ldn) and the
@@ -632,7 +638,7 @@ Run the [local comparison](../../compiler/landin/local_cases.py) with
 the [builds above](#slot-intervals) and a fresh output directory.
 
 ```sh
-python3 compiler/landin/compare.py --local-only "$refine" "$out/ada/reference" "$out/local"
+python3 compiler/landin/compare.py --native-only --local-only "$refine" "$out/ada/reference" "$out/local"
 ```
 
 [The reader](../../compiler/landin/compare/local.ldn) uses tags 65456
@@ -687,7 +693,7 @@ Use the [slot comparison builds](#slot-intervals) and a fresh output
 directory.
 
 ```sh
-python3 compiler/landin/compare.py --proof-only "$refine" "$out/ada/reference" "$out/proofs"
+python3 compiler/landin/compare.py --native-only --proof-only "$refine" "$out/ada/reference" "$out/proofs"
 ```
 
 [The simplifier](../../compiler/landin/optimization/simplification.ldn)
@@ -747,7 +753,7 @@ Use the [slot comparison builds](#slot-intervals) and a fresh output
 directory.
 
 ```sh
-python3 compiler/landin/compare.py --motion-only "$refine" "$out/ada/reference" "$out/motion"
+python3 compiler/landin/compare.py --native-only --motion-only "$refine" "$out/ada/reference" "$out/motion"
 ```
 
 [The comparison](../../compiler/landin/motion_cases.py) uses tags
@@ -800,7 +806,7 @@ Build both readers as in [Slot intervals](#slot-intervals) and choose a
 fresh directory for the results.
 
 ```sh
-python3 compiler/landin/compare.py --vectors-only "$refine" "$out/ada/reference" "$out/vectors"
+python3 compiler/landin/compare.py --native-only --vectors-only "$refine" "$out/ada/reference" "$out/vectors"
 ```
 
 [The comparison](../../compiler/landin/vector_cases.py) takes snapshots
@@ -861,7 +867,7 @@ wrong length. The SHA-256 over the Ada responses in request order was
 Build the readers as in [Slot intervals](#slot-intervals), then run
 
 ```sh
-python3 compiler/landin/compare.py --aggregates-only "$refine" "$out/ada/reference" "$out/aggregates"
+python3 compiler/landin/compare.py --native-only --aggregates-only "$refine" "$out/ada/reference" "$out/aggregates"
 ```
 
 [These probes](../../compiler/landin/aggregate_cases.py) compare the
@@ -911,7 +917,7 @@ also writes a small example whose branch costs one operation more than
 the optimizer will speculate. To see the decision, run
 
 ```sh
-python3 compiler/landin/compare.py --pipeline-only "$refine" "$out/ada/reference" "$out/pipeline"
+python3 compiler/landin/compare.py --native-only --pipeline-only "$refine" "$out/ada/reference" "$out/pipeline"
 python3 compiler/landin/pipeline.py --notes --profile speed --bits 64 \
     "$out/pipeline/x86_64" "$out/pipeline/arm-cost.ldn" > "$out/ir"
 ```
@@ -1014,10 +1020,11 @@ Run from the root in the pinned Linux x86-64 environment.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --abi-only "$refine" "$out/ada/reference" "$out/abi"
+python3 compiler/landin/compare.py --native-only --abi-only "$refine" "$out/ada/reference" "$out/abi"
 ```
 
 The [comparison](../../compiler/landin/abi_cases.py) runs each source
@@ -1092,10 +1099,11 @@ Run from the root in the pinned Linux x86-64 environment.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --placement-only "$refine" "$out/ada/reference" "$out/placement"
+python3 compiler/landin/compare.py --native-only --placement-only "$refine" "$out/ada/reference" "$out/placement"
 ```
 
 The [comparison](../../compiler/landin/placement_cases.py) uses tags
@@ -1173,10 +1181,11 @@ Use a fresh output directory.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --allocation-only "$refine" "$out/ada/reference" "$out/plans"
+python3 compiler/landin/compare.py --native-only --allocation-only "$refine" "$out/ada/reference" "$out/plans"
 ```
 
 To inspect a single source file, pass the compiled reader to
@@ -1329,10 +1338,11 @@ pinned Linux shell.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --static-only "$refine" "$out/ada/reference" "$out/images"
+python3 compiler/landin/compare.py --native-only --static-only "$refine" "$out/ada/reference" "$out/images"
 ```
 
 Tags 64867 through 64861 select Linux, FreeBSD and Windows on x86-64,
@@ -1392,18 +1402,12 @@ readers within the comparison's time limit.
 
 ```sh
 out=$(mktemp -d)
+export LANDIN_BUILD_MODE=release
 ./scripts/dev-build.sh
-LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
 refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --routines-only "$refine" "$out/ada/reference" "$out/routines"
+python3 compiler/landin/compare.py --native-only --routines-only "$refine" "$out/ada/reference" "$out/routines"
 ```
-
-To run just the compiled readers on the current tree, add
-`--native-only` to the last command. This switch also works with
-`--debug-only`. The historical Python translator stops at the
-`listener` concept in `compiler/landin/modules/load.ldn`. The
-default command still requires both translations.
 
 Tags 64853 through 64839 select Linux, FreeBSD and Windows in that
 order. Within each system they select x86-64-v1, v2, v3, v4 and
@@ -1547,7 +1551,7 @@ Use the [routine comparison](#hosted-x86-64-routine-emission) build
 commands above, then run these commands in the same shell.
 
 ```sh
-python3 compiler/landin/compare.py --emission-only "$refine" "$out/ada/reference" "$out/emission"
+python3 compiler/landin/compare.py --native-only --emission-only "$refine" "$out/ada/reference" "$out/emission"
 python3 compiler/landin/emission_baseline.py "$out/ada/reference" "$out/emission"
 ```
 
@@ -1662,7 +1666,7 @@ out=$(mktemp -d)
 LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
 refine="compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 LANDIN_BUILD_MODE=release REFERENCE_OUTPUT="$out/ada" gprbuild -p -P compiler/landin/reference.gpr
-python3 compiler/landin/compare.py --abi-only "$refine" "$out/ada/reference" "$out/abi"
+python3 compiler/landin/compare.py --native-only --abi-only "$refine" "$out/ada/reference" "$out/abi"
 ```
 
 The [comparison](../../compiler/landin/target_abi_cases.py) uses
@@ -1735,7 +1739,7 @@ Run the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
 above, then run this from the same shell.
 
 ```sh
-LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --riscv-only \
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --native-only --riscv-only \
     "$refine" "$out/ada/reference" "$out/native"
 ```
 
@@ -1845,7 +1849,7 @@ Use the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
 and give the comparison a new output directory.
 
 ```sh
-LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --rv64-only \
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --native-only --rv64-only \
     "$refine" "$out/ada/reference" "$out/rv64"
 ```
 
@@ -1929,7 +1933,7 @@ Run the build steps in [the C comparison](#risc-v-and-cortex-m-c-abi-plans)
 above, then run this from the same shell.
 
 ```sh
-LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --cortex-only \
+LANDIN_BUILD_MODE=release python3 compiler/landin/compare.py --native-only --cortex-only \
     "$refine" "$out/ada/reference" "$out/cortex"
 ```
 
