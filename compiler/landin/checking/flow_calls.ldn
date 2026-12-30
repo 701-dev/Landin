@@ -301,10 +301,21 @@ call_origins: (w: table, ret: usize, ordered: usize, state: usize) -> (result: u
         source: usize = source_clause(w, ret, f.site)
         if source <> 0 then
             mut refs: usize = f.source
+            kind := w.rows[w.rows[f.place].typed].kind
+            aggregate := kind == nominal or kind == fixed_array
             if w.store.items[source - 1].held <> 0 then
-                refs = try held_origins(w, refs, state)
+                refs = try held_origins(w, refs, state, aggregate)
             elsif w.store.items[f.tag - 1].convention == 1 then
-                refs = try merge_facts(w, refs, try backing(w, f.place, f.field))
+                storage := try backing(w, f.place, f.field)
+                root := place_root(w, f.place)
+                if aggregate and root <> 0 and w.store.items[root - 1].kind == syntax.k_binding and not module_place(w, root) then
+                    --  This view lends the local container's storage.
+                    --  A write through it updates the container, not
+                    --  each reference that its elements already hold.
+                    refs = storage
+                else
+                    refs = try merge_facts(w, refs, storage)
+                end if
                 if place_root(w, f.place) == 0 then
                     refs = try push_fact(w, refs, loan_ref, 0, loan_path(w, f.place), 0)
                 end if

@@ -416,7 +416,7 @@ flow_read: (w: table, located: edge, key: usize) -> (e: edge) ! syntax.no_room =
             end if
         end if
     else
-        e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state))
+        e.value = try merge_facts(w, e.value, try held_origins(w, e.value, e.state, false))
         e.value = try projected(w, e.value)
         e.value = try push_fact(w, e.value, loan_ref, 0, loan_path(w, key), 0)
     end if
@@ -456,6 +456,19 @@ flow_node: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_room =
     e = try flow_operation(w, before, key)
     return when e.value <= 1
     mut id: usize = w.rows[key].typed
+    --  A public alias does not expose a private record's fields.
+    --  Access checking owns the refusal. No well-formed record
+    --  value carries those field origins beyond the literal.
+    if w.store.items[key - 1].kind == syntax.k_struct_literal and w.rows[id].kind == nominal then
+        owner := w.rows[id].owner
+        if owner <> 0 and lenof w.owners <> 0 then
+            decl := w.declarations[owner - 1]
+            if decl.exported == 0 and w.owners[decl.source - 1].owner <> w.owners[w.rows[key].source - 1].owner then
+                e.value = try push_fact(w, 0, invalid_ref, 0, 0, 0)
+                return
+            end if
+        end if
+    end if
     if w.rows[key].readonly_view <> 0 then
         id = w.rows[key].readonly_view
     end if
@@ -501,6 +514,12 @@ flow_operation: (w: table, before: edge, key: usize) -> (e: edge) ! syntax.no_ro
             --  Suppress follow-on unassigned reads without reviving a
             --  consumed place or replacing its loans.
             e.state = try note_assignment(w, e.state, part)
+            root := place_root(w, part)
+            if root <> 0 and e.state <> 0 then
+                --  An ill-typed write supplies no evidence for or
+                --  against the sources declared by a named result.
+                e.state = try push_fact(w, e.state, invalid_ref, root, 0, rhs)
+            end if
             return
         end if
         dest: usize = e.value
