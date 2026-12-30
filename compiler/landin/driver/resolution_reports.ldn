@@ -307,12 +307,33 @@ unresolved_heads: (cfg: modules.request, data: resolution.table) -> none ! failu
             id := try syntax.slot(cfg.store, tree, i, 1)
             continue when id == 0
             key := tree.start + id - 1
-            continue when data.nodes[key].deferred == 0
+            scope := data.nodes[key].deferred
+            continue when scope == 0
+            --  Conformance checking owns an unknown represented type.
+            continue when data.scopes[scope - 1].kind == 6 and node.kind == syntax.k_type_application
             head := cfg.store.items[key]
             continue when head.kind <> syntax.k_type_reference or head.name == 0
             word := try scanning.spelling(cfg.names, head.name)
             continue when resolution.scalar(word) or modules.among(word, "utf8 utf16 cstring")
             try modules.report(cfg.g, 201, tree.source, modules.anchor(head), 0, head)
+        end for
+    end for
+    --  If an application prevents checking, still diagnose the bare
+    --  names deferred alongside it in routine signatures.
+    return when cfg.g.used[0].errors == 0
+    for tree in cfg.store.trees[0..<cfg.g.used[0].files] do
+        for key in tree.start..<tree.start + tree.nodes do
+            scope := data.nodes[key].deferred
+            continue when scope == 0 or data.scopes[scope - 1].kind <> 3
+            node := cfg.store.items[key]
+            continue when node.kind <> syntax.k_type_reference or node.name == 0
+            word := try scanning.spelling(cfg.names, node.name)
+            continue when resolution.scalar(word) or modules.among(word, "utf8 utf16 cstring f16 arena")
+            mut seen := false
+            for issue in cfg.g.reports[0..<cfg.g.used[0].reports] do
+                if issue.source == tree.source and issue.first == node.first then seen = true end if
+            end for
+            if not seen then try modules.report(cfg.g, 201, tree.source, node, 0, node) end if
         end for
     end for
 end unresolved_heads

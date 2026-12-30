@@ -109,6 +109,11 @@ public_operation: (w: checking.table, key: usize) -> (routine: usize, alias: usi
                 if w.store.items[part - 1].kind == syntax.k_type_formal then inc formals end if
             end for
             continue when formals <> 1
+            call_id := try syntax.enclosing(w.store, w.store.trees[w.rows[key].source - 1], key - w.store.trees[w.rows[key].source - 1].start)
+            if call_id <> 0 then
+                call := checking.node(w, w.store.trees[w.rows[key].source - 1].start + call_id)
+                continue when call.kind == syntax.k_call and w.store.items[fn - 1].slots <> call.slots + 4
+            end if
             for j in usize(4)..w.store.items[fn - 1].slots do
                 formal := checking.child(w, fn, j)
                 continue when w.store.items[formal - 1].kind <> syntax.k_type_formal

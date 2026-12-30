@@ -60,7 +60,7 @@ old_order: (w: checking.table, key: usize) -> (rule: usize) ! failure =
     end for
     if call.slots == 3 then
         if shapes[0] == checking.nominal and shapes[1] == checking.slice and try library_decl(w, index, "core/random", "shuffle") then rule = 1 end if
-    elsif shapes[0] == checking.nominal and shapes[1] > 0 and shapes[1] <= 12 and shapes[2] == checking.nominal then
+    elsif shapes[0] == checking.nominal and (shapes[1] == 1 or (shapes[1] >= 6 and shapes[1] <= 17)) and shapes[2] == checking.nominal then
         if try library_decl(w, index, "core/mem", "transfer") then rule = 2 end if
     elsif shapes[1] == checking.slice and shapes[2] == checking.erased_type then
         if try library_decl(w, index, "core/fibre/stacks", "round_over") then rule = 3
@@ -75,6 +75,10 @@ end old_order
 --  at the call and leave diagnostics outside the moved positions alone.
 order_reports: (w: checking.table, source: usize, key: usize) -> none ! failure =
     call := checking.node(w, key)
+    return when call.slots < 3 or call.slots > 4
+    callee := checking.node(w, checking.child(w, key, 1))
+    return when callee.kind <> syntax.k_member_selection
+    return when not modules.among(try scanning.spelling(w.names, callee.name), "shuffle transfer round_over network_over_turns make_temporary")
     mut found := false
     mut count: usize = 0
     for i in usize(0)..<w.count[0] do
@@ -199,7 +203,17 @@ library_report: (w: checking.table, issue: modules.issue, o: hosted.output) -> (
     handled = false
     return when issue.code <> 308 and issue.code <> 327 and issue.code <> 338 and issue.code <> 696
     tree := w.store.trees[issue.source - 1]
-    id := module_site(w.store, tree, issue)
+    mut id := module_site(w.store, tree, issue)
+    if issue.code == 696 then
+        --  A call used as a statement shares its full span with the statement.
+        for j in usize(1)..tree.nodes do
+            node := w.store.items[tree.start + j - 1]
+            if node.kind == syntax.k_call and node.first == issue.first and node.limit == issue.limit then
+                id = j
+                break
+            end if
+        end for
+    end if
     return when id == 0
     key := tree.start + id
     snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, issue.source)
