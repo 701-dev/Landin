@@ -73,6 +73,13 @@ def cases():
         yield 'fmt-' + name, ['fmt', *args], simple, 2
     yield 'compile-check', ['compile', '--check', 'main.ldn'], simple, 2
     yield 'check-stdout', ['check', '--stdout', 'main.ldn'], simple, 2
+    for name, tail, expected in (
+            ('identify', ['--identify'], 0), ('compile', ['compile'], 2),
+            ('source', ['main.ldn'], 2), ('json', ['--diagnostics=json', 'compile'], 2),
+            ('version', ['--version'], 2), ('alone', [], 2)):
+        yield 'placement-' + name, ['--target=synthetic-32', *tail], simple, expected
+    yield 'placement-output', ['-o', 'out', 'check'], simple, 2
+    yield 'placement-quoted', ['--emit=asm', "one's file.ldn"], simple, 2
     yield 'before-unknown', ['--target=synthetic-32', '--wat'], simple, 2
     yield 'before-value', ['--root', 'missing', '--emit=invalid'], simple, 2
     yield 'before-repeat', ['--optimize=none', '--optimize=speed'], simple, 2
