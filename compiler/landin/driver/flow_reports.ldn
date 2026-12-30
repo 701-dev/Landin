@@ -723,24 +723,26 @@ missing_fields: (w: checking.table, issue: modules.issue, errors: hosted.output,
     end if
 end missing_fields
 
-traversal_report: (w: checking.table, issue: modules.issue, errors: hosted.output, id: usize, count: usize) -> none ! failure =
+traversal_report: (w: checking.table, issue: modules.issue, errors: hosted.output, id: usize, detail: usize) -> none ! failure =
     source := w.rows[id]
-    if id == 0 then
+    if id == 0 and detail > 1 then
+        try hosted.append(errors, "this type has more than one iterable Cur and Item pair")
+        try flow_labels(w, issue, errors, "the loop that traverses it", "D180: a traversal source selects one exact iterable conformance without declaration-order precedence")
+    elsif id == 0 then
         try hosted.append(errors, "a range traversal starts with an integer")
         try flow_labels(w, issue, errors, "this for loop", "[1150]: `a..<b` and `a..b` are integer ranges")
     elsif source.kind == checking.pointer then
         try hosted.append(errors, "this traverses a pointer, and only the exact `cstring` view has text traversal")
         try flow_labels(w, issue, errors, "this for loop", "D184: an ordinary pointer does not inherit [0600]'s iterable conformance")
-    elsif count > 1 then
-        try hosted.append(errors, "this type has more than one iterable Cur and Item pair")
-        try flow_labels(w, issue, errors, "the loop that traverses it", "D180: a traversal source selects one exact iterable conformance without declaration-order precedence")
     elsif source.owner <> 0 and (source.kind == checking.nominal or source.kind == checking.erased_type) then
         try hosted.append(errors, "`")
         try hosted.append(errors, flow_name(w, checking.declared(w, source.owner)))
-        if count == 1 then
+        if detail <> 0 then
             try hosted.append(errors, "` has no conformance to core/iter's `iterable`; `for` takes no other concept of that name")
             try flow_labels(w, issue, errors, "the loop that traverses it", "D1957: import core/iter and conform to `iter.iterable` in place of declaring one")
-            try hosted.append(errors, "\n  = help: write `iter.iterable`")
+            if checking.replaceable_iterable(w, detail) then
+                try hosted.append(errors, "\n  = help: write `iter.iterable`")
+            end if
         else
             try hosted.append(errors, "` has no [1320] iterable conformance")
             for unit in w.units do

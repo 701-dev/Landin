@@ -409,6 +409,16 @@ flow_read: (w: table, located: edge, key: usize) -> (e: edge) ! syntax.no_room =
                 end while
                 e.value = try result_origins(w, e.value, w.store.items[field - 1].name)
             end if
+            --  Reading an element held in place projects the stored
+            --  references. Taking its address still uses backing.
+            mut step := key
+            while path_parent(w, step) <> 0 do
+                if w.store.items[step - 1].kind == syntax.k_element_index then
+                    e.value = try held_origins(w, e.value, e.state, true)
+                    return
+                end if
+                step = path_parent(w, step)
+            end while
             --  Copying an erased descriptor out of a field keeps
             --  its backing origins but does not borrow its container.
             if w.rows[w.rows[key].typed].kind <> erased_type then

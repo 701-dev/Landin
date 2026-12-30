@@ -84,7 +84,10 @@ flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, act
             --  receiver, then at a later read of its named binding.
             --  Prefer the declaration when that read proves liveness.
             prior := w.contexts[i].secondary
-            if code == 315 and actual <> 0 and prior <> 0 and other <> 0 and w.store.items[other - 1].kind == syntax.k_binding and place_root(w, prior) == other and prior <> other then
+            if code == 315 and actual <> 0 and prior <> 0 and other <> 0
+              and w.rows[w.rows[prior].typed].kind == erased_type
+              and w.store.items[other - 1].kind == syntax.k_binding
+              and place_root(w, prior) == other and prior <> other then
                 binding := node(w, other)
                 w.issues[i].related = w.rows[other].source
                 w.issues[i].start = binding.first
