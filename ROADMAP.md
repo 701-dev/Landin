@@ -6800,7 +6800,7 @@ Gate 52913981966 passed.
 
 ### R37.374 — Project documentation
 
-Status: planned
+Status: active
 Depends on: R37.373
 
 Port doc using the project's module selection and configuration.
