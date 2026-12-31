@@ -1067,6 +1067,8 @@ Byte cursors, validated UTF-8 views, positions and searches inside them, trimmin
 | `text.split`, `text.split_scalar`, `text.fields`, `text.lines` | Walk the parts between separators, the fields between spaces, or the lines, in a `for` loop. |
 | `text.find_byte`, `text.find_bytes` and their kin | Search bytes that need not be text. |
 | `text.equal`, `text.equal_bytes` | Say whether two texts, or two byte strings that need not be text, are the same bytes. |
+| `text.join_path` | Join a base and child in a byte buffer. Slashes separate names. A leading slash on the child leaves the base in place. The join removes `.` and cancels `..` against a name without following links. |
+| `text.ascii_folded` | Map one byte from A through Z to its lowercase form and leave every other byte unchanged. |
 | `text.equal_ascii_caseless` and its kin | Compare with only A to Z folded, for an image that cannot carry `strings/unicode`. |
 | `text.encode` | Write a scalar's UTF-8 bytes into your buffer. |
 | `text.utf8_over`, `text.utf8_growing` | Make a builder that only ever holds UTF-8, over your buffer or growing from an allocator. |
