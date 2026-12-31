@@ -3154,6 +3154,39 @@ class Review(Clone):
         git(self.clone, "commit", "-q", "-m", "Add process.toml")
         git(self.clone, "push", "-q", "origin", "main")
 
+    def test_parallel_close_needs_clean_reviewed_changes_and_still_blocks_landing(self):
+        for name in (FIRST, SECOND):
+            status, out = self.item("start", name, "--no-commit")
+            self.assertEqual(status, 0, out)
+        self.assertEqual(self.item("batch", "form", "parallel",
+                                   "--integrator", "tester")[0], 0)
+        add = ("batch", "add", "parallel", FIRST, SECOND)
+        self.assertIn("no change to add", self.item(*add)[1])
+        for name in (FIRST, SECOND):
+            wt = Path(item.load(name)["worktree"])
+            (wt / name).write_text("implementation")
+            git(wt, "add", name)
+            git(wt, "commit", "-qm", name)
+            self.assertIn("needs a review", self.item(*add)[1])
+            status, out = self.item("review", name, "--commit", git(wt, "rev-parse", "HEAD"),
+                                    "--by", "reviewer", "--pass")
+            self.assertEqual(status, 0, out)
+        (wt / "unfinished").touch()
+        self.assertIn("clean worktree", self.item(*add)[1])
+        self.assertFalse(item.load("parallel")["batch"]["members"])
+        (wt / "unfinished").unlink()
+        status, out = self.item(*add)
+        self.assertEqual(status, 0, out)
+        batch = item.load("parallel")
+        self.assertEqual(len(batch["batch"]["members"]), 2)
+        commit = git(batch["worktree"], "rev-parse", "HEAD")
+        items, _ = item.roadmap_items(item.roadmap_at(commit, batch["worktree"]))
+        problems = item.batch_landing_problems(batch, commit, items, False)
+        for name in (FIRST, SECOND):
+            self.assertIn("close " + name, out)
+            self.assertIn("member %s is not complete" % name, " ".join(problems))
+            self.assertEqual(item.load(name)["in_batch"]["name"], "parallel")
+
     def test_member_cannot_carry_an_unreviewed_base_into_a_batch(self):
         status, out = self.item("start", "prior", "--work", "first")
         self.assertEqual(status, 0, out)
