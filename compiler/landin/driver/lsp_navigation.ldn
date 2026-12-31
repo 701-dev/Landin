@@ -1,0 +1,150 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+
+--  In offsetof there is no value expression to type. Follow the
+--  checked field types from the (possibly qualified) type at the root.
+selection_type: (w: checking.table, key: usize) -> (id: usize) =
+    id = 0
+    return when key == 0
+    id = w.rows[key].typed
+    return when id <> 0
+    bound := w.meanings[key - 1].bound
+    if bound > 0 then
+        id = w.rows[checking.declared(w, bound)].identity
+    elsif w.store.items[key - 1].kind == syntax.k_member_selection then
+        base := selection_type(w, checking.child(w, key, 1))
+        field := checking.field_named(w, base, w.store.items[key - 1].name)
+        if field > 0 then id = checking.field_type(w, base, field) end if
+    end if
+end selection_type
+
+declaration_at: (w: checking.table, key: usize) -> (decl: usize) =
+    n := checking.node(w, key)
+    meaning := w.meanings[key - 1]
+    decl = 0
+    if meaning.declared > 0 then decl = checking.declared(w, meaning.declared)
+    elsif meaning.bound > 0 then decl = checking.declared(w, meaning.bound)
+    elsif n.kind == syntax.k_field then decl = key
+    elsif n.kind == syntax.k_member_selection or n.kind == syntax.k_conformance_field then
+        owner := if n.kind == syntax.k_conformance_field then expression_parent(w, key) else key end if
+        return when owner == 0 or w.store.items[owner - 1].slots == 0
+        base := selection_type(w, checking.child(w, owner, 1))
+        decl = checking.field_named(w, base, n.name)
+    end if
+end declaration_at
+
+comment_before: (o: hosted.output, s: []u8, at: usize) -> none ! failure =
+    mut start := at
+    while start > 0 and (s[start - 1] == 32 or s[start - 1] == 9) do dec start end while
+    stop := start
+    while start > 0 and (s[start - 1] == 10 or s[start - 1] == 13) do
+        mut i := start - 1
+        if s[i] == 10 and i > 0 and s[i - 1] == 13 then dec i end if
+        while i > 0 and s[i - 1] <> 13 and s[i - 1] <> 10 do dec i end while
+        mut j := i
+        while j < start and (s[j] == 32 or s[j] == 9) do inc j end while
+        break when not begins(s[j..<start], "---")
+        start = i
+    end while
+    return when start == stop
+    try hosted.append(o, "\n")
+    while start < stop do
+        while start < stop and (s[start] == 32 or s[start] == 9) do inc start end while
+        start += 3
+        if start < stop and s[start] == 32 then inc start end if
+        mut end_at := start
+        while end_at < stop and s[end_at] <> 13 and s[end_at] <> 10 do inc end_at end while
+        try hosted.append(o, "\n")
+        try hosted.append(o, s[start..<end_at])
+        start = end_at + 1
+        if start < stop and s[end_at] == 13 and s[start] == 10 then inc start end if
+    end while
+end comment_before
+
+hover_body: (w: checking.table, source: usize, decl: usize, key: usize, o: hosted.output) -> none ! failure =
+    try hosted.append(o, "```landin\n")
+    if decl == 0 then
+        try evidence_type(w, source, w.rows[key].typed, o)
+        try hosted.append(o, "\n```")
+        return
+    end if
+    n := checking.node(w, decl)
+    snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[decl].source)
+    if n.kind >= syntax.k_function_declaration and n.kind <= syntax.k_concept_declaration then
+        mut end_at := n.first
+        while end_at < n.limit and snap.text[end_at] <> 10 and snap.text[end_at] <> 13 do inc end_at end while
+        while end_at > n.first and (snap.text[end_at - 1] == 32 or snap.text[end_at - 1] == 9 or snap.text[end_at - 1] == 61) do dec end_at end while
+        try hosted.append(o, snap.text[n.first..<end_at])
+    else
+        try hosted.append(o, snap.text[n.anchor..<n.after])
+        try hosted.append(o, ": ")
+        mut id := w.rows[decl].identity
+        if id == 0 then id = w.rows[key].typed end if
+        --  Resolution alone can bind an arm name whose match subject
+        --  has no type. A diagnostic placeholder is not a hover type.
+        if id == 0 or w.rows[id].kind == 0 then
+            o.used[0] = 0
+            return
+        end if
+        try evidence_type(w, source, id, o)
+    end if
+    try hosted.append(o, "\n```")
+    try comment_before(o, snap.text, n.first)
+end hover_body
+
+navigate: (a: editor_analysis, w: checking.table) -> none ! failure =
+    o := a.answer
+    e := a.view.state
+    at := a.part.first
+    definition := modules.same(a.method, "textDocument/definition")
+    for source in usize(1)..lenof w.slots do
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source)
+        continue when not same_path(a.view.disk, snap.name, doc_path(e, a.view.preferred))
+        tree := w.store.trees[source - 1]
+        mut decl: usize = 0
+        mut key: usize = 0
+        mut span: sources.span = (first: 0, limit: lenof snap.text)
+        for i in tree.start + 1..tree.start + tree.nodes do
+            n := checking.node(w, i)
+            continue when w.rows[i].source == 0 or at < n.first or at >= n.limit
+            if n.name <> 0 and at >= n.anchor and at < n.after then
+                found := declaration_at(w, i)
+                if found > 0 and (definition or n.kind <> syntax.k_member_selection or w.rows[i].typed == 0 or w.meanings[i - 1].bound <> 0) then
+                    decl = found
+                    key = i
+                    span = (first: n.anchor, limit: n.after)
+                    break
+                end if
+            end if
+            if w.rows[i].typed > 0 and n.kind >= syntax.k_labeled_application and n.kind <= syntax.k_logical_or and n.limit - n.first <= span.limit - span.first then
+                key = i
+                span = (first: n.first, limit: n.limit)
+            end if
+        end for
+        if definition then
+            return when decl == 0
+            d := checking.node(w, decl)
+            other := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[decl].source)
+            try hosted.append(o, "{\"uri\":")
+            try editor_uri(o, a, other.name)
+            try hosted.append(o, ",\"range\":")
+            try write_range(o, other.text, d.anchor, d.after, e.bytes)
+        else
+            return when key == 0
+            mut bytes: [65536]u8 = zeroed
+            mut used: [1]usize = zeroed
+            body: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+            try hover_body(w, source, decl, key, body)
+            return when used[0] == 0
+            try hosted.append(o, "{\"contents\":{\"kind\":\"markdown\",\"value\":")
+            try json_text(o, bytes[0..<used[0]])
+            try hosted.append(o, "},\"range\":")
+            try write_range(o, snap.text, span.first, span.limit, e.bytes)
+        end if
+        try hosted.append(o, "}")
+        return
+    end for
+end navigate

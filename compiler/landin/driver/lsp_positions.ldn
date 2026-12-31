@@ -1,0 +1,147 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import core/data
+import core/text/locations
+import core/text/scanning
+
+cursor_place: type = struct
+    line: usize
+    column: usize
+end cursor_place
+
+read_place: (m: ptr data.tree, at: usize) -> (p: cursor_place) ! invalid =
+    line := member(m, at, "line")
+    col := member(m, at, "character")
+    fail invalid when not has_kind(m, line, data.unsigned) or not has_kind(m, col, data.unsigned)
+    fail invalid when number_at(m, line) > 2147483647 or number_at(m, col) > 2147483647
+    p = (line: usize(number_at(m, line)), column: usize(number_at(m, col)))
+end read_place
+
+--  Walk whole scalars in both directions. A cursor in a surrogate
+--  pair or UTF-8 sequence belongs at the beginning of that scalar.
+advance_place: (s: []u8, inout at: usize, inout p: cursor_place, bytes: bool) -> none =
+    c := s[at]
+    if c == 10 or c == 13 then
+        inc at
+        if c == 13 and at < lenof s and s[at] == 10 then inc at end if
+        inc p.line
+        p.column = 0
+    else
+        mut width := scanning.width(s, at)
+        if width == 0 then width = 1 end if
+        p.column += if bytes then width elsif width == 4 then 2 else 1 end if
+        at += width
+    end if
+end advance_place
+
+byte_at: (s: []u8, wanted: cursor_place, bytes: bool) -> (at: usize) =
+    mut p: cursor_place = zeroed
+    at = 0
+    while at < lenof s do
+        previous := at
+        try_next: bool = p.line < wanted.line or (p.line == wanted.line and p.column < wanted.column)
+        return when not try_next
+        advance_place(s, at, p, bytes)
+        if p.line > wanted.line or (p.line == wanted.line and p.column > wanted.column) then
+            at = previous
+            return
+        end if
+    end while
+end byte_at
+
+read_range: (m: ptr data.tree, at: usize, s: []u8, bytes: bool) -> (part: sources.span) ! invalid =
+    a := try read_place(m, member(m, at, "start"))
+    b := try read_place(m, member(m, at, "end"))
+    fail invalid when b.line < a.line or (b.line == a.line and b.column < a.column)
+    part = (first: byte_at(s, a, bytes), limit: byte_at(s, b, bytes))
+end read_range
+
+advance_to: (s: []u8, offset: usize, bytes: bool, inout at: usize, inout p: cursor_place) -> none =
+    while at < offset and at < lenof s do
+        old := p
+        advance_place(s, at, p, bytes)
+        if at > offset then p = old end if
+    end while
+end advance_to
+
+write_place: (o: hosted.output, p: cursor_place) -> none ! failure =
+    try hosted.append(o, "{\"line\":")
+    try hosted.decimal(o, u128(p.line))
+    try hosted.append(o, ",\"character\":")
+    try hosted.decimal(o, u128(p.column))
+    try hosted.append(o, "}")
+end write_place
+
+range_json: (o: hosted.output, first: cursor_place, limit: cursor_place) -> none ! failure =
+    try hosted.append(o, "{\"start\":")
+    try write_place(o, first)
+    try hosted.append(o, ",\"end\":")
+    try write_place(o, limit)
+    try hosted.append(o, "}")
+end range_json
+
+write_range: (o: hosted.output, s: []u8, first: usize, limit: usize, bytes: bool) -> none ! failure =
+    mut at: usize = 0
+    mut p: cursor_place = zeroed
+    advance_to(s, first, bytes, at, p)
+    start := p
+    advance_to(s, limit, bytes, at, p)
+    try range_json(o, start, p)
+end write_range
+
+write_edit: (o: hosted.output, s: []u8, first: usize, limit: usize, bytes: bool, value: []u8) -> none ! failure =
+    try hosted.append(o, "{\"range\":")
+    try write_range(o, s, first, limit, bytes)
+    try hosted.append(o, ",\"newText\":")
+    try json_text(o, value)
+    try hosted.append(o, "}")
+end write_edit
+
+after_space: (s: []u8, start: usize) -> (at: usize) =
+    at = start
+    while at < lenof s and (s[at] == 32 or s[at] == 9 or s[at] == 10 or s[at] == 13) do inc at end while
+end after_space
+
+layout_edits: (host: context, path: []u8, s: []u8, bytes: bool, o: hosted.output) -> none ! failure =
+    n := (locations.index_lines(s, format_lines) else begin fail invalid end)
+    snap: sources.snapshot = (id: 1, name: path, text: s, starts: format_lines[0..<n])
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: laid_out[0..<lenof laid_out], used: used[0..<1])
+    if not try format_parse(snap, "", false, out, host.errors) then
+        try hosted.append(o, "null")
+        return
+    end if
+    formatted := laid_out[0..<used[0]]
+    second: sources.snapshot = (id: 1, name: path, text: formatted, starts: [])
+    fail invalid when not try format_parse(second, s, true, out, host.errors)
+    try hosted.append(o, "[")
+    mut a: usize = 0
+    mut b: usize = 0
+    --  Formatting edits arrive in order. Never rescan the document
+    --  from its beginning to locate each successive gap.
+    mut at: usize = 0
+    mut p: cursor_place = zeroed
+    mut prior := false
+    while a < lenof s or b < lenof formatted do
+        x := after_space(s, a)
+        y := after_space(formatted, b)
+        if not modules.same(s[a..<x], formatted[b..<y]) then
+            if prior then try hosted.append(o, ",") end if
+            prior = true
+            advance_to(s, a, bytes, at, p)
+            first := p
+            advance_to(s, x, bytes, at, p)
+            try hosted.append(o, "{\"range\":")
+            try range_json(o, first, p)
+            try hosted.append(o, ",\"newText\":")
+            try json_text(o, formatted[b..<y])
+            try hosted.append(o, "}")
+        end if
+        break when x == lenof s and y == lenof formatted
+        fail invalid when x == lenof s or y == lenof formatted or s[x] <> formatted[y]
+        a = x + 1
+        b = y + 1
+    end while
+    try hosted.append(o, "]")
+end layout_edits

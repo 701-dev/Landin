@@ -229,6 +229,17 @@ visit_concept: (w: table, decl: usize) -> none ! syntax.no_room =
             formal := w.store.items[part - 1].kind == syntax.k_type_formal
             if formal <> (pass == 2) then continue end if
             if formal then part = child(w, part, 1) end if
+            --  Concept signatures describe a requirement even before a
+            --  conformance substitutes concrete types for its formals.
+            if part <> 0 and w.store.items[part - 1].kind == syntax.k_concept_entry then
+                results := child(w, part, 1)
+                if results <> 0 then
+                    for k in usize(1)..w.store.items[results - 1].slots do
+                        result := child(w, results, k)
+                        if not try valid_sources(w, result) then w.rows[body].invalid = 1 end if
+                    end for
+                end if
+            end if
             if not parent_reference(w, part) then continue end if
             index := w.meanings[part - 1].bound
             if index == 0 or w.declarations[index - 1].sort <> 3 then continue end if

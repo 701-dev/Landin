@@ -261,7 +261,7 @@ report_ordered: (w: table, code: usize, key: usize, other: usize, short: bool, b
     --  The literal check and the image fold can both find the same
     --  impossible operand. A cycle can legitimately have two reports.
     --  Each reachable normal exit violates the same noreturn contract.
-    if code == 343 or ((code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0)) then
+    if code == 339 or code == 343 or ((code == 300 or code == 306) and (w.rows[key].visited <> 0 or w.rows[key].typed <> 0)) then
         mut prior: usize = 0
         while prior < n do
             seen: modules.issue = w.issues[prior]

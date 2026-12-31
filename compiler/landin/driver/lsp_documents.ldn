@@ -1,0 +1,260 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/cmp
+import core/data
+import core/mem
+import core/text/paths
+import strings/url
+
+--  Document identities are URIs. Module identities are entry paths.
+--  Neither is a host file identity, which can change during a session.
+document: type = struct
+    uri: sources.span
+    path: sources.span
+    text: sources.span
+    version: i64
+    group: usize
+    standalone: bool
+    active: bool
+end document
+
+dependency: type = struct
+    name: sources.span
+    directory: bool
+    published: bool
+    current: bool
+end dependency
+
+publication_set: type = struct
+    names: [65536]u8
+    entries: [1024]dependency
+    count: usize
+    used: usize
+    stale: bool
+    failed: bool
+end publication_set
+
+editor: type = struct
+    docs: []mut document
+    groups: []mut publication_set
+    held: hosted.output
+    config: hosted.output
+    roots: []mut sources.span
+    settings: []mut sources.span
+    warned: []mut bool
+    folders: usize
+    options: usize
+    firmware: sources.span
+    target: []u8
+    level: []u8
+    bytes: bool
+    registered: bool
+    started: bool
+    stopping: bool
+end editor
+
+portion: (s: []u8, part: sources.span) -> (value: []u8 from s) =
+    value = s[part.first..<part.limit]
+end portion
+
+keep_bytes: (o: hosted.output, s: []u8) -> (part: sources.span) ! failure =
+    part.first = o.used[0]
+    try hosted.append(o, s)
+    part.limit = o.used[0]
+end keep_bytes
+
+file_path: (uri: []u8, into: []mut u8, root: bool) -> (n: usize) =
+    n = 0
+    mut start: usize = 7
+    if begins(uri, "file://localhost/") then start = 16
+    elsif not begins(uri, "file:///") then return end if
+    for b in uri do return when b == 35 or b == 63 end for
+    size := (url.decode(uri[start..<lenof uri], into) else begin return end)
+    return when size == 0 or mem.find(into[0..<size], 0) < size
+    mut i: usize = 0
+    while i < size do
+        stop := i + mem.find(into[i..<size], 47)
+        return when modules.same(into[i..<stop], ".") or modules.same(into[i..<stop], "..")
+        i = stop + 1
+    end while
+    if root then n = lenof paths.trimmed(into[0..<size])
+    elsif into[size - 1] <> 47 then n = size end if
+end file_path
+
+file_uri: (o: hosted.output, path: []u8) -> none ! failure =
+    try hosted.append(o, "file://")
+    mut at: usize = 0
+    while at < lenof path do
+        if path[at] == 47 then
+            try hosted.append(o, "/")
+            inc at
+        else
+            last := at + mem.find(path[at..<lenof path], 47)
+            n := (url.encode(path[at..<last], o.bytes[o.used[0]..<lenof o.bytes]) else begin fail syntax.no_room end)
+            o.used[0] += n
+            at = last
+        end if
+    end while
+end file_uri
+
+doc_uri: (e: editor, id: usize) -> (s: []u8 from e) =
+    s = portion(e.held.bytes, e.docs[id].uri)
+end doc_uri
+
+doc_path: (e: editor, id: usize) -> (s: []u8 from e) =
+    s = portion(e.held.bytes, e.docs[id].path)
+end doc_path
+
+doc_text: (e: editor, id: usize) -> (s: []u8 from e) =
+    s = portion(e.held.bytes, e.docs[id].text)
+end doc_text
+
+entry_path: (e: editor, id: usize) -> (s: []u8 from e) =
+    s = doc_path(e, id)
+    if not e.docs[id].standalone then s = paths.parent(s) end if
+end entry_path
+
+lookup_uri: (e: editor, uri: []u8) -> (id: usize) =
+    id = 0
+    while id < lenof e.docs do
+        return when e.docs[id].active and modules.same(doc_uri(e, id), uri)
+        inc id
+    end while
+end lookup_uri
+
+same_path: (fs: any files.filesystem, a: []u8, b: []u8) -> (yes: bool) =
+    yes = modules.same(a, b)
+    return when yes
+    mut empty: [1]u8 = zeroed
+    answer := fs.request(files.same_file, a, b, 0, empty[0..<0])
+    yes = answer.status == files.ok and answer.flag
+end same_path
+
+lookup_path: (fs: any files.filesystem, e: editor, path: []u8, preferred: usize) -> (id: usize) =
+    id = preferred
+    return when preferred < lenof e.docs and e.docs[id].active and same_path(fs, path, doc_path(e, id))
+    id = lenof e.docs
+    for i in usize(0)..<lenof e.docs do
+        if e.docs[i].active and same_path(fs, path, doc_path(e, i)) and
+          (id == lenof e.docs or cmp.compare(doc_uri(e, i), doc_uri(e, id)) == cmp.less) then id = i end if
+    end for
+end lookup_path
+
+write_uri: (o: hosted.output, fs: any files.filesystem, e: editor, path: []u8, preferred: usize) -> none ! failure =
+    id := lookup_path(fs, e, path, preferred)
+    if id < lenof e.docs then try json_text(o, doc_uri(e, id))
+    else
+        try hosted.append(o, "\"")
+        try file_uri(o, path)
+        try hosted.append(o, "\"")
+    end if
+end write_uri
+
+--  The packed buffer holds only live documents. Move a suffix once
+--  per notification, after all edits in that notification succeeded.
+replace_span: (e: editor, old: sources.span, value: []u8) -> none ! failure =
+    o := e.held
+    tail := o.used[0] - old.limit
+    fail syntax.no_room when lenof value > lenof o.bytes - tail - old.first
+    after := old.first + lenof value
+    mem.copy(o.bytes[after..<after + tail], o.bytes[old.limit..<o.used[0]]) else (err) _ = err fail invalid end
+    mem.copy(o.bytes[old.first..<after], value) else (err) _ = err fail invalid end
+    o.used[0] = after + tail
+    for i in usize(0)..<lenof e.docs do
+        continue when not e.docs[i].active or e.docs[i].uri.first < old.limit
+        mut d := e.docs[i]
+        d.uri.first = d.uri.first - old.limit + after
+        d.uri.limit = d.uri.limit - old.limit + after
+        d.path.first = d.path.first - old.limit + after
+        d.path.limit = d.path.limit - old.limit + after
+        d.text.first = d.text.first - old.limit + after
+        d.text.limit = d.text.limit - old.limit + after
+        e.docs[i] = d
+    end for
+end replace_span
+
+open_document: (e: editor, uri: []u8, s: []u8, version: i64) -> (id: usize) ! failure =
+    id = lookup_uri(e, uri)
+    if id < lenof e.docs then
+        try replace_span(e, e.docs[id].text, s)
+        e.docs[id].text.limit = e.docs[id].text.first + lenof s
+        e.docs[id].version = version
+        return
+    end if
+    id = 0
+    while id < lenof e.docs and e.docs[id].active do inc id end while
+    fail syntax.no_room when id == lenof e.docs
+    mut d: document = zeroed
+    d.version = version
+    d.uri = try keep_bytes(e.held, uri)
+    start := e.held.used[0]
+    n := file_path(uri, e.held.bytes[start..<lenof e.held.bytes], false)
+    d.standalone = e.folders == 0 or n == 0
+    if n == 0 then
+        try hosted.append(e.held, "/.landin-untitled/")
+        size := (url.encode(uri, e.held.bytes[e.held.used[0]..<lenof e.held.bytes]) else begin fail syntax.no_room end)
+        e.held.used[0] += size
+        try hosted.append(e.held, ".ldn")
+    else e.held.used[0] += n end if
+    d.path = (first: start, limit: e.held.used[0])
+    d.text = try keep_bytes(e.held, s)
+    e.docs[id] = d
+    mut taken: [256]bool = zeroed
+    mut group := lenof e.groups
+    for i in usize(0)..<lenof e.docs do
+        continue when not e.docs[i].active
+        taken[e.docs[i].group] = true
+        if modules.same(entry_path(e, i), entry_path(e, id)) then group = e.docs[i].group end if
+    end for
+    if group == lenof e.groups then
+        group = 0
+        while taken[group] do inc group end while
+    end if
+    e.docs[id].group = group
+    e.docs[id].active = true
+end open_document
+
+change_document: (e: editor, id: usize, m: ptr data.tree, changes: usize, version: i64, scratch: []mut u8)
+                 -> (changed: bool) ! failure =
+    changed = false
+    return when not has_kind(m, changes, data.list) or data.count_of(m, changes) == 0
+    mut n := lenof doc_text(e, id)
+    --  Commit a single splice directly. Stage a sequence so a malformed
+    --  later range cannot leave a partial edit in the document.
+    single := data.count_of(m, changes) == 1
+    if not single then
+        mem.copy(scratch, doc_text(e, id)) else (err) _ = err fail invalid end
+    end if
+    mut i := data.first(m, changes)
+    while i < data.after(m, changes) do
+        value := member(m, i, "text")
+        return when not has_kind(m, value, data.text)
+        s := word_at(m, value)
+        range := member(m, i, "range")
+        mut part: sources.span = (first: 0, limit: n)
+        if range <> data.unknown then
+            current := if single then doc_text(e, id) else scratch[0..<n] end if
+            part = (read_range(m, range, current, e.bytes) else begin return end)
+        end if
+        tail := n - part.limit
+        return when lenof s > lenof scratch - tail - part.first
+        if single then
+            start := e.docs[id].text.first
+            try replace_span(e, (first: start + part.first, limit: start + part.limit), s)
+            n = part.first + lenof s + tail
+            break
+        end if
+        after := part.first + lenof s
+        mem.copy(scratch[after..<after + tail], scratch[part.limit..<n]) else (err) _ = err return end
+        mem.copy(scratch[part.first..<after], s) else (err) _ = err return end
+        n = after + tail
+        i = data.after(m, i)
+    end while
+    if not single then try replace_span(e, e.docs[id].text, scratch[0..<n]) end if
+    e.docs[id].text.limit = e.docs[id].text.first + n
+    e.docs[id].version = version
+    changed = true
+end change_document

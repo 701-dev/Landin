@@ -166,20 +166,24 @@ public vector_address: (p: profile) -> (value: u64) =
 end vector_address
 
 admits: (p: profile, slot: usize) -> (yes: bool) =
-    if p.cpu == c3 then
+    yes = slot_allowed(p.cpu, p.interrupts, slot)
+end admits
+
+public slot_allowed: (cpu: usize, interrupts: []bool, slot: usize) -> (yes: bool) =
+    if cpu == c3 then
         yes = slot > 0 and slot <= 31
-    elsif p.cpu == c5 then
+    elsif cpu == c5 then
         yes = slot >= 16 and slot <= 47
-    elsif p.cpu == e31 then
+    elsif cpu == e31 then
         yes = slot == 3 or slot == 7 or slot == 11
     elsif slot >= 16 then
-        yes = p.interrupts[slot]
-    elsif p.cpu == hazard3 then
+        yes = slot < lenof interrupts and interrupts[slot]
+    elsif cpu == hazard3 then
         yes = slot == 3 or slot == 7
     else
-        yes = slot == 2 or slot == 3 or slot == 11 or slot == 14 or slot == 15 or (p.cpu >= m3 and ((slot >= 4 and slot <= 6) or slot == 12)) or (p.cpu == m33 and slot == 7)
+        yes = slot == 2 or slot == 3 or slot == 11 or slot == 14 or slot == 15 or (cpu >= m3 and ((slot >= 4 and slot <= 6) or slot == 12)) or (cpu == m33 and slot == 7)
     end if
-end admits
+end slot_allowed
 
 public handler: type = struct
     symbol: []u8

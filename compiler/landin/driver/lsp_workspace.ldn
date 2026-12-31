@@ -1,0 +1,243 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/cmp
+import core/mem
+import core/text/paths
+
+overlay: type = struct
+    disk: any files.filesystem
+    state: editor
+    preferred: usize
+end overlay
+
+beneath: (name: []u8, directory: []u8) -> (yes: bool) =
+    yes = lenof name > lenof directory and begins(name, directory) and
+        (lenof directory == 1 or name[lenof directory] == 47)
+end beneath
+
+overlay_request: (self: overlay, op: files.operation, path: []u8, other: []u8,
+                  token: i32, into: []mut u8) -> (reply: files.reply) =
+    e := self.state
+    if op == files.snapshot then
+        id := lookup_path(self.disk, e, path, self.preferred)
+        if id < lenof e.docs then
+            reply = zeroed
+            files.put(reply, into, doc_text(e, id))
+            return
+        end if
+    end if
+    reply = self.disk.request(op, path, other, token, into)
+    return when op <> files.list and op <> files.directory
+    return when op == files.directory and reply.flag
+    for i in usize(0)..<lenof e.docs do
+        continue when not e.docs[i].active or e.docs[i].standalone
+        name := doc_path(e, i)
+        mut start := lenof path
+        if beneath(name, path) then
+            if start > 1 then inc start end if
+        elsif same_path(self.disk, paths.parent(name), path) then start = files.split(name)
+        else continue end if
+        if op == files.directory then
+            reply = zeroed
+            reply.flag = true
+            return
+        end if
+        if reply.status == files.missing then reply = zeroed end if
+        stop := start + mem.find(name[start..<lenof name], 47)
+        files.include(reply, into, name[start..<stop])
+    end for
+end overlay_request
+
+overlay is files.filesystem (request: overlay_request)
+
+--  Keep publication ownership distinct from watches on directories
+--  searched for an import, including a failed earlier search.
+remember_dependency: (inout group: publication_set, path: []u8, directory: bool) -> none ! failure =
+    mut at: usize = 0
+    while at < group.count do
+        item := group.entries[at]
+        order := cmp.compare(portion(group.names, item.name), path)
+        if order == cmp.equal then
+            group.entries[at].current = true
+            return
+        end if
+        break when order == cmp.greater
+        inc at
+    end while
+    fail syntax.no_room when group.count == lenof group.entries
+    mem.copy(group.names[group.used..<lenof group.names], path) else begin fail syntax.no_room end
+    mut i := group.count
+    while i > at do group.entries[i] = group.entries[i - 1] dec i end while
+    group.entries[at] = (name: (first: group.used, limit: group.used + lenof path), directory: directory,
+                         published: false, current: true)
+    group.used += lenof path
+    inc group.count
+end remember_dependency
+
+mark_changed: (fs: any files.filesystem, e: editor, path: []u8) -> none =
+    for g in usize(0)..<lenof e.groups do
+        continue when e.groups[g].stale
+        for item in e.groups[g].entries[0..<e.groups[g].count] do
+            name := portion(e.groups[g].names, item.name)
+            if beneath(name, path) or same_path(fs, name, path) or
+              (item.directory and same_path(fs, name, paths.parent(path))) then
+                e.groups[g].stale = true
+                break
+            end if
+        end for
+    end for
+end mark_changed
+
+publication_start: (host: context) -> none ! failure =
+    try hosted.append(host.output, "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":")
+end publication_start
+
+clear_uri: (host: context, uri: []u8) -> none ! failure =
+    try publication_start(host)
+    try json_text(host.output, uri)
+    try hosted.append(host.output, ",\"diagnostics\":[]}}")
+    try send_frame(host)
+end clear_uri
+
+release_path: (host: context, e: editor, owner: usize, path: []u8) -> none ! failure =
+    mut shared := false
+    for g in usize(0)..<lenof e.groups do
+        continue when g == owner
+        for item in e.groups[g].entries[0..<e.groups[g].count] do
+            if item.published and modules.same(path, portion(e.groups[g].names, item.name)) then
+                e.groups[g].stale = true
+                shared = true
+            end if
+        end for
+    end for
+    return when shared
+    try publication_start(host)
+    try write_uri(host.output, host.fs, e, path, lenof e.docs)
+    try hosted.append(host.output, ",\"diagnostics\":[]}}")
+    try send_frame(host)
+end release_path
+
+close_document: (host: context, e: editor, id: usize) -> none ! failure =
+    d := e.docs[id]
+    g := d.group
+    e.docs[id].active = false
+    mark_changed(host.fs, e, doc_path(e, id))
+    mut other := false
+    for doc in e.docs do
+        if doc.active and doc.group == g then other = true end if
+    end for
+    mut cleared := false
+    if not other then
+        for item in e.groups[g].entries[0..<e.groups[g].count] do
+            continue when not item.published
+            path := portion(e.groups[g].names, item.name)
+            if same_path(host.fs, path, doc_path(e, id)) then
+                if not cleared then try clear_uri(host, doc_uri(e, id)) end if
+                cleared = true
+            else try release_path(host, e, g, path) end if
+        end for
+        e.groups[g].count = 0
+        e.groups[g].used = 0
+    end if
+    e.groups[g].failed = false
+    e.groups[g].stale = other
+    if not cleared then try clear_uri(host, doc_uri(e, id)) end if
+    discard: sources.span = (first: d.uri.first, limit: d.text.limit)
+    try replace_span(e, discard, "")
+end close_document
+
+--  Settle the union of all URI views before releasing any previous
+--  publication. Reset storage so that changes cannot accumulate names.
+settle: (host: context, e: editor, g: usize) -> none ! failure =
+    mut fresh: publication_set = zeroed
+    for item in e.groups[g].entries[0..<e.groups[g].count] do
+        path := portion(e.groups[g].names, item.name)
+        if item.current then
+            try remember_dependency(fresh, path, item.directory)
+            fresh.entries[fresh.count - 1].published = not item.directory
+            fresh.entries[fresh.count - 1].current = false
+        elsif item.published then try release_path(host, e, g, path) end if
+    end for
+    e.groups[g] = fresh
+end settle
+
+--  An analysis that outgrows the compiler must not end the session.
+--  Clear earlier findings, but keep the watches for the next edit.
+failed_analysis: (host: context, e: editor, id: usize, order: []usize) -> none ! failure =
+    g := e.docs[id].group
+    o := host.output
+    o.used[0] = 0
+    message := host.errors
+    message.used[0] = 0
+    try hosted.append(message, "refine: internal compiler defect analysing ")
+    try hosted.append(message, doc_uri(e, id))
+    try hosted.append(message, ": it exhausted the stack or the memory the server has")
+    text := message.bytes[0..<message.used[0]]
+    if not e.groups[g].failed then try tell_editor(host, false, text) end if
+    for j in usize(0)..<e.groups[g].count do
+        item := e.groups[g].entries[j]
+        if item.published then
+            path := portion(e.groups[g].names, item.name)
+            try release_path(host, e, g, path)
+        end if
+        e.groups[g].entries[j].published = false
+        e.groups[g].entries[j].current = false
+    end for
+    for i in order do
+        try publication_start(host)
+        try json_text(o, doc_uri(e, i))
+        if e.docs[i].version >= 0 then
+            try hosted.append(o, ",\"version\":")
+            try integer_json(o, e.docs[i].version)
+        end if
+        try hosted.append(o, ",\"diagnostics\":[{\"range\":")
+        try write_range(o, "", 0, 0, e.bytes)
+        try hosted.append(o, ",\"severity\":1,\"source\":\"refine\",\"message\":")
+        try json_text(o, text)
+        try hosted.append(o, "}]}}")
+        try send_frame(host)
+    end for
+    e.groups[g].failed = true
+    e.groups[g].stale = false
+    message.used[0] = 0
+end failed_analysis
+
+publish_stale: (host: context, r: request, e: editor) -> none ! failure =
+    loop do
+        mut id := lenof e.docs
+        for i in usize(0)..<lenof e.docs do
+            continue when not e.docs[i].active or not e.groups[e.docs[i].group].stale
+            if id == lenof e.docs or cmp.compare(entry_path(e, i), entry_path(e, id)) == cmp.less then id = i end if
+        end for
+        return when id == lenof e.docs
+        g := e.docs[id].group
+        mut order: [256]usize = zeroed
+        mut count: usize = 0
+        mut aliases := false
+        for i in usize(0)..<lenof e.docs do
+            continue when not e.docs[i].active or e.docs[i].group <> g
+            for other in order[0..<count] do
+                if modules.same(doc_path(e, other), doc_path(e, i)) then aliases = true end if
+            end for
+            mut j := count
+            while j > 0 and cmp.compare(doc_uri(e, i), doc_uri(e, order[j - 1])) == cmp.less do
+                order[j] = order[j - 1]
+                dec j
+            end while
+            order[j] = i
+            inc count
+        end for
+        for i in order[0..<count] do
+            analyze_document(host, r, e, i, "", zeroed) else (reason)
+                fail reason when reason == channel_failure
+                try failed_analysis(host, e, i, order[0..<count])
+                break
+            end
+            break when not aliases
+        end for
+        if e.groups[g].stale then try settle(host, e, g) end if
+    end loop
+end publish_stale

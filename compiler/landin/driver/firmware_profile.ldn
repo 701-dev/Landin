@@ -62,7 +62,7 @@ emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
         faults: faults[0..<1024], layout: layout[0..<lenof layout], declarations: declarations[0..<4096],
         issues: issues[0..<1024], path: scratch[0..<65536])
     operands: [1][]u8 = [root]
-    fs := try driver_inputs.discover(host.fs, work, w.names, operands, roots, r.library, "", "", slots, bytes, lines, entries, paths, objects, host.errors)
+    fs := try driver_inputs.discover(host.fs, work, w.names, operands, roots, r.library, "", "", slots, bytes, lines, entries, paths, objects, host.errors, [], [])
     for i in usize(0)..<lenof fs.slots do
         original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
         publication.protect(selected.protected, original.name, objects[i]) else begin fail syntax.no_room end
@@ -101,19 +101,7 @@ end region_index
 
 cortex_profile: (c: directive_context, d: device, regions: []mut firmware.region, slots: []mut bool)
                 -> (p: firmware.profile from regions, slots) ! failure =
-    count := try dimension(c, d.vectors, 1)
-    fail invalid when count < 16 or count > lenof slots
-    for site in d.interrupts[0..<d.irqs] do
-        irq := try dimension(c, site, 2)
-        fail invalid when irq >= count - 16
-        slots[irq + 16] = true
-    end for
-    mut cpu := firmware.m0
-    cores: [6][]u8 = ["cortex-m0", "cortex-m0plus", "cortex-m3", "cortex-m4", "cortex-m7", "cortex-m33"]
-    core := try field_text(c, d.core, 1)
-    for i in usize(0)..<lenof cores do
-        if modules.same(core, cores[i]) then cpu = i end if
-    end for
+    (cpu, count) := try cortex_vectors(c, d, slots)
     mut boot := firmware.vector_table
     kind := try field_text(c, d.boot, 1)
     if modules.same(kind, "rp2040-boot2") then boot = firmware.boot2
@@ -132,3 +120,19 @@ cortex_profile: (c: directive_context, d: device, regions: []mut firmware.region
         bss: try region_index(memory, try field_text(c, d.bss, 2)),
         stack: stack, reserved: reserved, ram: false, esp_memory: false)
 end cortex_profile
+
+cortex_vectors: (c: directive_context, d: device, slots: []mut bool) -> (cpu: usize, count: usize) ! failure =
+    count = try dimension(c, d.vectors, 1)
+    fail invalid when count < 16 or count > lenof slots
+    for site in d.interrupts[0..<d.irqs] do
+        irq := try dimension(c, site, 2)
+        fail invalid when irq >= count - 16
+        slots[irq + 16] = true
+    end for
+    cpu = firmware.m0
+    cores: [6][]u8 = ["cortex-m0", "cortex-m0plus", "cortex-m3", "cortex-m4", "cortex-m7", "cortex-m33"]
+    core := try field_text(c, d.core, 1)
+    for i in usize(0)..<lenof cores do
+        if modules.same(core, cores[i]) then cpu = i end if
+    end for
+end cortex_vectors
