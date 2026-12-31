@@ -1,0 +1,218 @@
+--  The two peers have independent sequence spaces. Private inquiries
+--  about a stop never take a sequence number on the editor side.
+import compiler/landin/processes
+import core/data
+import core/mem
+import core/text
+import core/vec
+
+relayed: type = struct
+    key: i64
+    original: i64
+    starting: bool
+    ending: bool
+end relayed
+
+take: (inout list: vec.list(relayed), key: i64) -> (found: bool, value: relayed) =
+    found = false
+    value = zeroed
+    entries := vec.used(list)
+    for i in usize(0)..<vec.length(list) do
+        if entries[i].key == key then
+            value = entries[i]
+            last := (vec.pop(list) else begin return end)
+            if i < vec.length(list) then
+                remaining := vec.used(list)
+                remaining[i] = last
+            end if
+            found = true
+            return
+        end if
+    end for
+end take
+
+--  direction 0 preserves all values, 1 translates source paths towards a
+--  Windows debugger and 2 translates the paths back to the editor.
+copy_value: (s: ptr session, inout b: text.builder, m: doc, at: usize, direction: u8) -> none ! failure =
+    if at == data.unknown then
+        try text.append(b, "{}")
+        return
+    end if
+    k := data.kind_of(m, at)
+    if k == data.record or k == data.list then
+        object := k == data.record
+        try text.append_byte(b, if object then 123 else 91 end if)
+        mut i := data.first(m, at)
+        while i < data.after(m, at) do
+            if i > data.first(m, at) then try text.append_byte(b, 44) end if
+            key := data.key_of(m, i)
+            if object then
+                try quote(b, key)
+                try text.append_byte(b, 58)
+            end if
+            if direction <> 0 and same(key, "path") and kind(m, i, data.text) then
+                try windows_path(s, b, (data.text_of(m, i) else ""), direction == 1)
+            else try copy_value(s, b, m, i, direction) end if
+            i = data.after(m, i)
+        end while
+        try text.append_byte(b, if object then 125 else 93 end if)
+    elsif k == data.text then try quote(b, (data.text_of(m, at) else ""))
+    elsif k == data.bytes then try text.append(b, (data.text_of(m, at) else ""))
+    elsif k == data.boolean then try text.append(b, if (data.boolean_of(m, at) else false) then "true" else "false" end if)
+    else try text.append(b, "null") end if
+end copy_value
+
+send_lldb: (s: ptr session, bytes: []u8) -> none ! failure =
+    write_frame(s.val.relay.channel, bytes) else (err)
+        fail gone when err == write_refused
+        fail err
+    end
+end send_lldb
+
+ask: (s: ptr mut session, name: []u8, args: []u8) -> none ! failure =
+    inc s.val.forwarded
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try text.append(b, "{\"seq\":")
+    try text.append_i64(b, s.val.forwarded)
+    try text.append(b, ",\"type\":\"request\",\"command\":")
+    try quote(b, name)
+    try append(b, [",\"arguments\":", args, "}"])
+    try send_lldb(s, text.used(b))
+end ask
+
+relay_request: (s: ptr mut session, q: request, args: []u8) -> none ! failure =
+    try ask(s, q.name, args)
+    r: relayed = (key: s.val.forwarded, original: q.seq, starting: same(q.name, "launch") or same(q.name, "attach"),
+                  ending: same(q.name, "disconnect"))
+    try vec.push(s.val.flight, s.val.memory, r)
+end relay_request
+
+forward: (s: ptr mut session, q: request) -> none ! failure =
+    mut args := text.growing(s.val.memory)
+    defer text.release(args)
+    try copy_value(s, args, q.message, q.args, if s.val.windows then 1 else 0 end if)
+    try relay_request(s, q, text.used(args))
+end forward
+
+next_lldb: (s: ptr mut session) -> (n: usize) ! failure =
+    try set(s.val.waiting, "lldb-dap")
+    n = processes.receive_frame(s.val.relay, s.val.frame) else (err)
+        _ = err
+        fail timeout when s.val.expired.val
+        fail gone
+    end
+    fail gone when n > lenof s.val.frame
+end next_lldb
+
+inquire: (s: ptr mut session, name: []u8, args: []u8) -> (tree: data.tree from s) ! failure =
+    try ask(s, name, args)
+    loop do
+        n := try next_lldb(s)
+        bytes := s.val.frame[0..<n]
+        tree = parse(addr s.val.answer, s.val.memory, bytes) else (fault)
+            continue when fault == malformed
+            fail mem.out_of_memory
+        end
+        return when same(field(addr tree, 0, "type"), "response") and num(addr tree, 0, "request_seq") == s.val.forwarded
+        try enqueue(s, bytes)
+    end loop
+end inquire
+
+stop_lldb: (s: ptr mut session, thread: i64) -> none ! failure =
+    try forget(s)
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try text.append(b, "{\"threadId\":")
+    try text.append_i64(b, thread)
+    try text.append(b, ",\"levels\":1}")
+    trace := try inquire(s, "stackTrace", text.used(b))
+    m := addr trace
+    (first, limit) := items(m, member(m, 0, "body"), "stackFrames")
+    return when first == limit or not same(field(m, first, "name"), "panic_handler")
+    try set(b, "{\"expression\":\"site\",\"context\":\"watch\",\"frameId\":")
+    try text.append_i64(b, num(m, first, "id"))
+    try text.append(b, "}")
+    value := try inquire(s, "evaluate", text.used(b))
+    e := addr value
+    if flag(e, 0, "success") then try describe_panic(s, field(e, member(e, 0, "body"), "result")) end if
+end stop_lldb
+
+panic_body: (s: ptr session, inout b: text.builder, m: doc, at: usize) -> none ! failure =
+    try text.append_byte(b, 123)
+    mut i := data.first(m, at)
+    while i < data.after(m, at) do
+        key := data.key_of(m, i)
+        if not same(key, "reason") and not same(key, "description") and not same(key, "text") then
+            try quote(b, key)
+            try text.append_byte(b, 58)
+            try copy_value(s, b, m, i, 0)
+            try text.append_byte(b, 44)
+        end if
+        i = data.after(m, i)
+    end while
+    try text.append(b, "\"reason\":\"exception\"")
+    try description(s, b)
+    try text.append_byte(b, 125)
+end panic_body
+
+renumber: (s: ptr session, inout b: text.builder, m: doc, seq: i64, request_seq: i64,
+           to_client: bool, panic: bool) -> none ! failure =
+    try text.append_byte(b, 123)
+    mut i := data.first(m, 0)
+    while i < data.after(m, 0) do
+        if i > 1 then try text.append_byte(b, 44) end if
+        key := data.key_of(m, i)
+        try quote(b, key)
+        try text.append_byte(b, 58)
+        if same(key, "seq") then try text.append_i64(b, seq)
+        elsif same(key, "request_seq") then try text.append_i64(b, request_seq)
+        elsif panic and same(key, "body") and kind(m, i, data.record) then try panic_body(s, b, m, i)
+        else try copy_value(s, b, m, i, if to_client and s.val.windows and same(key, "body") then 2 else 0 end if) end if
+        i = data.after(m, i)
+    end while
+    try text.append_byte(b, 125)
+end renumber
+
+answer_lldb: (s: ptr mut session, m: doc) -> none ! failure =
+    (found: known, value: req) := take(s.val.reverse, num(m, 0, "request_seq"))
+    return when not known
+    inc s.val.forwarded
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try renumber(s, b, m, s.val.forwarded, req.original, false, false)
+    try send_lldb(s, text.used(b))
+end answer_lldb
+
+from_lldb: (s: ptr mut session, inout store: storage, bytes: []u8) -> none ! failure =
+    tree := parse(addr store, s.val.memory, bytes) else (err)
+        return when err == malformed
+        fail mem.out_of_memory
+    end
+    m := addr tree
+    return when not kind(m, 0, data.record)
+    what := field(m, 0, "type")
+    mut req: relayed = zeroed
+    mut panic := false
+    if same(what, "response") then
+        (found: known, value: item) := take(s.val.flight, num(m, 0, "request_seq"))
+        return when not known
+        req = item
+    elsif same(what, "event") and same(field(m, 0, "event"), "stopped") then
+        try stop_lldb(s, num(m, member(m, 0, "body"), "threadId"))
+        panic = text.length(s.val.panic) > 0
+    end if
+    if member(m, 0, "seq") <> data.unknown then
+        inc s.val.seq
+        if same(what, "request") then
+            back: relayed = (key: s.val.seq, original: num(m, 0, "seq"), starting: false, ending: false)
+            try vec.push(s.val.reverse, s.val.memory, back)
+        end if
+    end if
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try renumber(s, b, m, s.val.seq, req.original, true, panic)
+    try write_frame(s.val.editor.channel, text.used(b))
+    if req.ending then s.val.finished = true
+    elsif req.starting and not flag(m, 0, "success") then reset(s) end if
+end from_lldb

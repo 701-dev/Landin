@@ -1,0 +1,376 @@
+import compiler/landin/files
+import core/data
+import core/mem
+import core/text
+import core/vec
+
+stride: i64 = 100000
+
+--  A reference starts at a frame, a composite local in that frame,
+--  or a GDB variable object. Materialize a local only on expansion.
+reference: type = struct
+    frame: i64
+    start: usize
+    limit: usize
+    object: bool
+    owned: bool
+end reference
+
+remember: (s: ptr mut session, frame: i64, name: []u8, object: bool) -> (id: usize) ! failure =
+    start := text.length(s.val.names)
+    try text.append(s.val.names, name)
+    item: reference = (frame: frame, start: start, limit: text.length(s.val.names), object: object, owned: false)
+    try vec.push(s.val.refs, s.val.memory, item)
+    id = vec.length(s.val.refs)
+end remember
+
+forget: (s: ptr mut session) -> none ! failure =
+    text.clear(s.val.panic)
+    text.clear(s.val.reason)
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    names := text.used(s.val.names)
+    for r in vec.used(s.val.refs) do
+        if r.owned then
+            try set(b, "-var-delete ")
+            try text.append(b, names[r.start..<r.limit])
+            _ = try command(s, text.used(b))
+        end if
+    end for
+    vec.clear(s.val.refs)
+    text.clear(s.val.names)
+end forget
+
+disconnect: (s: ptr mut session, ending: bool) -> none ! failure =
+    _ = try command(s, if ending then "-interpreter-exec console \"kill\"" else "-interpreter-exec console \"detach\"" end if)
+    _ = try command(s, "-gdb-exit")
+end disconnect
+
+option: (inout b: text.builder, thread: i64) -> none ! failure =
+    if thread > 0 then
+        try text.append(b, " --thread ")
+        try text.append_i64(b, thread)
+    end if
+end option
+
+frame_option: (inout b: text.builder, frame: i64) -> none ! failure =
+    if frame >= stride then
+        try option(b, frame / stride)
+        try text.append(b, " --frame ")
+        try text.append_i64(b, frame % stride)
+    end if
+end frame_option
+
+clear_points: (s: ptr mut session, key: []u8) -> none ! failure =
+    --  Alternating NUL-terminated keys and lists of MI numbers.
+    bytes := text.used(s.val.points)
+    mut i: usize = 0
+    while i < lenof bytes do
+        end_key := i + mem.find(bytes[i..<lenof bytes], 0)
+        first := end_key + 1
+        limit := first + mem.find(bytes[first..<lenof bytes], 0)
+        if same(key, bytes[i..<end_key]) then
+            pool := s.val.host.memory
+            mut b := text.growing(any(addr pool))
+            defer text.release(b)
+            if first < limit then
+                try append(b, ["-break-delete", bytes[first..<limit]])
+                _ = try command(s, text.used(b))
+            end if
+            try set(b, bytes[limit + 1..<lenof bytes])
+            text.truncate(s.val.points, i)
+            try text.append(s.val.points, text.used(b))
+            return
+        end if
+        i = limit + 1
+    end while
+end clear_points
+
+breakpoints: (s: ptr mut session, q: request, source: bool) -> none ! failure =
+    m := q.message
+    path := field(m, member(m, q.args, "source"), "path")
+    if source and lenof path == 0 then
+        try refuse(s, q, ["refine-dap sets breakpoints in a source named by its path"])
+        return
+    end if
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    mut cmd := text.growing(any(addr pool))
+    defer text.release(cmd)
+    mut location := text.growing(any(addr pool))
+    defer text.release(location)
+    --  Quoting keeps even an invalid source name inside a single key.
+    if source then
+        try text.append(cmd, "source:")
+        try quote(cmd, path)
+    else try text.append(cmd, "functions") end if
+    try clear_points(s, text.used(cmd))
+    try append(s.val.points, [text.used(cmd), "\x00"])
+    try text.append(b, "{\"breakpoints\":[")
+    (first, limit) := items(m, q.args, "breakpoints")
+    mut i := first
+    while i < limit do
+        if i > first then try text.append_byte(b, 44) end if
+        try set(cmd, "-break-insert -f")
+        cond := field(m, i, "condition")
+        if lenof cond > 0 then
+            try text.append(cmd, " -c ")
+            try mi_quote(cmd, cond)
+        end if
+        try text.append_byte(cmd, 32)
+        mut line: i64 = 0
+        if source then
+            line = num(m, i, "line")
+            text.clear(location)
+            try map_path(location, path, s.val.library, true)
+            try text.append_byte(location, 58)
+            try text.append_i64(location, line)
+            try mi_quote(cmd, text.used(location))
+        else try mi_quote(cmd, field(m, i, "name")) end if
+        r := try command(s, text.used(cmd))
+        a := addr r.fields
+        if same(r.name, "done") then
+            point := member(a, 0, "bkpt")
+            id := num(a, point, "number")
+            try text.append(b, "{\"id\":")
+            try text.append_i64(b, id)
+            address := field(a, point, "addr")
+            try text.append(b, if lenof address == 0 or same(address, "<PENDING>") then ",\"verified\":false" else ",\"verified\":true" end if)
+            actual := num(a, point, "line")
+            if actual > 0 then line = actual end if
+            if line > 0 then
+                try text.append(b, ",\"line\":")
+                try text.append_i64(b, line)
+            end if
+            if id >= 0 then
+                try text.append_byte(s.val.points, 32)
+                try text.append_i64(s.val.points, id)
+            end if
+        else
+            try text.append(b, "{\"verified\":false,\"message\":")
+            try quote(b, field(a, 0, "msg"))
+        end if
+        try text.append_byte(b, 125)
+        i = data.after(m, i)
+    end while
+    try text.append_byte(s.val.points, 0)
+    try text.append(b, "]}")
+    try accept(s, q, text.used(b))
+end breakpoints
+
+inspect: (s: ptr mut session, q: request, stack: bool) -> none ! failure =
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    mut shown := text.growing(any(addr pool))
+    defer text.release(shown)
+    thread := num(q.message, q.args, "threadId")
+    if stack then
+        mut start := num(q.message, q.args, "startFrame")
+        if start < 0 then start = 0 end if
+        if start >= stride then
+            try accept(s, q, "{\"stackFrames\":[],\"totalFrames\":100000}")
+            return
+        end if
+        levels := num(q.message, q.args, "levels")
+        try text.append(b, "-stack-list-frames")
+        try option(b, thread)
+        try text.append_byte(b, 32)
+        try text.append_i64(b, start)
+        try text.append_byte(b, 32)
+        try text.append_i64(b, if levels > 0 and levels < stride - start then start + levels - 1 else stride - 1 end if)
+    else try text.append(b, "-thread-info") end if
+    r := try command(s, text.used(b))
+    m := addr r.fields
+    if not same(r.name, "done") then
+        if stack then try refuse(s, q, [field(m, 0, "msg")])
+        else try accept(s, q, "{\"threads\":[]}") end if
+        return
+    end if
+    try set(b, if stack then "{\"stackFrames\":[" else "{\"threads\":[" end if)
+    (first, limit) := items(m, 0, if stack then "stack" else "threads" end if)
+    mut i := first
+    while i < limit do
+        if i > first then try text.append_byte(b, 44) end if
+        try text.append(b, "{\"id\":")
+        if stack then
+            level := num(m, i, "level")
+            id := if thread > 0 then thread else 1 end if
+            if id > 2147483647 or level >= stride then
+                try refuse(s, q, ["frame id out of range"])
+                return
+            end if
+            try text.append_i64(b, id * stride + (if level >= 0 then level else 0 end if))
+            try text.append(b, ",\"name\":")
+            try quote(b, fallback(m, i, "func", "addr"))
+            path := fallback(m, i, "fullname", "file")
+            if lenof path > 0 then
+                text.clear(shown)
+                try map_path(shown, path, s.val.library, false)
+                value := text.used(shown)
+                try text.append(b, ",\"source\":{\"name\":")
+                try quote(b, value[files.split(value)..<lenof value])
+                try text.append(b, ",\"path\":")
+                try quote(b, value)
+                try text.append(b, "}")
+            end if
+            line := num(m, i, "line")
+            try text.append(b, ",\"line\":")
+            try text.append_i64(b, if line > 0 then line else 0 end if)
+            try text.append(b, if lenof path > 0 then ",\"column\":1" else ",\"column\":0" end if)
+            pc := field(m, i, "addr")
+            if lenof pc > 0 then
+                try text.append(b, ",\"instructionPointerReference\":")
+                try quote(b, pc)
+            end if
+        else
+            try text.append_i64(b, num(m, i, "id"))
+            try text.append(b, ",\"name\":")
+            try quote(b, fallback(m, i, "name", "target-id"))
+        end if
+        try text.append(b, "}")
+        i = data.after(m, i)
+    end while
+    try text.append(b, "]}")
+    try accept(s, q, text.used(b))
+end inspect
+
+scopes: (s: ptr mut session, q: request, frame: i64) -> none ! failure =
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    if frame < stride or frame / stride > 2147483647 then
+        try text.append_i64(b, frame)
+        try refuse(s, q, ["frame ", text.used(b), " is not one refine-dap named"])
+        return
+    end if
+    id := try remember(s, frame, "", false)
+    try text.append(b, "{\"scopes\":[{\"name\":\"Locals\",\"presentationHint\":\"locals\",\"variablesReference\":")
+    try text.append_usize(b, id)
+    try text.append(b, ",\"expensive\":false}]}")
+    try accept(s, q, text.used(b))
+end scopes
+
+variables: (s: ptr mut session, q: request) -> none ! failure =
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    id := num(q.message, q.args, "variablesReference")
+    if id < 1 or id > i64(vec.length(s.val.refs)) then
+        try text.append_i64(b, id)
+        try refuse(s, q, ["variables reference ", text.used(b), " is not one refine-dap gave since the program last stopped"])
+        return
+    end if
+    refs := vec.used(s.val.refs)
+    mut item := refs[usize(id - 1)]
+    if not item.object and item.limit > item.start then
+        try text.append(b, "-var-create")
+        try frame_option(b, item.frame)
+        try text.append(b, " - * ")
+        local := text.used(s.val.names)
+        try mi_quote(b, local[item.start..<item.limit])
+        created := try command(s, text.used(b))
+        if not same(created.name, "done") then
+            try accept(s, q, "{\"variables\":[]}")
+            return
+        end if
+        item.start = text.length(s.val.names)
+        try set(b, field(addr created.fields, 0, "name"))
+        try text.append(s.val.names, text.used(b))
+        item.limit = text.length(s.val.names)
+        item.object = true
+        item.owned = true
+        current := vec.used(s.val.refs)
+        current[usize(id - 1)] = item
+        text.clear(b)
+    end if
+    names := text.used(s.val.names)
+    if item.object then try append(b, ["-var-list-children --all-values ", names[item.start..<item.limit]])
+    else
+        try text.append(b, "-stack-list-variables")
+        try frame_option(b, item.frame)
+        try text.append(b, " --simple-values")
+    end if
+    r := try command(s, text.used(b))
+    m := addr r.fields
+    try set(b, "{\"variables\":[")
+    (first, limit) := items(m, 0, if item.object then "children" else "variables" end if)
+    mut i := first
+    while i < limit and same(r.name, "done") do
+        if i > first then try text.append_byte(b, 44) end if
+        composite := not item.object and member(m, i, "value") == data.unknown
+        typ := field(m, i, "type")
+        try text.append(b, "{\"name\":")
+        try quote(b, field(m, i, if item.object then "exp" else "name" end if))
+        try text.append(b, ",\"value\":")
+        try quote(b, if composite then typ else field(m, i, "value") end if)
+        if lenof typ > 0 then
+            try text.append(b, ",\"type\":")
+            try quote(b, typ)
+        end if
+        mut child: usize = 0
+        if composite or (item.object and num(m, i, "numchild") > 0) then
+            child = try remember(s, item.frame, field(m, i, "name"), item.object)
+        end if
+        try text.append(b, ",\"variablesReference\":")
+        try text.append_usize(b, child)
+        try text.append(b, "}")
+        i = data.after(m, i)
+    end while
+    try text.append(b, "]}")
+    try accept(s, q, text.used(b))
+end variables
+
+answer_gdb: (s: ptr mut session, q: request) -> none ! failure =
+    name := q.name
+    frame := num(q.message, q.args, "frameId")
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    if same(name, "setBreakpoints") or same(name, "setFunctionBreakpoints") then
+        try breakpoints(s, q, same(name, "setBreakpoints"))
+    elsif same(name, "setExceptionBreakpoints") then try accept(s, q, "{\"breakpoints\":[]}")
+    elsif same(name, "threads") or same(name, "stackTrace") then try inspect(s, q, same(name, "stackTrace"))
+    elsif same(name, "scopes") then try scopes(s, q, frame)
+    elsif same(name, "variables") then try variables(s, q)
+    elsif same(name, "exceptionInfo") then try refuse(s, q, ["the program did not stop for a panic or a signal"])
+    elsif same(name, "terminate") then
+        _ = try command(s, "-interpreter-exec console \"kill\"")
+        try accept(s, q, "")
+        try event(s, "terminated", "")
+    else
+        eval := same(name, "evaluate")
+        pause := same(name, "pause")
+        if eval then
+            try text.append(b, "-data-evaluate-expression")
+            try frame_option(b, frame)
+            try text.append_byte(b, 32)
+            try mi_quote(b, field(q.message, q.args, "expression"))
+        elsif pause then
+            s.val.paused = true
+            try text.append(b, "-exec-interrupt --all")
+        elsif same(name, "configurationDone") then
+            s.val.configured = true
+            try text.append(b, if s.val.attached then "-exec-continue" elsif s.val.entry then "-exec-run --start" else "-exec-run" end if)
+        elsif same(name, "continue") or same(name, "next") or same(name, "stepIn") or same(name, "stepOut") then
+            try forget(s)
+            try text.append(b, if same(name, "continue") then "-exec-continue" elsif same(name, "next") then "-exec-next"
+                               elsif same(name, "stepIn") then "-exec-step" else "-exec-finish --frame 0" end if)
+            if not same(name, "continue") then try option(b, num(q.message, q.args, "threadId")) end if
+        else
+            try refuse(s, q, ["refine-dap does not answer \"", name, "\" over GDB"])
+            return
+        end if
+        r := try command(s, text.used(b))
+        if not same(r.name, if eval or pause then "done" else "running" end if) then
+            try refuse(s, q, [field(addr r.fields, 0, "msg")])
+        elsif eval then
+            try set(b, "{\"result\":")
+            try quote(b, field(addr r.fields, 0, "value"))
+            try text.append(b, ",\"variablesReference\":0}")
+            try accept(s, q, text.used(b))
+        else try accept(s, q, if same(name, "continue") then "{\"allThreadsContinued\":true}" else "" end if) end if
+    end if
+end answer_gdb

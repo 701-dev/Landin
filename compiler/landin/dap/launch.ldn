@@ -1,0 +1,280 @@
+import compiler/landin/files
+import compiler/landin/native_files
+import compiler/landin/native_processes as native
+import core/data
+import core/mem
+import core/text
+import strings/base64
+
+select_lldb: (header: []u8) -> (yes: bool) =
+    yes = starts(header, "MZ") or starts(header, "\xcf\xfa\xed\xfe") or starts(header, "\xce\xfa\xed\xfe") or
+          (lenof header >= 8 and starts(header, "\x7fELF") and header[7] == 9)
+end select_lldb
+
+--  Only the constant relay script goes into the encoded command. WSL
+--  passes the debugger name in the environment, and the platform sends
+--  the per-session token on the relay's private input pipe.
+start: (s: ptr mut session, path: []u8, inout error: text.builder) -> none ! failure =
+    if s.val.windows and s.val.lldb then
+        mut wide: [8192]u8 = zeroed
+        mut encoded: [16384]u8 = zeroed
+        --  ASCII script as UTF-16LE for PowerShell.
+        mut size: usize = 0
+        for line in windows_relay do
+            for c in line do
+                fail mem.out_of_memory when size >= lenof wide
+                wide[size] = c
+                size += 2
+            end for
+        end for
+        n := try base64.encode(wide[0..<size], encoded, base64.standard, base64.padded)
+        mut bytes: [8192]u8 = zeroed
+        mut env: [8192]u8 = zeroed
+        pool := s.val.host.memory
+        mut adapter := text.growing(any(addr pool))
+        defer text.release(adapter)
+        mut names := text.growing(any(addr pool))
+        defer text.release(names)
+        mut there: []u8 = ""
+        if mem.find(path, 47) <> lenof path then there = lookup(s, "wslpath", ["-w", path], bytes) end if
+        try append(adapter, ["LANDIN_DAP_ADAPTER=", if lenof there == 0 then path else there end if])
+        shared := variable(s.val.fs, "WSLENV", env)
+        try append(names, ["WSLENV=", shared, if lenof shared > 0 then ":" else "" end if, "LANDIN_DAP_ADAPTER"])
+        try native.start_debugger(s.val.host, s.val.child.val, error,
+            ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded[0..<n]],
+            [text.used(adapter), text.used(names)], false, false, true)
+    elsif s.val.lldb then
+        try native.start_debugger(s.val.host, s.val.child.val, error, [path], [], false, true, false)
+    else
+        settings: [1][]u8 = ["SHELL=/bin/sh"]
+        count: usize = if s.val.attached then 0 else 1 end if
+        try native.start_debugger(s.val.host, s.val.child.val, error, [path, "--interpreter=mi3", "-q", "-nx"],
+                                          settings[0..<count], not s.val.attached, not s.val.windows, false)
+    end if
+end start
+
+require: (s: ptr mut session, inout error: text.builder, cmd: []u8, expected: []u8) -> none ! failure =
+    return when text.length(error) > 0
+    r := try command(s, cmd)
+    return when same(r.name, expected)
+    msg := field(addr r.fields, 0, "msg")
+    if lenof msg > 0 then try text.append(error, msg)
+    else try append(error, ["GDB answered ", r.name, " to ", cmd]) end if
+end require
+
+console: (s: ptr mut session, inout error: text.builder, line: []u8) -> none ! failure =
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    try text.append(b, "-interpreter-exec console ")
+    try mi_quote(b, line)
+    try require(s, error, text.used(b), "done")
+end console
+
+console_word: (inout b: text.builder, path: []u8) -> none ! failure =
+    try text.append_byte(b, 34)
+    for c in path do
+        if c == 34 or c == 92 then try text.append_byte(b, 92) end if
+        try text.append_byte(b, c)
+    end for
+    try text.append_byte(b, 34)
+end console_word
+
+configure_gdb: (s: ptr mut session, q: request, cwd: []u8, remote: []u8) -> none ! failure =
+    pool := s.val.host.memory
+    mut error := text.growing(any(addr pool))
+    defer text.release(error)
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    commands: [4][]u8 = ["-gdb-set mi-async on", "-gdb-set confirm off", "-gdb-set pagination off", "-gdb-set width 0"]
+    for cmd in commands do try require(s, error, cmd, "done") end for
+    if lenof s.val.library > 0 then
+        mut path := text.growing(any(addr pool))
+        defer text.release(path)
+        for root in roots do
+            try set(b, "set substitute-path ")
+            try set(path, "/landin-library/")
+            try text.append(path, root)
+            try console_word(b, text.used(path))
+            try text.append_byte(b, 32)
+            try set(path, s.val.library)
+            try append(path, ["/", root])
+            try console_word(b, text.used(path))
+            try console(s, error, text.used(b))
+        end for
+    end if
+    if lenof cwd > 0 then
+        try set(b, "-environment-cd ")
+        try mi_quote(b, cwd)
+        try require(s, error, text.used(b), "done")
+    end if
+    try set(b, "-file-exec-and-symbols ")
+    try mi_quote(b, text.used(s.val.program))
+    try require(s, error, text.used(b), "done")
+    if s.val.attached then
+        try set(b, "-target-select remote ")
+        try text.append(b, remote)
+        try require(s, error, text.used(b), "connected")
+    else
+        mut bytes: [8192]u8 = zeroed
+        shell := variable(s.val.fs, "SHELL", bytes)
+        try set(b, if lenof shell == 0 then "unset environment SHELL" else "set environment SHELL=" end if)
+        try text.append(b, shell)
+        try console(s, error, text.used(b))
+        --  Quote first for /bin/sh, then as one MI console operand.
+        try set(b, "set args ")
+        (first, limit) := items(q.message, q.args, "args")
+        mut i := first
+        while i < limit do
+            try text.append_byte(b, 39)
+            if kind(q.message, i, data.text) then
+                arg := (data.text_of(q.message, i) else "")
+                for c in arg do
+                    if c == 39 then try text.append(b, "'\\''")
+                    else try text.append_byte(b, c) end if
+                end for
+            end if
+            try text.append(b, "' ")
+            i = data.after(q.message, i)
+        end while
+        try text.append(b, "</dev/null >&3 2>&4")
+        try console(s, error, text.used(b))
+    end if
+    text.clear(s.val.pending)
+    if text.length(error) > 0 then
+        reset(s)
+        try refuse(s, q, [text.used(error)])
+    else
+        try accept(s, q, "")
+        try event(s, "initialized", "")
+    end if
+end configure_gdb
+
+configure_lldb: (s: ptr mut session, q: request, cwd: []u8, remote: []u8) -> none ! failure =
+    _ = try inquire(s, "initialize", text.used(s.val.init))
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    try text.append_byte(b, 123)
+    m := q.message
+    mut i := data.first(m, q.args)
+    while i < data.after(m, q.args) do
+        key := data.key_of(m, i)
+        if not same(key, "debugger") and not same(key, "debuggerPath") and not same(key, "remote") and
+           not same(key, "sourceMap") and not same(key, "program") and not same(key, "cwd") then
+            try quote(b, key)
+            try text.append_byte(b, 58)
+            try copy_value(s, b, m, i, 0)
+            try text.append_byte(b, 44)
+        end if
+        i = data.after(m, i)
+    end while
+    try text.append(b, "\"program\":")
+    try debugger_path(s, b, text.used(s.val.program))
+    if lenof cwd > 0 then
+        try text.append(b, ",\"cwd\":")
+        try debugger_path(s, b, cwd)
+    end if
+    if lenof s.val.library > 0 then
+        mut path := text.growing(any(addr pool))
+        defer text.release(path)
+        try text.append(b, ",\"sourceMap\":[")
+        for index in usize(0)..<lenof roots do
+            if index > 0 then try text.append_byte(b, 44) end if
+            try append(b, ["[\"/landin-library/", roots[index], "\","])
+            try set(path, s.val.library)
+            try append(path, ["/", roots[index]])
+            try debugger_path(s, b, text.used(path))
+            try text.append_byte(b, 93)
+        end for
+        try text.append_byte(b, 93)
+    end if
+    if s.val.attached then
+        mut port := lenof remote
+        while port > 0 and remote[port - 1] <> 58 do dec port end while
+        try text.append(b, ",\"gdb-remote-hostname\":")
+        try quote(b, if port > 1 then remote[0..<port - 1] else "127.0.0.1" end if)
+        try text.append(b, ",\"gdb-remote-port\":")
+        try text.append_i64(b, number(remote[port..<lenof remote]))
+    end if
+    try text.append_byte(b, 125)
+    try relay_request(s, q, text.used(b))
+end configure_lldb
+
+launch: (s: ptr mut session, q: request) -> none ! failure =
+    if s.val.child.val.pid > 0 then
+        try refuse(s, q, ["a program is already being debugged in this session"])
+        return
+    end if
+    given := field(q.message, q.args, "program")
+    dir := field(q.message, q.args, "cwd")
+    named := field(q.message, q.args, "debugger")
+    remote := field(q.message, q.args, "remote")
+    if lenof given == 0 then
+        try refuse(s, q, [q.name, " needs \"program\", the path of the executable refine compile wrote"])
+        return
+    elsif same(q.name, "attach") and lenof remote == 0 then
+        try refuse(s, q, ["attach needs \"remote\", where a debugger stub listens: HOST:PORT, or for GDB a socket's path"])
+        return
+    end if
+    for c in remote do
+        if c == 32 or c == 9 or c == 10 or c == 13 or c == 34 or c == 92 then
+            try refuse(s, q, ["\"remote\" is ", remote, ", which GDB's target remote cannot take: a stub's address or socket path has no spaces, quotes or backslashes"])
+            return
+        end if
+    end for
+    if lenof named <> 0 and not same(named, "gdb") and not same(named, "lldb") then
+        try refuse(s, q, ["\"debugger\" is \"gdb\" or \"lldb\", not \"", named, "\""])
+        return
+    end if
+    pool := s.val.host.memory
+    mut cwd := text.growing(any(addr pool))
+    defer text.release(cwd)
+    mut bytes: [8192]u8 = zeroed
+    here := s.val.fs.request(files.working_directory, "", "", 0, bytes)
+    base := bytes[0..<here.size]
+    if lenof dir > 0 and dir[0] <> 47 then try append(cwd, [base, "/"]) end if
+    try text.append(cwd, dir)
+    text.clear(s.val.program)
+    if given[0] <> 47 then try append(s.val.program, [if lenof dir > 0 then text.used(cwd) else base end if, "/"]) end if
+    try text.append(s.val.program, given)
+    program := text.used(s.val.program)
+    image := native_files.image_header(program, s.val.frame[0..<8])
+    if image.status <> files.ok then
+        try refuse(s, q, ["cannot read the program ", program, if image.status == files.missing then ": it does not exist" else "" end if])
+        return
+    end if
+    header := s.val.frame[0..<image.size]
+    s.val.attached = same(q.name, "attach")
+    s.val.entry = flag(q.message, q.args, "stopOnEntry")
+    s.val.windows = starts(header, "MZ")
+    s.val.lldb = same(named, "lldb") or (lenof named == 0 and select_lldb(header))
+    mut path := field(q.message, q.args, "debuggerPath")
+    mut found: [8192]u8 = zeroed
+    if lenof path == 0 then
+        path = if not s.val.lldb then "gdb" elsif s.val.windows and available(s, "lldb-dap.exe") then "lldb-dap.exe" else "lldb-dap" end if
+        if s.val.lldb and not available(s, path) and available(s, "xcrun") then
+            xcode := lookup(s, "xcrun", ["--find", "lldb-dap"], found)
+            if lenof xcode > 0 then path = xcode end if
+        end if
+    end if
+    mut error := text.growing(any(addr pool))
+    defer text.release(error)
+    try start(s, path, error)
+    if text.length(error) > 0 then
+        try refuse(s, q, ["cannot start ", if s.val.lldb then "LLDB's adapter" else "GDB" end if,
+                          " as ", path, ": ", text.used(error), "; name the debugger with \"debuggerPath\""])
+        reset(s)
+        return
+    end if
+    if s.val.windows and lenof path > 4 and available(s, "wslpath") then
+        tail := path[lenof path - 4..<lenof path]
+        if tail[0] == 46 and text.ascii_folded(tail[1]) == 101 and text.ascii_folded(tail[2]) == 120 and text.ascii_folded(tail[3]) == 101 then
+            drive := lookup(s, "wslpath", ["-u", "C:\\"], bytes)
+            n := lenof drive
+            if n > 2 and same(drive[n - 2..<n], "c/") then try set(s.val.mount, drive[0..<n - 2]) end if
+        end if
+    end if
+    if s.val.lldb then try configure_lldb(s, q, text.used(cwd), remote)
+    else try configure_gdb(s, q, text.used(cwd), remote) end if
+end launch

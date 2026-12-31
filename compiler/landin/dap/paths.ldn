@@ -1,0 +1,140 @@
+import compiler/landin/files
+import compiler/landin/processes
+import core/mem
+import core/text
+import core/text/paths
+
+roots: [5][]u8 = ["core", "hosted", "platform", "numeric", "strings"]
+recorded: []u8 = "/landin-library"
+
+holds: (fs: any files.filesystem, dir: []u8) -> (yes: bool) ! failure =
+    mut path: [8192]u8 = zeroed
+    yes = false
+    for root in roots do
+        n := try paths.child(dir, root, path)
+        answer := files.ask(fs, files.directory, path[0..<n])
+        if answer.flag then
+            yes = true
+            return
+        end if
+    end for
+end holds
+
+locate: (fs: any files.filesystem, buffer: []mut u8) -> (n: usize) ! failure =
+    mut bytes: [8192]u8 = zeroed
+    reply := fs.request(files.executable_directory, "", "", 0, bytes)
+    n = 0
+    return when reply.status <> files.ok
+    prefix := paths.parent(paths.parent(bytes[0..<reply.size]))
+    installed := try paths.child(prefix, "lib/landin", buffer)
+    if try holds(fs, buffer[0..<installed]) then
+        n = installed
+        return
+    end if
+    mut top := prefix
+    for i in usize(0)..<5 do
+        return when lenof top <= 1
+        top = paths.parent(top)
+    end for
+    return when not try holds(fs, top)
+    last := try paths.child(top, "compiler/ada", buffer)
+    found := files.ask(fs, files.directory, buffer[0..<last])
+    if found.flag then n = lenof top end if
+end locate
+
+map_path: (inout b: text.builder, path: []u8, library: []u8, to_debugger: bool) -> none ! failure =
+    base := if to_debugger then library else recorded end if
+    n := lenof base
+    if lenof library > 0 and starts(path, base) and n < lenof path and path[n] == 47 then
+        rest := path[n + 1..<lenof path]
+        for root in roots do
+            if starts(rest, root) and lenof rest > lenof root and rest[lenof root] == 47 then
+                try append(b, [if to_debugger then recorded else library end if, path[n..<lenof path]])
+                return
+            end if
+        end for
+    end if
+    try text.append(b, path)
+end map_path
+
+variable: (fs: any files.filesystem, name: []u8, into: []mut u8) -> (v: []u8 from into) =
+    reply := fs.request(files.variable, name, "", 0, into)
+    v = if reply.status == files.ok then into[0..<reply.size] else "" end if
+end variable
+
+available: (s: ptr session, name: []u8) -> (yes: bool) =
+    mut buffer: [8192]u8 = zeroed
+    found := s.val.tools.resolve(name, buffer)
+    yes = found.status == processes.ok
+end available
+
+lookup: (s: ptr session, program: []u8, args: [][]u8, into: []mut u8) -> (v: []u8 from into) =
+    mut errors: [8192]u8 = zeroed
+    mut q := processes.tool(program, args)
+    q.separate = true
+    reply := s.val.tools.run(q, into, errors)
+    v = ""
+    return when reply.status <> processes.ok or reply.ended <> processes.exited or reply.code <> 0
+    mut limit := reply.size
+    mut start: usize = 0
+    xcode := same(program, "xcrun")
+    while limit > 0 and (into[limit - 1] == 10 or into[limit - 1] == 13 or (xcode and into[limit - 1] == 32)) do dec limit end while
+    if xcode then
+        while start < limit and (into[start] == 32 or into[start] == 10 or into[start] == 13) do inc start end while
+    end if
+    v = into[start..<limit]
+end lookup
+
+debugger_path: (s: ptr session, inout b: text.builder, path: []u8) -> none ! failure =
+    mut buffer: [8192]u8 = zeroed
+    if text.length(s.val.mount) > 0 then
+        there := lookup(s, "wslpath", ["-w", path], buffer)
+        if lenof there > 0 then
+            try quote(b, there)
+            return
+        end if
+    end if
+    try quote(b, path)
+end debugger_path
+
+windows_path: (s: ptr session, inout b: text.builder, path: []u8, toward: bool) -> none ! failure =
+    mut mapped := text.growing(s.val.memory)
+    defer text.release(mapped)
+    if toward then
+        try map_path(mapped, path, s.val.library, true)
+        v := text.used(mapped)
+        try quote(b, if lenof v > 1 and v[0] == 47 then v[1..<lenof v] else path end if)
+        return
+    end if
+    mut slash := text.growing(s.val.memory)
+    defer text.release(slash)
+    mut rooted := text.growing(s.val.memory)
+    defer text.release(rooted)
+    root := text.used(s.val.mount)
+    if lenof path > 0 and path[0] <> 47 then
+        for c in path do try text.append_byte(slash, if c == 92 then 47 else c end if) end for
+        v := text.used(slash)
+        drive := text.ascii_folded(v[0])
+        if lenof v >= 3 and drive >= 97 and drive <= 122 and v[1] == 58 and v[2] == 47 then
+            rest := v[2..<lenof v]
+            found := files.ask(s.val.fs, files.exists, rest)
+            if found.flag then try text.append(mapped, rest)
+            elsif lenof root > 0 then
+                try text.append(mapped, root)
+                try text.append_byte(mapped, drive)
+                try text.append(mapped, rest)
+            end if
+        elsif lenof root > 0 and (starts(v, "//wsl.localhost/") or starts(v, "//wsl$/")) then
+            start := 3 + mem.find(v[2..<lenof v], 47)
+            at := start + mem.find(v[start..<lenof v], 47)
+            try text.append(mapped, v[at..<lenof v])
+        else
+            if v[0] <> 47 then try text.append_byte(rooted, 47) end if
+            try text.append(rooted, v)
+            file := text.used(rooted)
+            found := files.ask(s.val.fs, files.exists, file)
+            if starts(file, "/landin-library/") or found.flag then try map_path(mapped, file, s.val.library, false) end if
+        end if
+    end if
+    try quote(b, if text.length(mapped) > 0 then text.used(mapped) else path end if)
+end windows_path

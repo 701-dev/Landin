@@ -3425,6 +3425,51 @@ report missing sections. Once offline verification finishes, the same
 pages. Ada builds the independent driver and supplies the installed
 `refine doc`.
 
+### Debug adapter
+
+The [independent adapter](../../compiler/landin/dap/) shares its
+[frame reader](../../compiler/landin/processes/framing.ldn) with the
+language server. It reads up to 4096 bytes of headers and a 64 MiB
+body, drains larger bodies and accepts 64 levels of JSON containers.
+The [host binding](../../compiler/landin/native_processes/debugger.ldn)
+uses the same process, pipe and relay primitives as Ada. GDB speaks
+MI3. While a command waits for its token, the adapter drains program
+output and queues stops. LLDB speaks DAP. The adapter numbers requests
+in each direction independently so a private inquiry about a panic
+cannot take the place of an editor request.
+
+The [comparison](../../compiler/landin/dap_cases.py) stages each pair
+of executables at the same installed paths. It runs both adapters
+directly and through their respective drivers. On Linux x86-64 the
+adapters matched on 27 command and channel comparisons and 26 pairs of
+session transcripts. The [debugger checks](../../compiler/tests/dap/session.py)
+cover stepping, variables, output and panic locations. GDB attaches
+to QEMU over a Unix socket and LLDB to a local `lldb-server` over TCP.
+A source map from a different build must leave a panic unresolved.
+
+Both debuggers pause and resume a running program. The runner tracks
+the descendants by process descriptor and checks that they exit when
+the editor cancels the process. A DAP `cancel` request is refused over
+GDB and forwarded to LLDB. A [scripted peer](../../compiler/landin/dap_peer.py)
+checks interleaved MI records, a signal stop and exit, reverse requests,
+a refused launch followed by another launch, and loss of the peer.
+The comparisons check sequence numbers and
+compare replies and events in separate streams because a debugger
+event can race the reply. They substitute the stub address and process
+and thread IDs, and compare the keys of LLDB's optional statistics.
+
+Run from the checkout root in the pinned shell on Linux x86-64.
+
+```sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/driver_cases.py --refine "$refine" --build-only "$out/pairs"
+python3 compiler/landin/dap_cases.py --refine "$refine" --pairs "$out/pairs" "$out/test"
+```
+
+This comparison does not exercise macOS discovery or the Windows
+relay under WSL. Ada still supplies the installed `refine dap`.
+
 ### Language server
 
 Both drivers matched the 59 recorded sessions. They also agreed on

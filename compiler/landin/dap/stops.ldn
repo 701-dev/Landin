@@ -1,0 +1,139 @@
+import compiler/landin/driver
+import compiler/landin/hosted
+import core/data
+import core/mem
+import core/text
+
+description: (s: ptr session, inout b: text.builder) -> none ! failure =
+    try text.append(b, ",\"description\":")
+    try quote(b, text.used(s.val.panic))
+    try text.append(b, ",\"text\":")
+    try quote(b, text.used(s.val.panic))
+end description
+
+exception_info: (s: ptr mut session, q: request) -> none ! failure =
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    try text.append(b, "{\"exceptionId\":")
+    try quote(b, text.used(s.val.reason))
+    try text.append(b, ",\"description\":")
+    try quote(b, text.used(s.val.panic))
+    try text.append(b, ",\"breakMode\":\"always\"}")
+    try accept(s, q, text.used(b))
+end exception_info
+
+--  By the time a stop reaches us, the message tree owns the decoded
+--  fields. Reuse the frame for the checked path or refusal from site.
+resolve: (s: ptr mut session, value: u32) -> none ! failure =
+    mut digits: [10]u8 = zeroed
+    mut site := text.over(digits)
+    try text.append_u32(site, value)
+    mut used: [1]usize = zeroed
+    out: hosted.output = (bytes: s.val.frame, used: used[0..<1])
+    program := text.used(s.val.program)
+    found := driver.resolve_site(s.val.fs, s.val.memory, program, "", "", [text.used(site)], out) else begin
+        fail mem.out_of_memory
+    end
+    message := out.bytes[0..<used[0]]
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    if lenof found.code == 0 then
+        try append(b, ["panic: ", found.reason, " at "])
+        try map_path(b, message, s.val.library, false)
+        try text.append_byte(b, 58)
+        try text.append_i64(b, found.line)
+        try text.append_byte(b, 58)
+        try text.append_i64(b, found.column)
+        try set(s.val.reason, found.reason)
+    else
+        try append(b, ["panic at site ", text.used(site), ", which ", program,
+                       ".sources.json does not resolve: ", message])
+    end if
+    try set(s.val.panic, text.used(b))
+end resolve
+
+describe_panic: (s: ptr mut session, site: []u8) -> none ! failure =
+    mut first: usize = 0
+    mut limit := lenof site
+    while first < limit and site[first] == 32 do inc first end while
+    while first < limit and site[limit - 1] == 32 do dec limit end while
+    value := number(site[first..<limit])
+    try set(s.val.reason, "panic")
+    text.clear(s.val.panic)
+    if value < 0 or value > 4294967295 then
+        try append(s.val.panic, ["panic_handler was called; its site, ", site, ", is not a number refine-dap can read"])
+        return
+    end if
+    try resolve(s, u32(value))
+end describe_panic
+
+exit_status: (m: doc, reason: []u8) -> (status: i64) =
+    status = 0
+    return when same(reason, "exited-normally")
+    status = 1
+    if same(reason, "exited") then
+        octal := field(m, 0, "exit-code")
+        if lenof octal <= 6 then status = i64((text.parse_radix_u32(octal, 8) else 1)) end if
+        return
+    end if
+    signal := field(m, 0, "signal-name")
+    signals: [15][]u8 = ["SIGHUP", "SIGINT", "SIGQUIT", "SIGILL", "SIGTRAP", "SIGABRT", "SIGBUS", "SIGFPE",
+                         "SIGKILL", "", "SIGSEGV", "", "", "", "SIGTERM"]
+    for i in usize(0)..<lenof signals do
+        if lenof signal > 0 and same(signal, signals[i]) then status = 129 + i64(i) end if
+    end for
+end exit_status
+
+stopped: (s: ptr mut session, m: doc) -> none ! failure =
+    reason := field(m, 0, "reason")
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    if same(reason, "exited") or same(reason, "exited-normally") or same(reason, "exited-signalled") then
+        try text.append(b, "{\"exitCode\":")
+        try text.append_i64(b, exit_status(m, reason))
+        try text.append(b, "}")
+        try event(s, "exited", text.used(b))
+        try event(s, "terminated", "")
+        return
+    end if
+    try forget(s)
+    thread := num(m, 0, "thread-id")
+    hit := same(reason, "breakpoint-hit")
+    signal := field(m, 0, "signal-name")
+    mut why: []u8 = if s.val.paused then "pause" else "entry" end if
+    if hit then why = "breakpoint"
+    elsif same(reason, "end-stepping-range") or same(reason, "function-finished") or same(reason, "location-reached") then
+        why = "step"
+    elsif same(reason, "signal-received") and not (s.val.paused and same(signal, "SIGINT")) then
+        why = "exception"
+        try set(s.val.reason, signal)
+        try append(s.val.panic, [signal, ", ", field(m, 0, "signal-meaning")])
+    end if
+    s.val.paused = false
+    if same(field(m, member(m, 0, "frame"), "func"), "panic_handler") then
+        try text.append(b, "-data-evaluate-expression --thread ")
+        try text.append_i64(b, thread)
+        try text.append(b, " --frame 0 site")
+        r := try command(s, text.used(b))
+        if same(r.name, "done") then
+            try describe_panic(s, field(addr r.fields, 0, "value"))
+            why = "exception"
+        end if
+    end if
+    try set(b, "{\"reason\":")
+    try quote(b, why)
+    if text.length(s.val.panic) > 0 then try description(s, b) end if
+    try text.append(b, ",\"threadId\":")
+    try text.append_i64(b, if thread > 0 then thread else 1 end if)
+    try text.append(b, ",\"allThreadsStopped\":true")
+    if hit then
+        try text.append(b, ",\"hitBreakpointIds\":[")
+        try text.append_i64(b, num(m, 0, "bkptno"))
+        try text.append_byte(b, 93)
+    end if
+    try text.append_byte(b, 125)
+    try event(s, "stopped", text.used(b))
+end stopped

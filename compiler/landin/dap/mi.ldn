@@ -1,0 +1,158 @@
+--  GDB/MI3. Keep the first field of a repeated name (data.member),
+--  and drop list labels such as frame= and child=, as in the bootstrap.
+import core/data
+import core/mem
+import core/text
+import core/vec
+
+mi_quote: (inout b: text.builder, word: []u8) -> none ! mem.out_of_memory =
+    try text.append_byte(b, 34)
+    for c in word do
+        if c == 34 or c == 92 then
+            try text.append_byte(b, 92)
+            try text.append_byte(b, c)
+        elsif c == 10 then try text.append(b, "\\n")
+        elsif c == 13 then try text.append(b, "\\r")
+        elsif c == 9 then try text.append(b, "\\t")
+        elsif c < 32 or c == 127 then
+            try text.append_byte(b, 92)
+            try text.append_byte(b, 48 + c / 64)
+            try text.append_byte(b, 48 + c / 8 % 8)
+            try text.append_byte(b, 48 + c % 8)
+        else try text.append_byte(b, c) end if
+    end for
+    try text.append_byte(b, 34)
+end mi_quote
+
+mi_input: type = struct
+    line: []u8
+    at: usize
+    scratch: []mut u8
+end mi_input
+
+peek: (p: mi_input) -> (c: u8) =
+    c = if p.at == lenof p.line then 0 else p.line[p.at] end if
+end peek
+
+c_string: (inout p: mi_input) -> (size: usize) ! malformed =
+    fail malformed when peek(p) <> 34
+    inc p.at
+    size = 0
+    while p.at < lenof p.line do
+        mut c := p.line[p.at]
+        inc p.at
+        return when c == 34
+        if c == 92 then
+            fail malformed when p.at == lenof p.line
+            c = p.line[p.at]
+            inc p.at
+            if c >= 48 and c <= 55 then
+                mut value := u32(c) - 48
+                for i in usize(0)..<2 do
+                    break when peek(p) < 48 or peek(p) > 55
+                    value = value * 8 + u32(peek(p)) - 48
+                    inc p.at
+                end for
+                c = u8(value % 256)
+            elsif c == 110 then c = 10
+            elsif c == 116 then c = 9
+            elsif c == 114 then c = 13
+            elsif c == 97 then c = 7
+            elsif c == 98 then c = 8
+            elsif c == 102 then c = 12
+            elsif c == 118 then c = 11
+            elsif c == 101 then c = 27 end if
+        end if
+        p.scratch[size] = c
+        inc size
+    end while
+    fail malformed
+end c_string
+
+mi_fields: (inout p: mi_input, tree: ptr mut data.tree, closer: u8, depth: usize)
+           -> none ! malformed | data.full | data.refused =
+    fail malformed when depth > 64
+    list := closer == 93
+    if list then try data.tree.begin_list(tree, data.unknown)
+    else try data.tree.begin_record(tree, data.unknown) end if
+    if peek(p) <> closer then
+        loop do
+            c := peek(p)
+            if not list or (c <> 34 and c <> 123 and c <> 91) then
+                start := p.at
+                while p.at < lenof p.line do
+                    k := peek(p)
+                    break when k == 61 or k == 44 or k == 125 or k == 93 or k == 123 or k == 91 or k == 34
+                    inc p.at
+                end while
+                fail malformed when p.at == start or peek(p) <> 61
+                if not list then try data.tree.key(tree, p.line[start..<p.at]) end if
+                inc p.at
+            end if
+            value := peek(p)
+            if value == 34 then
+                n := try c_string(p)
+                try data.tree.text(tree, p.scratch[0..<n])
+            elsif value == 91 or value == 123 then
+                inc p.at
+                try mi_fields(p, tree, value + 2, depth + 1)
+            else fail malformed end if
+            break when peek(p) <> 44
+            inc p.at
+        end loop
+    end if
+    fail malformed when peek(p) <> closer
+    if closer <> 0 then inc p.at end if
+    if list then try data.tree.end_list(tree)
+    else try data.tree.end_record(tree) end if
+end mi_fields
+
+record: type = struct
+    marker: u8
+    token: i64
+    name: []u8
+    fields: data.tree
+end record
+
+parse_line: (store: ptr mut storage, memory: any mem.allocator, line: []u8)
+            -> (r: record from store, line) ! mem.out_of_memory | malformed =
+    try prepare(store, memory, lenof line, false)
+    r = (marker: 0, token: 0, name: line[0..<0], fields: data.over(vec.used(store.val.nodes), vec.used(store.val.strings)))
+    if starts(line, "(gdb)") then
+        for c in line[5..<lenof line] do fail malformed when c <> 32 end for
+        return
+    end if
+    mut p: mi_input = (line: line, at: 0, scratch: vec.used(store.val.scratch))
+    while peek(p) >= 48 and peek(p) <= 57 do
+        fail malformed when r.token > 99999999
+        r.token = r.token * 10 + i64(peek(p)) - 48
+        inc p.at
+    end while
+    r.marker = peek(p)
+    fail malformed when r.marker == 0
+    inc p.at
+    if r.marker == 126 or r.marker == 64 or r.marker == 38 then
+        fail malformed when r.token <> 0
+        n := try c_string(p)
+        r.name = p.scratch[0..<n]
+    else
+        fail malformed when r.marker <> 94 and r.marker <> 42 and r.marker <> 43 and r.marker <> 61
+        start := p.at
+        p.at += mem.find(line[start..<lenof line], 44)
+        fail malformed when start == p.at
+        r.name = line[start..<p.at]
+        if p.at < lenof line then inc p.at end if
+        values := p.at
+        loop do
+            mi_fields(p, addr r.fields, 0, 0) else (fault)
+                fail malformed when fault <> data.full
+                try prepare(store, memory, lenof line, true)
+                r.fields = data.over(vec.used(store.val.nodes), vec.used(store.val.strings))
+                p.at = values
+                continue
+            end
+            break
+        end loop
+    end if
+    fail malformed when p.at <> lenof line
+end parse_line

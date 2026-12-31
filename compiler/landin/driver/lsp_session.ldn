@@ -1,5 +1,6 @@
 import compiler/landin/diagnostics
 import compiler/landin/hosted
+import compiler/landin/processes
 import compiler/landin/modules
 import compiler/landin/sources
 import compiler/landin/syntax
@@ -199,7 +200,7 @@ body_limit: usize = 67108864
 
 serve: (host: context, r: request) -> (status: i32) ! failure =
     mut frames: [65536]u8 = zeroed
-    mut w: wire = (channel: host.channel, buffer: frames[0..<lenof frames], first: 0, limit: 0)
+    mut w: processes.wire = (prefix: "refine lsp: ", channel: host.channel, buffer: frames[0..<lenof frames], first: 0, limit: 0)
     mut storage := mem.allocate_bytes(host.memory, 4 * body_limit) else begin fail syntax.no_room end
     defer mem.release_bytes(host.memory, storage)
     workspace := mem.bytes(storage)
@@ -226,7 +227,13 @@ serve: (host: context, r: request) -> (status: i32) ! failure =
             pending := (host.channel.pending() else begin fail channel_failure end)
             if not pending then try publish_stale(host, r, e) end if
         end if
-        n := try receive_frame(w, body)
+        n := processes.receive_frame(w, body) else (fault)
+            fail channel_failure when fault == processes.unavailable
+            if fault == processes.ended then
+                host.channel.log("refine lsp: the input ended") else (err) _ = err fail channel_failure end
+            end if
+            fail invalid
+        end
         if n > lenof body then
             host.channel.log("refine lsp: a message longer than 67108864 bytes was skipped") else (err) _ = err fail channel_failure end
             continue
