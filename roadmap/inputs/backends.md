@@ -3631,10 +3631,12 @@ command remains Ada.
 The [Landin command](../../compiler/landin/native_svd/main.ldn)
 checks the policy and the SHA-256 of the vendor input before reading
 the XML. The [reader](../../compiler/landin/svd/device.ldn) indexes
-the events from `core/data/xml`. Each element has a contiguous range
-of children. The generator expands selected registers, resolves
-inheritance and applies reviewed corrections. It collects interrupts
-across the device, including peripherals outside the register selection.
+the events from `core/data/xml`. It reads colons as part of XML names
+and uses the parser's fault reason and diagnostic position for L0525.
+Each element has a contiguous range of children. The generator expands
+selected registers, resolves inheritance and applies reviewed corrections.
+It collects interrupts across the device, including peripherals outside
+the register selection.
 The output includes the register modules, interrupt declarations,
 correspondence and a manifest of file hashes.
 
@@ -3642,7 +3644,14 @@ The [comparison](../../compiler/landin/svd_cases.py) checks status,
 both streams and the generated files against Ada. The nine policies
 over seven pinned SVDs also have to reproduce the checked-in files.
 The toy device covers policy and input errors in human, short and JSON
-form. The split runner renders the human report with the input text.
+form. It also checks both Xtensa CPU names without a policy override,
+the list of supported CPUs, names with colons and conflicting output
+paths. Non-ASCII SVD text, a correction source and a manifest key
+exercise JSON escapes, including surrogate pairs. The malformed inputs
+include invalid UTF-8, attribute errors, broken references, comments,
+declarations and incomplete tags.
+
+The split runner renders the human report with the input text.
 With only source names, the short and JSON headers give line and
 column 1. The JSON labels retain the original byte offsets.
 
@@ -3673,15 +3682,18 @@ LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
 refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
 out=$(mktemp -d)
 python3 compiler/landin/installed_cases.py --refine "$refine" "$out/pairs"
+scripts/package.sh "$out/pairs/build/bin/refine" "$out/repeat.tar.gz"
+cmp "$out/pairs/landin.tar.gz" "$out/repeat.tar.gz"
+python3 compiler/landin/svd_cases.py --refine "$refine" \
+    --prefix "$out/pairs/relocated installation" "$out/standalone"
 python3 devices/test.py --refine "$out/pairs/relocated installation/bin/refine" \
     --offline ToyGoldens PublicationSafety Regeneration
 python3 bindings/test.py --refine "$out/pairs/relocated installation/bin/refine"
 ```
 
-At `c6a242676` the installed comparison verified all 495 files on
-Linux x86-64. The build recorded a pending register note. Both
-compilers reported the same revision and source digest. The following
-pairs passed with the relocated tools.
+The clean release build at `06f097067` verified all 495 files after
+relocation on Linux x86-64. Both compilers reported the same revision
+and source digest. The following pairs passed with the relocated tools.
 
 | comparison | pairs |
 |---|---:|
@@ -3692,16 +3704,18 @@ pairs passed with the relocated tools.
 | tests | 66 |
 | documentation | 75 |
 | bindings | 65 |
-| SVD | 82 |
+| SVD | 119 |
 | site lookup | 154 |
 | editor sessions and additional channel checks | 59 and 29 |
 | debugger CLI and channels, then session transcripts | 27 and 26 |
 
-A clean build at `c5ddfa7ca` had the same Landin and bootstrap source
-digests. It passed the 495 file checks and all 229 installed and
-contributed command pairs. Packaging that build twice gave identical
-archives with SHA-256
-`997f5144b1166e1ff321f4f688c355a456bd631b078e73cbd76c8d7c65aa09f5`.
+Packaging that build twice gave identical archives with SHA-256
+`08f32b9096cad41542df66a758065dc9c5cd17f28ff664d287b8da21fc3de621`.
+Running the SVD comparison separately also passed all 119 pairs.
+Two additional review probes compared status, both streams and the
+whole working tree across 969 and 98 pairs. Neither found a difference.
+Those probes are separate from the checked-in comparison, which runs
+as part of `installed_cases.py` and is also available on its own.
 
 The project comparison checks all nine executions and the global
 definitions of the images. Eight images matched byte for byte. The

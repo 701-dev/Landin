@@ -6922,9 +6922,12 @@ session comparisons for all command ports before R37.38.
 
 Done: The [relocated installation](roadmap/inputs/backends.md#svd-generation-and-installed-commands)
 contains the Landin driver and all four Landin tools. All command
-comparisons passed on Linux x86-64, including 82 SVD pairs. New output
-directories pass separation checks and cancellation retains its report
-through rollback. Import suggestions retain the root separator.
+comparisons passed on Linux x86-64, including 119 SVD pairs. SVD now
+recognises both Xtensa CPUs, reads raw XML names, reports parser
+faults directly, escapes non-ASCII JSON and names conflicting paths
+in the same order as Ada. New output directories pass separation
+checks and cancellation retains its report through rollback.
+Import suggestions retain the root separator.
 Dependency warnings follow entry diagnostics and skip implicit startup. Binding
 guards now see the device's float unit. The known starter image
 difference remains. Ada still supplies the distributed commands.
