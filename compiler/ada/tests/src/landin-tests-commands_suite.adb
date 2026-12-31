@@ -228,6 +228,10 @@ package body Landin.Tests.Commands_Suite is
       Answers (["site", "p.s", "200"], Path & ":3:8 (stack_exhausted)");
       --  A caller's coordinates name the file and are printed as given.
       Answers (["site", "p.s", "2", "42", "9"], Path & ":42:9");
+      Answers (["site", "p.s", "2", "2147483648", "0xFFFFFFFF"],
+               Path & ":2147483648:4294967295");
+      Refuses (["site", "p.s", "2", "42", "4294967296"],
+               "L0690", "must each fit in a u32");
       --  Each kind of build is held to the table's identity.
       Answers (["site", "--map=p.s.sources.json", "fw.elf", "172"],
                Path & ":3:3 (overflow)");

@@ -24,6 +24,10 @@ package Landin.Site_Tables is
 
    type Answer_Kind is (Resolved, Refusal, Misuse);
 
+   --  D192: a caller supplies u32 coordinates, including the half
+   --  above Natural'Last. Keep them printable without narrowing.
+   subtype Coordinate is Long_Long_Integer range 0 .. 2 ** 32 - 1;
+
    type Answer is record
       Kind    : Answer_Kind := Resolved;
       --  A refusal's code and message.
@@ -33,8 +37,8 @@ package Landin.Site_Tables is
       --  A resolved position: the path as the table's bytes hold it, the
       --  line and column, and for a panic site the check that failed.
       Path    : Ada.Strings.Unbounded.Unbounded_String;
-      Line    : Natural := 0;
-      Column  : Natural := 0;
+      Line    : Coordinate := 0;
+      Column  : Coordinate := 0;
       Reason  : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 

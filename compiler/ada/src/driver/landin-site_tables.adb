@@ -652,6 +652,12 @@ package body Landin.Site_Tables is
                        & " three positive numbers: its file, line and"
                        & " column");
                return Result;
+            elsif File >= 2 ** 32 or else Line >= 2 ** 32
+              or else Column >= 2 ** 32
+            then
+               Report (Cat.Site_Unresolved, "a caller's file, line and"
+                       & " column must each fit in a u32");
+               return Result;
             end if;
             for Index in 1 .. J.Length (Document, Files) loop
                if Field (J.Element (Document, Files, Index), "file_id")
@@ -675,8 +681,8 @@ package body Landin.Site_Tables is
             end if;
             --  The path is filesystem bytes, written as they are.
             Result.Path := US.To_Unbounded_String (Path);
-            Result.Line := Natural (Line);
-            Result.Column := Natural (Column);
+            Result.Line := Coordinate (Line);
+            Result.Column := Coordinate (Column);
             if Natural (Operands.Length) = 1 then
                Result.Reason := US.To_Unbounded_String (Reasons (Reason).all);
             end if;

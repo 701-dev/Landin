@@ -1,0 +1,209 @@
+--  The split owns every word after "site", including response files.
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/responses
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+
+site_summary: []u8 = "Resolve a panic site or a caller's coordinates to a source line"
+site_names: [7][]u8 = ["--help", "--verbose", "--quiet", "--color", "--diagnostics", "--map", "--dsym"]
+
+site_help: (o: hosted.output) -> none ! syntax.no_room =
+    try hosted.append(o, "usage: refine site [options] PROGRAM SITE | PROGRAM FILE LINE COLUMN\n\n")
+    try hosted.append(o, site_summary)
+    try hosted.append(o, "\n\nOptions:\n")
+    try hosted.append(o, "  -h, --help                Print this command's help and exit\n")
+    try hosted.append(o, "  -v, --verbose             Accepted as every command takes it; adds nothing here\n")
+    try hosted.append(o, "  -q, --quiet               Suppress progress, retaining warnings and errors\n")
+    try hosted.append(o, "  --color VALUE             Diagnostic color: auto (default), always, never\n")
+    try hosted.append(o, "  --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json\n")
+    try hosted.append(o, "  --map VALUE               The build's source table; default PROGRAM.sources.json\n")
+    try hosted.append(o, "  --dsym VALUE              A Mach-O program's dSYM DWARF file, held to its UUID\n\n")
+    try hosted.append(o, "Options follow the command's name. Values may use a space or\n")
+    try hosted.append(o, "'='. Use '--' before literal operands; @FILE reads a response\nfile. Single-valued options may be given once.\n")
+    try hosted.append(o, "refine site runs refine-site, shipped beside refine and built from\nthe same sources.\n\n")
+    try hosted.append(o, "Example: refine site firmware.elf 4194\nPROGRAM is what the compilation wrote: an executable, a\n")
+    try hosted.append(o, "firmware image, or the assembly of --emit=asm. SITE is\nthe number a panic_handler receives, in decimal or\n")
+    try hosted.append(o, "after 0x; compile with --panic-map to record sites.\nFILE LINE COLUMN are a caller's three coordinates.\n")
+    try hosted.append(o, "The answer is the source path, line and column, and\nfor a site the check that failed. The table beside the\n")
+    try hosted.append(o, "program, PROGRAM.sources.json, answers only for the\nbuild it was written with: the program's build\n")
+    try hosted.append(o, "identity, or the assembly's SHA-256, must be the\ntable's. A stripped program keeps its identity.\n")
+end site_help
+
+site_complete: (o: hosted.output, words: [][]u8) -> none ! syntax.no_room =
+    return when lenof words == 0
+    last := words[lenof words - 1]
+    mut key: []u8 = ""
+    if lenof words > 1 then key = words[lenof words - 2] end if
+    mut prefix: []u8 = ""
+    mut partial := last
+    if not modules.among(key, "--color --diagnostics") then
+        return when not begins(last, "-")
+        eq := mem.find(last, 61)
+        if eq == lenof last then
+            for name in site_names do
+                candidates := [name, alias_of(name)]
+                for candidate in candidates do
+                    if begins(candidate, last) then
+                        try hosted.append(o, candidate)
+                        try hosted.append(o, "\n")
+                    end if
+                end for
+            end for
+            return
+        end if
+        key = last[0..<eq]
+        return when not modules.among(key, "--color --diagnostics")
+        prefix = last[0..<eq + 1]
+        partial = last[eq + 1..<lenof last]
+    end if
+    options: [6][]u8 = ["auto", "always", "never", "human", "short", "json"]
+    start := if modules.same(key, "--color") then usize(0) else usize(3) end if
+    for value in options[start..<start + 3] do
+        continue when not begins(value, partial)
+        try hosted.append(o, prefix)
+        try hosted.append(o, value)
+        try hosted.append(o, "\n")
+    end for
+end site_complete
+
+site_problem: (o: hosted.output, parts: [][]u8) -> none ! syntax.no_room =
+    return when o.used[0] > 0
+    for s in parts do try hosted.append(o, s) end for
+end site_problem
+
+site_report: (o: hosted.output, code: []u8, message: []u8, style: []u8, color: bool) -> none ! syntax.no_room =
+    if modules.same(style, "json") then
+        try structured_report(o, code, message, false, false, [], "")
+    else
+        try hosted.append(o, if color and not modules.same(style, "short") then "\x1b[31merror\x1b[0m[" else "error[" end if)
+        try hosted.append(o, code)
+        try hosted.append(o, "]: ")
+        o.used[0] = diagnostics.finish(o.bytes, diagnostics.escaped(o.bytes, o.used[0], message))
+        try hosted.append(o, "\n")
+    end if
+end site_report
+
+--  Retain the first argument error but keep scanning for presentation
+--  options, including ones written after the error.
+site_options: (fs: any files.filesystem, memory: any mem.allocator, args: [][]u8, terminal: bool,
+               o: hosted.output, errors: hosted.output, message: hosted.output) -> (status: i32) ! syntax.no_room =
+    mut operands: [4][]u8 = [of ""]
+    mut count: usize = 0
+    mut seen: [7]bool = zeroed
+    mut values: [7][]u8 = [of ""]
+    mut literal := false
+    mut i: usize = 0
+    while i < lenof args do
+        word := args[i]
+        inc i
+        if literal or not begins(word, "-") then
+            if lenof word == 0 then try site_problem(message, ["empty operand"]) end if
+            if count < lenof operands then operands[count] = word end if
+            inc count
+            continue
+        elsif modules.same(word, "--") then literal = true continue
+        elsif modules.same(word, "-vv") then seen[1] = true continue end if
+        eq := mem.find(word, 61)
+        stem := word[0..<eq]
+        mut slot: usize = 0
+        while slot < lenof site_names and not modules.same(site_names[slot], stem)
+          and not modules.same(alias_of(site_names[slot]), stem) do inc slot end while
+        if slot == lenof site_names then
+            if message.used[0] == 0 then
+                nearest := try closest(stem, site_names, false)
+                try site_problem(message, ["unknown option: ", word])
+                if lenof nearest > 0 then try offered(message, [nearest]) end if
+            end if
+            continue
+        end if
+        key := site_names[slot]
+        if slot < 3 then
+            if eq < lenof word then try site_problem(message, ["option takes no value: ", key])
+            else seen[slot] = true end if
+            continue
+        end if
+        mut value: []u8 = ""
+        if eq < lenof word then value = word[eq + 1..<lenof word]
+        elsif i < lenof args and not begins(args[i], "-") then value = args[i] inc i end if
+        choices: []u8 = if slot == 3 then "; it takes auto, always or never"
+                        elsif slot == 4 then "; it takes human, short or json" else "" end if
+        if lenof value == 0 then
+            try site_problem(message, [key, " needs a value", choices])
+        elsif (slot == 3 and not modules.among(value, "auto always never")) or
+          (slot == 4 and not modules.among(value, "human short json")) then
+            try site_problem(message, [key, " does not take `", value, "`", choices])
+        end if
+        if seen[slot] then try site_problem(message, [key, " may be given once"]) end if
+        seen[slot] = true
+        values[slot] = value
+    end while
+    if seen[1] and seen[2] then try site_problem(message, ["--quiet and --verbose cannot be combined"]) end if
+    mut code: []u8 = "L0002"
+    status = 2
+    if message.used[0] == 0 then
+        if seen[0] then
+            try site_help(o)
+            status = 0
+            return
+        end if
+        if count <> 2 and count <> 4 then count = 1 end if
+        answer := try resolve_site(fs, memory, operands[0], values[5], values[6], operands[1..<count], message)
+        code = answer.code
+        if lenof code == 0 then
+            try hosted.append(o, message.bytes[0..<message.used[0]])
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(answer.line))
+            try hosted.append(o, ":")
+            try hosted.decimal(o, u128(answer.column))
+            if lenof answer.reason > 0 then
+                try hosted.append(o, " (")
+                try hosted.append(o, answer.reason)
+                try hosted.append(o, ")")
+            end if
+            try hosted.append(o, "\n")
+            status = 0
+            return
+        end if
+        if not modules.same(code, "L0002") then status = 1 end if
+    end if
+    color := modules.same(values[3], "always") or (terminal and (not seen[3] or modules.same(values[3], "auto")))
+    try site_report(errors, code, message.bytes[0..<message.used[0]], values[4], color)
+end site_options
+
+public site_command: (fs: any files.filesystem, memory: any mem.allocator, protocol: []u8, digest: []u8,
+                      args: [][]u8, terminal: bool, o: hosted.output, errors: hosted.output, message: hosted.output)
+                     -> (status: i32) ! syntax.no_room =
+    status = 0
+    if lenof args == 1 and modules.same(args[0], "--describe") then
+        try hosted.append(o, "{\"format\":")
+        try json_text(o, protocol)
+        try hosted.append(o, ",\"name\":\"site\",\"summary\":")
+        try json_text(o, site_summary)
+        try hosted.append(o, ",\"source_digest\":")
+        try json_text(o, digest)
+        try hosted.append(o, ",\"codes\":[]}\n")
+        return
+    elsif lenof args > 0 and modules.same(args[0], "--complete") then
+        start := if lenof args > 1 and modules.same(args[1], "--") then usize(2) else usize(1) end if
+        try site_complete(o, args[start..<lenof args])
+        return
+    end if
+    mut bytes: [3145728]u8 = zeroed
+    mut arguments: [8192]sources.span = zeroed
+    mut inputs: [8192]responses.input = zeroed
+    mut expanded: responses.expansion = (bytes: bytes[0..<lenof bytes], arguments: arguments[0..<8192],
+        inputs: inputs[0..<8192], count: 0, consumed: 0, problem: "", subject: zeroed)
+    responses.expand(fs, args, expanded) else begin fail syntax.no_room end
+    if lenof expanded.problem > 0 then
+        try site_problem(message, [expanded.problem, bytes[expanded.subject.first..<expanded.subject.limit]])
+    end if
+    mut words: [8192][]u8 = [of ""]
+    for i in usize(0)..<expanded.count do
+        words[i] = bytes[arguments[i].first..<arguments[i].limit]
+    end for
+    status = try site_options(fs, memory, words[0..<expanded.count], terminal, o, errors, message)
+end site_command
