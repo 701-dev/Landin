@@ -6770,7 +6770,7 @@ Gate 52895868074 passed.
 
 ### R37.373 — Module and project tests
 
-Status: planned
+Status: active
 Depends on: R37.372
 
 Port test, including discovery, generated entry points, filters, profiles,
