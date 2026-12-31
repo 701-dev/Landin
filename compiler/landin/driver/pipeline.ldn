@@ -72,6 +72,9 @@ lower: (host: context, r: request, cfg: modules.request,
     fail invalid when not try verifier.check(w, t, seen, queue)
     try next_stage(r, "lowering")
     handler := try check_handler(w, t, data.scopes, host.errors)
+    if modules.same(r.mode, "check") and lenof r.firmware_entry > 0 then
+        _ = try firmware_entry(w, t, r.firmware_entry, host.errors)
+    end if
     if modules.same(r.mode, "check") and w.target.hosted <> 0 then
         try check_link(host, r, w, t)
     end if

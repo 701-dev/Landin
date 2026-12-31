@@ -19,6 +19,7 @@ module's own section follows them, grouped by namespace.
 | Crop, reverse or transpose a slice without copying | [core/view](../core/view) |
 | Keep values in a list, a map or a tree | [core/vec](../core/vec), [core/spill](../core/spill), [core/map](../core/map), [core/tree](../core/tree) |
 | Compare, hash, sort and walk values | [core/cmp](../core/cmp), [core/sort](../core/sort), [core/iter](../core/iter) |
+| Escape text for HTML | [core/text/html](../core/text/html) |
 | Join slash-separated paths without a filesystem | [core/text/paths](../core/text/paths) |
 | Search, split, build and format text, and parse numbers from it | [core/text](../core/text) |
 | Change the case of text, normalize it, or count characters as a reader does | [strings/unicode](../strings/unicode) |
@@ -1537,6 +1538,16 @@ through them.
 The program prints a price list: each item's name aligned left, its
 count right-aligned under its heading, and its price, an `f64`, with two
 decimals.
+
+## core/text/html
+
+Use `n := try html.escape(source, buffer)` for HTML text and double-quoted
+attributes. The call writes `&amp;`, `&lt;`, `&gt;` and `&quot;` for `&`, `<`,
+`>` and `"`. It copies every other byte unchanged. Supply a separate
+buffer and use `buffer[0..<n]`. On `mem.out_of_memory`, discard the
+partial output.
+
+[Executable example](../compiler/tests/fixtures/runtime/core-text-html/main.ldn)
 
 ## core/text/locations
 

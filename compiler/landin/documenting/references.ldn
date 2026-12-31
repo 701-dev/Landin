@@ -1,0 +1,180 @@
+import compiler/landin/checking
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/projects
+import compiler/landin/resolution
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text/locations
+import core/text/scanning
+
+public failure: type = syntax.no_room | syntax.invalid_tree | scanner.exhausted | scanning.full | scanning.absent | locations.outside
+
+context: type = struct
+    w: checking.table
+    data: resolution.table
+    n: resolution.counts
+    modules_read: usize
+    here: []u8
+    snap: sources.snapshot
+    holder: []u8
+end context
+
+--  A successful lookup in an importing compilation does not establish
+--  that the destination's own check will display that declaration.
+reference: type = struct
+    file: []u8
+    source: []u8
+    first: usize
+    limit: usize
+    holder: []u8
+    target: usize
+    section: []u8
+end reference
+mut links: [65536]reference = [of (file: "", source: "", first: 0, limit: 0, holder: "", target: 0, section: "")]
+mut references: usize = 0
+
+--  Report these together with the same compilation's warnings, in
+--  source order. The holder and problem live in the project store.
+public issue: type = struct
+    source: usize
+    first: usize
+    limit: usize
+    holder: []u8
+    problem: []u8
+end issue
+mut issues: [8192]issue = [of (source: 0, first: 0, limit: 0, holder: "", problem: "")]
+mut faults_found: usize = 0
+
+public report: (o: hosted.output, snap: sources.snapshot, each: issue) -> none ! syntax.no_room =
+    try broken(o, snap, each.first, each.limit, each.holder, each.problem)
+end report
+
+broken: (o: hosted.output, snap: sources.snapshot, first: usize, limit: usize, holder: []u8, problem: []u8) -> none ! syntax.no_room =
+    try projects.say(o, ["error[L0709]: the doc reference ", snap.text[first..<limit], " in ", holder, "'s doc comment ", problem, "\n"])
+    o.used[0] = diagnostics.finish(o.bytes, diagnostics.label(o.bytes, o.used[0], snap, first, limit, ""))
+    try hosted.append(o, "  = note: a doc reference [`NAME`] names what NAME names in the declaration's file; `NAME` without the brackets is shown as code and not checked\n")
+end broken
+
+public validate: (errors: hosted.output) -> (valid: bool) ! syntax.no_room =
+    valid = true
+    mut starts: [262144]usize = zeroed
+    for each in links[0..<references] do
+        page := units[each.target - 1]
+        mut found := false
+        for d in items[page.first..<page.limit] do
+            if modules.same(d.name, each.section) then found = true break end if
+        end for
+        continue when found
+        valid = false
+        n := locations.index_lines(each.source, starts) else begin fail syntax.no_room end
+        snap: sources.snapshot = (id: 1, name: each.file, text: each.source, starts: starts[0..<n])
+        name := each.source[each.first + 2..<each.limit - 2]
+        try broken(errors, snap, each.first, each.limit, each.holder, try projects.cat(["names ", each.section, " in ", page.path, ", which ",
+            page.path, "'s page does not show: that page shows the module its own package's check reads, with that package's options and roots, and it declares no public ",
+            each.section, "; refer to a declaration that page shows, or write `", name, "` without the brackets"]))
+    end for
+end validate
+
+documented: (path: []u8) -> (id: usize) =
+    id = 0
+    for i in usize(0)..<total do
+        if modules.same(path, units[i].path) then id = i + 1 return end if
+    end for
+end documented
+
+word: (name: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof name == 0 or (name[0] >= 48 and name[0] <= 57)
+    for c in name do
+        return when c <> 95 and (c < 48 or c > 57) and (c < 65 or c > 90) and (c < 97 or c > 122)
+    end for
+    yes = true
+end word
+
+path_of: (c: context, id: usize) -> (path: []u8 from c) ! scanning.absent =
+    path = if id == 1 then c.here else try scanning.spelling(c.w.names, c.w.units[id - 1].logical) end if
+end path_of
+
+lookup: (c: context, name: []u8) -> (target: usize, section: []u8, problem: []u8) ! failure =
+    target = 0
+    section = ""
+    problem = ""
+    if mem.find(name, 47) < lenof name then
+        target = documented(name)
+        return when target > 0
+        for i in usize(2)..c.modules_read do return when modules.same(name, try path_of(c, i)) end for
+        problem = try projects.cat(["names no module: ", name, " is none of the modules these pages show, and ", c.here, " reaches none of that path"])
+        return
+    end if
+    dot := mem.find(name, 46)
+    prefix := name[0..<dot]
+    if not word(prefix) or (dot < lenof name and not word(name[dot + 1..<lenof name])) then
+        problem = "is not in a doc reference's form, which names a declaration, as [`name`] or [`module.name`], or a module, as [`owner/name/module`]"
+        return
+    end if
+    id := try scanning.intern(c.w.names, prefix)
+    binding := resolution.imported(c.data, c.n, c.snap.id, id)
+    mut found: usize = 0
+    if dot == lenof name then
+        found = resolution.visible(c.data, c.n, c.snap.id, 1 + c.modules_read + c.snap.id, id)
+        if found == 0 then
+            if binding.target > 0 then target = documented(try path_of(c, binding.target))
+            else problem = try projects.cat(["names nothing: ", c.here, " declares no ", name, ", and its file imports nothing as ", name]) end if
+            return
+        end if
+    else
+        if binding.target == 0 then
+            problem = try projects.cat(["names nothing: the file imports no module as ", prefix])
+            return
+        end if
+        leaf := name[dot + 1..<lenof name]
+        found = resolution.visible(c.data, c.n, c.snap.id, binding.target + 1, try scanning.intern(c.w.names, leaf))
+        if found == 0 or c.data.declarations[found - 1].exported == 0 then
+            problem = try projects.cat(["names nothing: ", prefix, " is ", try path_of(c, binding.target), ", which has no public ", leaf])
+            return
+        end if
+    end if
+    d := c.data.declarations[found - 1]
+    return when d.sort > 4
+    target = documented(try path_of(c, c.w.owners[d.source - 1].owner))
+    return when target == 0
+    label := try scanning.spelling(c.w.names, d.name)
+    if d.exported == 0 then
+        target = 0
+        problem = try projects.cat(["names ", label, ", which is not public, so no page shows it; make it public, refer to a public declaration, or write `", name, "` without the brackets"])
+    else section = try projects.cat([label]) end if
+end lookup
+
+refer: (c: context, first: usize, limit: usize, file_mark: usize) -> none ! failure =
+    name := c.snap.text[first + 2..<limit - 2]
+    (target, section, problem) := try lookup(c, name)
+    if lenof problem > 0 then
+        fail syntax.no_room when faults_found == lenof issues
+        issues[faults_found] = (source: c.snap.id, first: first, limit: limit, holder: try projects.cat([c.holder]), problem: problem)
+        inc faults_found
+    end if
+    if target == 0 then
+        try code(name)
+        return
+    end if
+    try link(c.here, units[target - 1].path, section, name)
+    return when lenof section == 0
+    fail syntax.no_room when references == lenof links
+    if references == file_mark then
+        links[references].file = try projects.cat([c.snap.name])
+        links[references].source = try projects.cat([c.snap.text])
+    else
+        links[references].file = links[file_mark].file
+        links[references].source = links[file_mark].source
+    end if
+    links[references].first = first
+    links[references].limit = limit
+    links[references].holder = try projects.cat([c.holder])
+    links[references].target = target
+    links[references].section = section
+    inc references
+end refer

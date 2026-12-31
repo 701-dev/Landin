@@ -3,6 +3,7 @@ import compiler/landin/diagnostics
 import compiler/landin/files
 import compiler/landin/hosted
 import compiler/landin/modules
+import compiler/landin/resolution
 import compiler/landin/sources
 import compiler/landin/syntax
 import core/text
@@ -56,6 +57,33 @@ assertion_report: (o: hosted.output, snap: sources.snapshot, issue: modules.issu
     try module_message(o, snap, issue, "compile-time assertion is false", "[1510]: compiler.assert requires a true fixed bool expression")
 end assertion_report
 
+option_hint: (o: hosted.output, cfg: modules.request, written: []u8) -> none ! failure =
+    n := cfg.g.used[0].options
+    return when n == 0
+    id := try resolution.nearest_option(cfg.names, written, cfg.options[0..<n])
+    if id > 0 then
+        try module_part(o, "  = note: did you mean `", try scanning.spelling(cfg.names, id), "`?\n")
+        return
+    end if
+    return when n > 3
+    mut order: [3][]u8 = [of ""]
+    for i in usize(0)..<n do
+        name := try scanning.spelling(cfg.names, cfg.options[i].name)
+        mut j := i
+        while j > 0 and modules.before(name, order[j - 1]) do
+            order[j] = order[j - 1]
+            dec j
+        end while
+        order[j] = name
+    end for
+    try hosted.append(o, "  = note: available build options: ")
+    for i in usize(0)..<n do
+        if i > 0 then try hosted.append(o, ", ") end if
+        try module_part(o, "`", order[i], "`")
+    end for
+    try hosted.append(o, "\n")
+end option_hint
+
 configuration_reports: (host: context, cfg: modules.request, fs: modules.host) -> none ! failure =
     o := host.errors
     for issue in cfg.g.reports[0..<cfg.g.used[0].reports] do
@@ -63,8 +91,10 @@ configuration_reports: (host: context, cfg: modules.request, fs: modules.host) -
         try module_prefix(o, code)
         if issue.source == 0 and code == 2 and issue.first < lenof cfg.overrides then
             try hosted.append(o, "unknown build option: ")
-            try hosted.append(o, try scanning.spelling(cfg.names, cfg.overrides[issue.first].name))
+            written := try scanning.spelling(cfg.names, cfg.overrides[issue.first].name)
+            try hosted.append(o, written)
             try hosted.append(o, "\n")
+            try option_hint(o, cfg, written)
             continue
         elsif issue.source == 0 then
             mut message: [4096]u8 = zeroed

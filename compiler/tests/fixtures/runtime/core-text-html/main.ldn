@@ -1,0 +1,18 @@
+import core/text/html
+
+public main: () -> (code: i32) =
+    code = 1
+    expected: []u8 = "é&lt;&amp;&gt;&quot;'"
+    mut buffer: [32]u8 = zeroed
+    source: []u8 = "é<&>\"'"
+    for capacity in usize(0)..<lenof expected do
+        _ = html.escape(source, buffer[0..<capacity]) else begin continue end
+        return
+    end for
+    n := html.escape(source, buffer[0..<lenof expected]) else begin return end
+    return when n <> lenof expected
+    for i in usize(0)..<n do return when buffer[i] <> expected[i] end for
+    empty := html.escape("", buffer[0..<0]) else begin return end
+    return when empty <> 0
+    code = 42
+end main

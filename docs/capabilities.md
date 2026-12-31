@@ -1186,7 +1186,8 @@ module, and no `core` module is in an import cycle or reaches half of
   checks, or a named scalar (D3115); and `for` walks over the parts
   between a separator, the fields between spaces and the lines, each part
   a span of the source (D3116). `text.ascii_folded` folds one ASCII
-  letter at a time. `core/text/paths` joins slash-separated byte paths
+  letter at a time. `core/text/html` escapes bytes for HTML text and
+  double-quoted attributes. `core/text/paths` joins slash-separated byte paths
   in caller storage, either preserving the spelling or reducing dot
   segments. It can also take the directory part and trim a path for
   display. For arbitrary bytes, including malformed
@@ -2618,6 +2619,13 @@ test files and keeps the generated sources in memory. A project can
 supply options and a runner through a profile. The Linux x86-64
 comparison includes Arm64 runs under QEMU, Cortex-M0 builds with a
 scripted runner, and cleanup when a runner interrupts the driver.
+
+The independent driver can [document a project](../roadmap/inputs/backends.md#project-documentation)
+and its dependencies offline. It checks references against the public
+declarations that each module's page shows. On Linux x86-64 the
+comparison with Ada checks the generated files, links and diagnostics,
+including the fate of earlier pages after cancellation or a failed
+directory replacement.
 
 The independent driver can [format and repair sources](../roadmap/inputs/backends.md#source-formatting-and-exact-fixes).
 `fmt` walks directories, checks the layout or prints a single file.

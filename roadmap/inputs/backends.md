@@ -3377,3 +3377,50 @@ For one run it captures up to 4 MiB of program output and has space for
 workspace. An unknown file number supplied by a runner still prints
 as `file N`. Ada builds the independent driver and supplies the
 installed `refine test`.
+
+### Project documentation
+
+At `974c0ade89ca` the [documentation comparison](../../compiler/landin/documentation_cases.py)
+ran 75 pairs on Linux x86-64. The independent driver and Ada agreed on
+status, both output streams and the project trees, including file modes,
+link targets and file contents. For each successful command the comparison
+also follows every link, checks that it stays in the output tree and
+looks up each fragment in the destination page.
+
+Use the [driver build](#installed-and-contributed-commands) above,
+then run this as an ordinary user in the same shell with Git and strace.
+
+```sh
+python3 compiler/landin/documentation_cases.py --refine "$refine" \
+    --driver "$out/pairs/independent" "$out/doc"
+```
+
+The comparison starts with local packages and a vendored project after
+removing the cache and the Git repositories. It checks profiles, command
+line overrides, nested packages, test files and a damaged vendor tree.
+The [project option finding](../register/SR-3914.md) applies to both
+drivers. A module that cannot reach the manifest's option or a library
+without the profile's firmware entry point can stop the whole command.
+
+The cases cover declaration headers, attached and detached comments,
+summaries, lists, fenced examples, HTML escaping and source locations.
+A name can resolve through an import but disappear when the destination
+module is checked with its own roots and options. Both drivers refuse
+that link. Other cases mix broken references with warnings and put syntax
+errors in two modules. The comparison includes human, short and JSON
+reports.
+
+A signal during directory discovery returns 130 and leaves earlier pages
+intact. The comparison also puts response files and links in the trees
+that publication would replace. It injects I/O errors at directory creation
+and at successive renames. When installation and rollback both fail,
+`.landin/doc-old` holds the earlier pages. A retry restores them before
+attempting another replacement.
+
+The independent driver keeps up to 10,000 modules, 65,536 declarations
+and 65,536 links to sections across a project. The project loader's
+128 MiB of retained storage also holds the source snapshots needed to
+report missing sections. Once offline verification finishes, the same
+64 MiB buffer that held package contents holds rendered fragments and
+pages. Ada builds the independent driver and supplies the installed
+`refine doc`.

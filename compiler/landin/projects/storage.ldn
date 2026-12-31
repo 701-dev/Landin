@@ -112,7 +112,7 @@ same_text: (h: host, path: []u8, data: []u8) -> (ok: bool) =
     ok = r.status == files.ok and not predicate(h, files.link, path) and modules.same(data, bytes[0..<r.size])
 end same_text
 
-unlock: (h: host, handle: i32) -> none =
+public unlock: (h: host, handle: i32) -> none =
     mut empty: [1]u8 = zeroed
     if handle >= 0 then _ = h.fs.request(files.unlock, "", "", handle, empty) end if
 end unlock

@@ -6800,7 +6800,7 @@ Gate 52913981966 passed.
 
 ### R37.374 — Project documentation
 
-Status: planned
+Status: complete
 Depends on: R37.373
 
 Port doc using the project's module selection and configuration.
@@ -6809,6 +6809,15 @@ Preserve documentation comments, references, examples and publication.
 Exit evidence: compare generated trees and links, diagnostics, status
 and prior output after invalid input, cancellation or failed publication
 with the Ada command.
+
+Done: The [independent driver](roadmap/inputs/backends.md#project-documentation)
+checks each module, resolves comments and publishes linked pages.
+It uses tested `core/text/html` escaping and reuses the package buffer
+to fit the linker's address range. Nested pages keep relative source
+paths. Checks now give option hints, validate firmware entry points,
+keep earlier syntax reports and order broken references with warnings.
+All 75 pairs matched Ada, including cancellation, rollback and recovery.
+Ada remains in production.
 
 ### R37.375 — Language server
 

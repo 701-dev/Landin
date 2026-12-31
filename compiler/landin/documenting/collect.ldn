@@ -1,0 +1,130 @@
+import compiler/landin/checking
+import compiler/landin/modules
+import compiler/landin/projects
+import compiler/landin/resolution
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/sort
+import core/text/locations
+import core/text/scanning
+
+--  The body slot starts after the opening equals sign. End at the
+--  preceding token so neither comments around it nor body text leak.
+extent: (w: checking.table, key: usize, tokens: []scanner.token) -> (limit: usize) =
+    node := checking.node(w, key)
+    limit = node.limit
+    return when node.kind <> syntax.k_function_declaration or node.external <> 0
+    body := checking.node(w, checking.child(w, key, 3))
+    mut low: usize = 0
+    mut high := lenof tokens
+    while low < high do
+        mid := low + (high - low) / 2
+        if tokens[mid].first < body.first then low = mid + 1 else high = mid end if
+    end while
+    if low >= 2 then limit = tokens[low - 2].limit end if
+end extent
+
+written: (s: []u8, offset: usize, limit: usize, binding: bool) -> none ! syntax.no_room =
+    mut start := offset
+    while start > 0 and blank(s[start - 1]) do dec start end while
+    indent := offset - start
+    mut at := start
+    while at < limit do
+        mut stop := at
+        while stop < limit and s[stop] <> 13 and s[stop] <> 10 do inc stop end while
+        mut lead := at
+        while lead - at < indent and lead < stop and blank(s[lead]) do inc lead end while
+        if at == start and stop - lead > 6 and modules.same(s[lead..<lead + 6], "public") and blank(s[lead + 6]) then
+            lead += 6
+            while lead < stop and blank(s[lead]) do inc lead end while
+        end if
+        mut last := stop
+        while last > lead and s[last - 1] == 32 do dec last end while
+        if at > start then try put(["\n"]) end if
+        try escaped(s[lead..<last])
+        break when binding or stop == limit
+        at = stop + 1
+        if s[stop] == 13 and at < limit and s[at] == 10 then inc at end if
+    end while
+end written
+
+kinds: [5][]u8 = ["routine", "atom", "type", "concept", "binding"]
+
+add: (c: context, key: usize, sort: usize, file: []u8, tokens: []scanner.token, spaces: []scanner.space, mark: usize,
+      lines: []mut sources.span, summary_bytes: []mut u8) -> none ! failure =
+    fail syntax.no_room when declarations == lenof items
+    node := checking.node(c.w, key)
+    place := try locations.locate(c.snap.text, c.snap.starts, node.first)
+    n := try attached(c.snap, spaces, place.line, node.first, lines)
+    summary := try summary_of(c, n, lines, summary_bytes)
+    first := used[0]
+    try put(["<section id=\"item-", c.holder, "\">\n<h2><code>", c.holder, "</code><span class=\"kind\">", kinds[sort], "</span></h2>\n<pre><code>"])
+    try written(c.snap.text, node.first, extent(c.w, key, tokens), sort == 4)
+    try put(["</code></pre>\n"])
+    mut block: usize = 0
+    mut i := n
+    while i > 0 do
+        dec i
+        line := lines[i]
+        try render(c, c.snap.text[line.first..<line.limit], line.first, mark, false, block)
+    end while
+    try close(block)
+    try put(["<p class=\"where\">"])
+    try escaped(file)
+    try put([":", try projects.number(place.line), "</p>\n</section>\n"])
+    items[declarations] = (name: try projects.cat([c.holder]), summary: summary, section: bytes[first..<used[0]])
+    inc declarations
+end add
+
+position: type = struct
+    source: usize
+    offset: usize
+    id: usize
+end position
+
+earlier: (unused: bool, a: position, b: position) -> (yes: bool) =
+    _ = unused
+    yes = a.source < b.source or (a.source == b.source and a.offset < b.offset)
+end earlier
+
+--  The loader enters a directory's files in byte order. The resolver
+--  visits declarations in several passes, so restore source order here.
+public collect: (id: usize, w: checking.table, data: resolution.table, n: resolution.counts, modules_read: usize,
+                 tokens: []mut scanner.token, spaces: []mut scanner.space) -> (found: []issue) ! failure =
+    faults_found = 0
+    mut summary_bytes: [8388608]u8 = zeroed
+    mut lines: [262144]sources.span = zeroed
+    mut positions: [32768]position = zeroed
+    mut size: usize = 0
+    for i in usize(1)..n.declarations do
+        d := w.declarations[i - 1]
+        continue when d.exported == 0 or d.sort > 4 or w.owners[d.source - 1].owner <> 1
+        node := checking.node(w, checking.declared(w, i))
+        positions[size] = (source: d.source, offset: node.first, id: i)
+        inc size
+    end for
+    sort.sort_by(positions[0..<size], false, earlier)
+    units[id - 1].first = declarations
+    prefix := try projects.cat([projects.directory(owner(id)), "/"])
+    mut faults: [4096]scanner.fault = zeroed
+    mut at: usize = 0
+    while at < size do
+        source := positions[at].source
+        snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, source)
+        stream := try scanner.scan(snap, w.names, tokens, spaces, faults)
+        mut file := snap.name
+        if lenof file >= lenof prefix and modules.same(file[0..<lenof prefix], prefix) then file = file[lenof prefix..<lenof file] end if
+        mark := references
+        while at < size and positions[at].source == source do
+            index := positions[at].id
+            d := w.declarations[index - 1]
+            c: context = (w: w, data: data, n: n, modules_read: modules_read, here: units[id - 1].path,
+                snap: snap, holder: try scanning.spelling(w.names, d.name))
+            try add(c, checking.declared(w, index), d.sort, file, tokens[0..<stream.tokens], spaces[0..<stream.spaces], mark, lines, summary_bytes)
+            inc at
+        end while
+    end while
+    units[id - 1].limit = declarations
+    found = issues[0..<faults_found]
+end collect

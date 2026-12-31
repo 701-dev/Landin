@@ -1,0 +1,136 @@
+import compiler/landin/modules
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text/locations
+
+code: (s: []u8) -> none ! syntax.no_room =
+    try put(["<code>"])
+    try escaped(s)
+    try put(["</code>"])
+end code
+
+inline: (c: context, s: []u8, base: usize, file_mark: usize, summary: bool) -> none ! failure =
+    mut at: usize = 0
+    mut plain: usize = 0
+    while at < lenof s do
+        if at + 1 < lenof s and s[at] == 91 and s[at + 1] == 96 then
+            first := at + 2
+            stop := first + mem.find(s[first..<lenof s], 96)
+            if stop > first and stop + 1 < lenof s and s[stop + 1] == 93 then
+                try escaped(s[plain..<at])
+                if summary then try code(s[first..<stop])
+                else try refer(c, base + at, base + stop + 2, file_mark) end if
+                at = stop + 2
+                plain = at
+                continue
+            end if
+        elsif s[at] == 96 then
+            first := at + 1
+            stop := first + mem.find(s[first..<lenof s], 96)
+            if stop > first and stop < lenof s then
+                try escaped(s[plain..<at])
+                try code(s[first..<stop])
+                at = stop + 1
+                plain = at
+                continue
+            end if
+        end if
+        inc at
+    end while
+    try escaped(s[plain..<lenof s])
+end inline
+
+paragraph: usize = 1
+list: usize = 2
+fence: usize = 3
+close: (block: usize) -> none ! syntax.no_room =
+    if block == paragraph then try put(["</p>\n"])
+    elsif block == list then try put(["</li>\n</ul>\n"])
+    elsif block == fence then try put(["</code></pre>\n"]) end if
+end close
+
+render: (c: context, line: []u8, base: usize, file_mark: usize, summary: bool, inout block: usize) -> none ! failure =
+    mut at: usize = 0
+    while at < lenof line and line[at] == 32 do inc at end while
+    mut stop := lenof line
+    while stop > at and line[stop - 1] == 32 do dec stop end while
+    if stop - at >= 3 and modules.same(line[at..<at + 3], "```") then
+        try close(block)
+        if block == fence then block = 0
+        else block = fence try put(["<pre><code>"]) end if
+    elsif block == fence then
+        try escaped(line)
+        try put(["\n"])
+    elsif at == stop then
+        try close(block)
+        block = 0
+    elsif stop - at >= 2 and (line[at] == 45 or line[at] == 42) and line[at + 1] == 32 then
+        if block == list then try put(["</li>\n"])
+        else try close(block) try put(["<ul>\n"]) block = list end if
+        try put(["<li>"])
+        try inline(c, line[at + 2..<lenof line], base + at + 2, file_mark, summary)
+    else
+        if block <> 0 then try put(["\n"])
+        else block = paragraph try put(["<p>"]) end if
+        try inline(c, line, base, file_mark, summary)
+    end if
+end render
+
+blank: (b: u8) -> (yes: bool) =
+    yes = b == 32 or b == 9
+end blank
+
+--  Only the lexical doc token attaches, and only on its own line.
+--  Preserve trailing blanks even though the scanner stores them apart.
+attached: (snap: sources.snapshot, spaces: []scanner.space, line: usize, offset: usize,
+           spans: []mut sources.span) -> (n: usize) ! failure =
+    n = 0
+    for b in snap.text[snap.starts[line - 1]..<offset] do return when not blank(b) end for
+    mut i := line - 1
+    while i > 0 do
+        dec i
+        place := try locations.locate(snap.text, snap.starts, snap.starts[i])
+        mut lead := place.first
+        while lead < place.limit and blank(snap.text[lead]) do inc lead end while
+        mut low: usize = 0
+        mut high := lenof spaces
+        while low < high do
+            mid := low + (high - low) / 2
+            if spaces[mid].first < lead then low = mid + 1 else high = mid end if
+        end while
+        break when low == lenof spaces or spaces[low].first <> lead or spaces[low].kind <> scanner.doc_comment
+        lead += 3
+        if lead < place.limit and snap.text[lead] == 32 then inc lead end if
+        continue when n == 0 and lead == place.limit
+        fail syntax.no_room when n == lenof spans
+        spans[n] = (first: lead, limit: place.limit)
+        inc n
+    end while
+end attached
+
+
+summary_of: (c: context, n: usize, lines: []sources.span, summary_bytes: []mut u8) -> (s: []u8) ! failure =
+    mut size: usize = 0
+    mut i := n
+    while i > 0 do
+        dec i
+        before := size
+        mut gap := size > 0
+        for b in c.snap.text[lines[i].first..<lines[i].limit] do
+            if blank(b) then gap = size > 0
+            else
+                if gap then summary_bytes[size] = 32 inc size gap = false end if
+                summary_bytes[size] = b
+                inc size
+            end if
+        end for
+        break when before == size and size > 0
+    end while
+    first := used[0]
+    mut block: usize = 0
+    try render(c, summary_bytes[0..<size], 0, 0, true, block)
+    try close(block)
+    s = if block == paragraph then bytes[first + 3..<used[0] - 5] else bytes[first..<used[0]] end if
+end summary_of

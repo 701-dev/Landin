@@ -1,3 +1,4 @@
+import compiler/landin/documenting
 import compiler/landin/diagnostics
 import compiler/landin/files
 import compiler/landin/hosted
@@ -13,7 +14,7 @@ import core/text/scanning
 --  Enter the regular compiler after assembling one program's arguments.
 --  They are already expanded: do not reopen response files or reinterpret
 --  a literal @ in an operand. Keep the byte spans for attached -L paths.
-compile_product: (host: context, args: [][]u8, protected: publication.inputs, tests_of: []u8) -> (status: i32) ! failure =
+compile_product: (host: context, args: [][]u8, protected: publication.inputs, tests_of: []u8, doc: usize) -> (status: i32) ! failure =
     mut bytes: [2097152]u8 = zeroed
     mut spans: [8192]sources.span = zeroed
     mut used: [1]usize = zeroed
@@ -25,7 +26,7 @@ compile_product: (host: context, args: [][]u8, protected: publication.inputs, te
     end for
     mut no_inputs: [1]responses.input = zeroed
     expanded: responses.expansion = (bytes: o.bytes, arguments: spans[0..<lenof args], inputs: no_inputs[0..<0], count: lenof args, consumed: 0, problem: "", subject: zeroed)
-    status = try parse(host, args, args, expanded, protected, projects.size() > 0, tests_of)
+    status = try parse(host, args, args, expanded, protected, projects.size() > 0, tests_of, doc)
 end compile_product
 
 project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, values: [][]u8,
@@ -53,10 +54,11 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
         fail e
     end
     testing := modules.same(cmd, "test")
-    return when not testing and not modules.same(cmd, "build")
+    docs := modules.same(cmd, "doc")
+    return when not testing and not docs and not modules.same(cmd, "build")
     mut args: [8192][]u8 = [of ""]
     mut n: usize = 1
-    library := not testing and projects.library()
+    library := docs or (not testing and projects.library())
     args[0] = if library then "check" else "compile" end if
     for i in usize(0)..<lenof keys do
         continue when not modules.same(keys[i], "--root")
@@ -93,6 +95,10 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
         status = try test_command(host, h, operands, keys, values, args[1..<n], protected, verbose)
         return
     end if
+    if docs then
+        status = try document_project(host, h, args[0..<n], protected)
+        return
+    end if
     fail syntax.no_room when n + 4 > lenof args
     mut inputs := protected
     jobs := projects.plan(h, inputs) else (e)
@@ -126,7 +132,7 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
         end if
         args[stop] = "--"
         args[stop + 1] = job.entry
-        code := compile_product(host, args[0..<stop + 2], inputs, "") else (e)
+        code := compile_product(host, args[0..<stop + 2], inputs, "", 0) else (e)
             if e == bad_use then 2 else 1 end if
         end
         if code > 0 then
@@ -136,8 +142,35 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
     end for
 end project_command
 
-owner_of: (cfg: modules.request, unit: usize) -> (id: usize) ! failure =
+document_project: (host: context, h: projects.host, options: [][]u8, protected: publication.inputs) -> (status: i32) ! failure =
+    status = 0
+    count := try documenting.discover(h)
+    mut args: [8192][]u8 = [of ""]
+    fail syntax.no_room when lenof options + 2 > lenof args
+    for id in usize(1)..count do
+        fail refused when host.tools.cancellation() <> 0
+        mut n: usize = 0
+        for arg in options do
+            continue when documenting.owner(id) <> 0 and begins(arg, "--option=")
+            args[n] = arg
+            inc n
+        end for
+        args[n] = "--"
+        args[n + 1] = documenting.entry(id)
+        code := compile_product(host, args[0..<n + 2], protected, "", id) else (e)
+            fail e when e == syntax.no_room
+            if e == bad_use then 2 else 1 end if
+        end
+        if code > status then status = code end if
+    end for
+    fail refused when host.tools.cancellation() <> 0
+    if not try documenting.validate(host.errors) and status == 0 then status = 1 end if
+    if status == 0 then try documenting.publish(h, protected) end if
+end document_project
+
+owner_of: (cfg: modules.request, unit: usize, doc: usize) -> (id: usize) ! failure =
     id = 0
+    if unit == 1 and doc > 0 then id = documenting.owner(doc) end if
     return when unit == 1
     path := try scanning.spelling(cfg.names, cfg.g.units[unit - 1].logical)
     while id < projects.size() do
@@ -155,7 +188,7 @@ package_imports: (host: context, cfg: modules.request, fs: modules.host, r: requ
     end for
     return when not mapped
     for j in usize(0)..<cfg.g.used[0].files do
-        owner := if r.project and (lenof r.tests_of == 0 or cfg.g.files[j].owner <> 1) then try owner_of(cfg, cfg.g.files[j].owner) else projects.size() end if
+        owner := if r.project and (lenof r.tests_of == 0 or cfg.g.files[j].owner <> 1) then try owner_of(cfg, cfg.g.files[j].owner, r.doc) else projects.size() end if
         t := cfg.store.trees[j]
         for k in usize(1)..t.imports do
             id := try syntax.slot(cfg.store, t, t.nodes, k)
@@ -168,7 +201,7 @@ package_imports: (host: context, cfg: modules.request, fs: modules.host, r: requ
                 if m.directory > 0 and m.serves then name = root[0..<m.directory - 1] break end if
             end for
             continue when lenof name == 0
-            needed := if r.project then try owner_of(cfg, target) else projects.size() end if
+            needed := if r.project then try owner_of(cfg, target, r.doc) else projects.size() end if
             n := try syntax.element(cfg.store, t, id)
             snap := try module_snapshot(cfg, fs, j + 1)
             o := host.errors
