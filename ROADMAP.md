@@ -77,7 +77,7 @@ completes); each may run beside anything and is never the next
 item.
 
 ```text
-Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.365, R37.366, R37.367, R37.368, R37.37, R37.370, R37.371, R37.372, R37.373, R37.374, R37.375, R37.376, R37.377, R37.378, R37.379, R37.38, R37.39, R37.40, R38, R39, R40, R41
+Execution order: R25, R32.10, R26, R27, R28, R29.10, R29.20, R29.30, R29.40, R30, R31, R33.10, R33.20, R33.30, R33.40, R33.50, R33.60, R33.70, R33.80, R33.90, R33.100, R33.110, R33.115, R33.116, R33.117, R33.120, R33.130, R33.140, R33.150, R33.160, R33.165, R33.170, R33.180, R33.190, R33.200, R33.210, R33.341, R33.220, R33.230, R33.240, R33.250, R33.260, R33.270, R33.280, R33.290, R33.300, R33.310, R33.320, R33.330, R33.340, R33.342, R33.343, R33.344, R33.345, R33.346, R33.347, R33.348, R33.349, R33.350, R33.360, R34, R35, R36, R37.10, R37.11, R37.12, R37.15, R37.16, R37.17, R37.18, R37.13, R37.14, R37.20, R37.21, R37.22, R37.23, R37.24, R37.25, R37.26, R37.27, R37.28, R37.29, R37.30, R37.31, R37.310, R37.311, R37.312, R37.313, R37.314, R37.3140, R37.3141, R37.315, R37.316, R37.317, R37.318, R37.32, R37.320, R37.321, R37.322, R37.323, R37.324, R37.325, R37.326, R37.327, R37.33, R37.330, R37.331, R37.332, R37.333, R37.334, R37.335, R37.336, R37.34, R37.35, R37.36, R37.360, R37.361, R37.362, R37.363, R37.364, R37.365, R37.366, R37.367, R37.368, R37.37, R37.370, R37.371, R37.372, R37.373, R37.374, R37.375, R37.376, R37.377, R37.378, R37.379, R37.38, R37.39, R37.40, R38, R39, R40, R41, R42
 Continuous: R16.87 onward, R22.110 onward, R29.50 onward, R32.20 onward
 ```
 
@@ -3792,6 +3792,11 @@ Batch 89's push gate passed in run `52127157609`.
 
 ### R32 gate
 
+When revisiting the R32.28 and R32.29 pages, point readers looking for
+wrapping arithmetic in hashes and checksums to `+%`, `-%` and `*%` in
+tour [0300]. [Signet's FNV-1a example](roadmap/inputs/signet-feedback.md)
+shows why a reader might otherwise reach for assembly.
+
 Standing invariant: human-facing documentation stays aligned with current
 capabilities, passes `python3 check.py` and site link checks, and undergoes
 periodic multi-provider readability and accuracy passes.
@@ -7205,6 +7210,79 @@ and the source package records the bootstrap route.
 Run the full matrix, independently built consumer fixtures, offline lock
 checks and clean Debian package trials. Record newcomer outcomes and the
 maintainer's distribution decision before any public publication.
+
+## R42 — Freestanding images and hosted programs on Signet
+
+[Signet's feedback](roadmap/inputs/signet-feedback.md) follows the path
+from a root task on seL4 to an application using hosted services. Keep
+the image builder and ELF reader usable independently of Signet.
+
+### R42.10 — Build freestanding arm64 images with section placement
+
+Status: planned
+Depends on: R37
+
+Give `refine build` a freestanding arm64 target with package inputs, a
+linker script and a caller-selected entry. Specify the startup contract
+and extend `link(section: ..., align: ..., keep)` to this target. Leave
+the linker script in charge of mapping sections to segments.
+
+Exit evidence: Build a package entering at `_sel4_start` without hosted
+startup or runtime dependencies. Inspect a linked application to show
+that a manifest declared in its main source survives section collection
+at eight-byte alignment in `.signet.caps` under `PT_SIGNET_CAPS`. Check
+that the same placement on `linux-arm64` still draws L0347.
+
+### R42.20 — Inspect ELF32 and ELF64 with `core/elf`
+
+Status: planned
+Depends on: R37
+
+Read file, program and section headers from caller-supplied bytes on
+hosted and freestanding targets. Check offsets, counts and sizes before
+slicing. Preserve unknown segment types so the caller can interpret
+OS-specific data and find a manifest even without a section table.
+
+Exit evidence: Hosted and freestanding fixtures agree on ELF32 and ELF64
+header fields and segment bytes, including `PT_LOAD` and a custom segment.
+Cover absent sections, truncated tables, overflowing ranges and payloads
+past the end of the input with explicit results.
+
+### R42.30 — Express the x86-64 seL4 syscall ABI in Landin
+
+Status: planned
+Depends on: R37
+
+Compare a constrained `assembler.block` form that restores `%rsp` across
+`syscall` with typed `extern(naked)` parameters and results. Specify and
+implement the chosen contract for register clobbers, stack restoration
+and compiler spills. Remove the need to declare one symbol twice.
+
+Exit evidence: A typed call fixture checks arguments, results, live
+registers and the stack pointer across the seL4 boundary. Compare emitted
+calls and returns with the trampoline. Negative fixtures retain L0330
+and L0345 for uses outside the chosen contract.
+
+### R42.40 — Provide hosted capabilities through `platform/signet`
+
+Status: planned
+Depends on: R42.10, R42.20
+
+Add a hosted Signet target with startup, allocation and adapters for
+console, filesystem and process operations. Use Signet's capability IPC
+and the image manifest. Define how missing grants and service failures
+reach the caller through the hosted interfaces.
+
+Exit evidence: Run the same hosted source on an existing host and on
+arm64 Signet. Check console and file I/O, listing and metadata, allocation,
+spawn and wait, and denial of a missing grant. Inspect the Signet image
+and execution trace for dependencies on Linux startup or system calls.
+
+### R42 gate
+
+Run the full matrix and a reproducible seL4 trial. Build the arm64 image,
+read its manifest with `core/elf` and run the hosted program with and
+without a required grant. Exercise the x86-64 syscall contract separately.
 
 ## Successor families
 
