@@ -3304,6 +3304,16 @@ lock still agree. A failed `add` restores the manifest. The
 an edit during that fetch, links through the staging directories,
 simultaneous writers, SHA-256 repositories and a firmware profile.
 
+The driver imports [core/text/paths](../../core/text/paths) for lexical
+path joining. Keeping it separate leaves the four debugger workloads'
+source inventories unchanged. The firmware check also found four flash
+overflows for `runtime/codec-json-shared` at `none/off`. All four reproduced
+with the library at `e2550c4e1922`. Sharing the UTF-8 scalar scanner and
+keeping lossy quoting out of the strict writer brought the Cortex-M0
+reference image from 34,616 to 32,250 bytes of flash. The other three
+now use 31,674 bytes on esp32c3, 30,966 on mps2-an505 and 31,418 on
+sifive-e. Each has 32,768 bytes available.
+
 The [project loader](../../compiler/landin/projects/graph.ldn) uses the
 driver's filesystem and process interfaces. A command has space for
 256 packages, 65,536 manifest statements and 128 MiB of retained text

@@ -6758,14 +6758,14 @@ fresh and cached builds, conflicting versions, cancellation and failed
 fetch, lock and publication operations.
 
 Done: The [independent driver](roadmap/inputs/backends.md#projects-and-package-resolution)
-runs all five project commands. Review caught an undeclared import
-through a mapped root, rejection of an older vendor marker, cache
-directories left by failed fetches and differences in reports and
-status. After the fixes, 89 project pairs and 1,434 review steps agreed
-with Ada. All nine executions matched. Only the starter executable
-differed in bytes. The port also fixed two stale implicit discards,
-an erased call that crashed lowering and a dependency crossing vendor/
-through a link. Ada remains in production.
+runs all five project commands. Fixes cover undeclared mapped imports,
+older vendor markers, failed fetches leaving directories, reports and
+status. All 89 project pairs, 1,434 review steps and nine executions
+matched Ada. The starter differs in bytes. The port fixed two stale
+implicit discards, an erased call that crashed lowering and a dependency
+crossing vendor/ through a link. Separating path joining restored the
+debugger inventories. Sharing UTF-8 checks and separating strict and
+lossy JSON quoting fixed four flash overflows. Ada remains in production.
 
 ### R37.373 — Module and project tests
 
