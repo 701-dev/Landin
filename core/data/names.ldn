@@ -1,0 +1,97 @@
+import core/cmp
+
+index_value: type = struct
+    first: usize
+    last: usize
+end index_value
+--- Temporary index over the members of one record as it is written.
+public name_index: type = index_value
+
+--- Start just after writing the record header, before the first key.
+public begin_names: (target: ptr tree) -> (names: name_index) =
+    names = (first: nodes_used(target), last: unknown)
+end begin_names
+
+--  Each object has a digital search tree rooted at its first member.
+--  Follow one hash bit per level, comparing the retained decoded names
+--  for equality. Equal hashes beyond bit 63 share a chain. Zero is a
+--  free link since every member follows its parent.
+--
+--  Borrow two words in each complete member until the object closes.
+--  Scalars end at the next node. Text and byte strings start just after
+--  the key, and other scalars have no count. A closed container no
+--  longer needs its promised length and we can recount its children by
+--  stepping over their subtrees once.
+--
+--  Return the existing child, installing next in a free link. Passing
+--  zero clears a link when the previous member first enters the index.
+link_name: (target: ptr mut tree, at: usize, right: bool, next: usize) -> (child: usize) =
+    n := addr target.val.nodes[at]
+    what := kind_of(target, at)
+    container := what == record or what == list
+    if right and not container then
+        child = n.val.after
+        if child == 0 or next == 0 then n.val.after = next end if
+    elsif not right and (container or what == text or what == bytes) then
+        child = usize(n.val.bits)
+        if child == 0 or next == 0 then n.val.bits = u64(next) end if
+    else
+        child = n.val.count
+        if child == 0 or next == 0 then n.val.count = next end if
+    end if
+end link_name
+
+--- Check a name before writing its key and value. Call once per member,
+--- in order, after the previous value is complete. Until finish_names,
+--- only append to the tree. Discard it on failure or a repeated name.
+public index_name: (target: ptr mut tree, inout names: name_index, name: []u8) -> (unique: bool) =
+    --  Only now has the writer filled in the preceding member.
+    if names.last <> unknown then
+        _ = link_name(target, names.last, false, 0)
+        _ = link_name(target, names.last, true, 0)
+    end if
+    next := nodes_used(target)
+    names.last = next
+    mut at := names.first
+    unique = true
+    return when at == next
+    mut hash := cmp.hash_bytes(name, cmp.seed_from(0, 0))
+    loop do
+        if named(key_of(target, at), name) then
+            unique = false
+            return
+        end if
+        child := link_name(target, at, (hash & 1) <> 0, next)
+        return when child == 0
+        hash = hash >> 1
+        at = child
+    end loop
+end index_name
+
+--- Release the index after writing the last value, before closing the record.
+public finish_names: (target: ptr mut tree, names: name_index) -> none =
+    --  The last member never lent its fields to the index.
+    return when names.last == unknown
+    mut at := names.first
+    while at < names.last do
+        n := addr target.val.nodes[at]
+        what := kind_of(target, at)
+        if what == record or what == list then
+            n.val.bits = u64(unknown)
+            n.val.count = 0
+            mut i := at + 1
+            while i < n.val.after do
+                inc n.val.count
+                i = after(target, i)
+            end while
+        else
+            n.val.after = at + 1
+            if what == text or what == bytes then
+                n.val.bits = u64(n.val.key_at + n.val.key_length)
+            else
+                n.val.count = 0
+            end if
+        end if
+        at = n.val.after
+    end while
+end finish_names
