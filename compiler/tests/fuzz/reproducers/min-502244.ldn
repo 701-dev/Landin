@@ -1,0 +1,8 @@
+oops: atom
+attempt: () -> none ! oops =
+    fail oops
+end attempt
+
+public main: () -> none =
+    attempt() else -begin return end
+end main
