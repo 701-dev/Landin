@@ -16,7 +16,7 @@ from devices import test as devices  # noqa: E402
 
 
 def compare(refine, prefix, out):
-    ada = refine.parents[1] / 'libexec/landin/refine-svd'
+    ada = refine if lane_refine.split_name(refine) else refine.parents[1] / 'libexec/landin/refine-svd'
     split = prefix / 'libexec/landin/refine-svd'
     driver = prefix / 'bin/refine'
     count = 0
@@ -27,8 +27,9 @@ def compare(refine, prefix, out):
         case.mkdir()
         answers = []
         work = case / 'work'
-        for side, command in [('ada', [refine, 'svd'] if dispatch else [ada]),
-                              ('landin', [driver, 'svd'] if dispatch else [split])]:
+        for side, exe in [('ada', refine if dispatch else ada),
+                          ('landin', driver if dispatch else split)]:
+            command = lane_refine.command(exe, 'svd')
             work.mkdir()
             dest = work / 'out'
             dest.mkdir()
