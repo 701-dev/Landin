@@ -121,8 +121,8 @@
   "armv8-a+crypto+sha3/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2331612,
-    ".rodata": 27038,
+    ".text": 2330840,
+    ".rodata": 27054,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -339,8 +339,8 @@
   "armv8-a+crypto+sha3/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2338140,
-    ".rodata": 27038,
+    ".text": 2337368,
+    ".rodata": 27054,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1136,
@@ -558,8 +558,8 @@
   "armv8-a+crypto+sha3/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2340528,
-    ".rodata": 27038,
+    ".text": 2339756,
+    ".rodata": 27054,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -776,8 +776,8 @@
   "armv8-a+crypto+sha3/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 405380,
-    ".rodata": 26394,
+    ".text": 405072,
+    ".rodata": 26410,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -994,8 +994,8 @@
   "armv8-a+crypto+sha3/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 408868,
-    ".rodata": 26394,
+    ".text": 408560,
+    ".rodata": 26410,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1136,
@@ -1213,8 +1213,8 @@
   "armv8-a+crypto+sha3/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409840,
-    ".rodata": 26394,
+    ".text": 409532,
+    ".rodata": 26410,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -1431,8 +1431,8 @@
   "armv8-a+crypto+sha3/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 449416,
-    ".rodata": 26394,
+    ".text": 448584,
+    ".rodata": 26410,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -1649,8 +1649,8 @@
   "armv8-a+crypto+sha3/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 449416,
-    ".rodata": 26394,
+    ".text": 448584,
+    ".rodata": 26410,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -1868,8 +1868,8 @@
   "armv8-a+crypto+sha3/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 455848,
-    ".rodata": 26394,
+    ".text": 454888,
+    ".rodata": 26410,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -2086,8 +2086,8 @@
   "armv8-a+crypto/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2331612,
-    ".rodata": 27038,
+    ".text": 2330840,
+    ".rodata": 27054,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -2304,8 +2304,8 @@
   "armv8-a+crypto/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2338140,
-    ".rodata": 27038,
+    ".text": 2337368,
+    ".rodata": 27054,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1136,
@@ -2523,8 +2523,8 @@
   "armv8-a+crypto/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2340528,
-    ".rodata": 27038,
+    ".text": 2339756,
+    ".rodata": 27054,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -2741,8 +2741,8 @@
   "armv8-a+crypto/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 405196,
-    ".rodata": 26378,
+    ".text": 404888,
+    ".rodata": 26390,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -2959,8 +2959,8 @@
   "armv8-a+crypto/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 408684,
-    ".rodata": 26378,
+    ".text": 408376,
+    ".rodata": 26390,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1136,
@@ -3178,8 +3178,8 @@
   "armv8-a+crypto/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 409656,
-    ".rodata": 26378,
+    ".text": 409348,
+    ".rodata": 26390,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -3396,8 +3396,8 @@
   "armv8-a+crypto/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 449288,
-    ".rodata": 26378,
+    ".text": 448456,
+    ".rodata": 26390,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -3614,8 +3614,8 @@
   "armv8-a+crypto/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 449288,
-    ".rodata": 26378,
+    ".text": 448456,
+    ".rodata": 26390,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -3833,8 +3833,8 @@
   "armv8-a+crypto/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 455720,
-    ".rodata": 26378,
+    ".text": 454760,
+    ".rodata": 26390,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -4051,8 +4051,8 @@
   "armv8-a/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2325384,
-    ".rodata": 26850,
+    ".text": 2324612,
+    ".rodata": 26862,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1120,
@@ -4269,8 +4269,8 @@
   "armv8-a/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2331912,
-    ".rodata": 26850,
+    ".text": 2331140,
+    ".rodata": 26862,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1120,
@@ -4488,8 +4488,8 @@
   "armv8-a/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2334300,
-    ".rodata": 26850,
+    ".text": 2333528,
+    ".rodata": 26862,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1120,
@@ -4706,8 +4706,8 @@
   "armv8-a/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 404064,
-    ".rodata": 26246,
+    ".text": 403756,
+    ".rodata": 26258,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1120,
@@ -4924,8 +4924,8 @@
   "armv8-a/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 407552,
-    ".rodata": 26246,
+    ".text": 407244,
+    ".rodata": 26258,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1120,
@@ -5143,8 +5143,8 @@
   "armv8-a/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 408524,
-    ".rodata": 26246,
+    ".text": 408216,
+    ".rodata": 26258,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1120,
@@ -5361,8 +5361,8 @@
   "armv8-a/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 447240,
-    ".rodata": 26246,
+    ".text": 446408,
+    ".rodata": 26258,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1120,
@@ -5579,8 +5579,8 @@
   "armv8-a/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 447240,
-    ".rodata": 26246,
+    ".text": 446408,
+    ".rodata": 26258,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1120,
@@ -5798,8 +5798,8 @@
   "armv8-a/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 453672,
-    ".rodata": 26246,
+    ".text": 452712,
+    ".rodata": 26258,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1120,
@@ -6016,8 +6016,8 @@
   "armv8.1-a/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2316276,
-    ".rodata": 19870,
+    ".text": 2315504,
+    ".rodata": 19886,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -6234,8 +6234,8 @@
   "armv8.1-a/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2322804,
-    ".rodata": 19870,
+    ".text": 2322032,
+    ".rodata": 19886,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1136,
@@ -6453,8 +6453,8 @@
   "armv8.1-a/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 2325192,
-    ".rodata": 19870,
+    ".text": 2324420,
+    ".rodata": 19886,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -6671,8 +6671,8 @@
   "armv8.1-a/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 404356,
-    ".rodata": 19198,
+    ".text": 404048,
+    ".rodata": 19210,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -6889,8 +6889,8 @@
   "armv8.1-a/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 407844,
-    ".rodata": 19198,
+    ".text": 407536,
+    ".rodata": 19210,
     ".tbss": 4,
     ".data.rel.ro": 1120,
     ".data": 1136,
@@ -7108,8 +7108,8 @@
   "armv8.1-a/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 408816,
-    ".rodata": 19198,
+    ".text": 408508,
+    ".rodata": 19210,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
@@ -7326,8 +7326,8 @@
   "armv8.1-a/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 448508,
-    ".rodata": 19198,
+    ".text": 447676,
+    ".rodata": 19210,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -7544,8 +7544,8 @@
   "armv8.1-a/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 448508,
-    ".rodata": 19198,
+    ".text": 447676,
+    ".rodata": 19210,
     ".tbss": 4,
     ".data.rel.ro": 176,
     ".data": 1136,
@@ -7763,8 +7763,8 @@
   "armv8.1-a/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 455176,
-    ".rodata": 19198,
+    ".text": 454216,
+    ".rodata": 19210,
     ".tbss": 4,
     ".data.rel.ro": 1280,
     ".data": 1136,
