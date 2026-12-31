@@ -3770,3 +3770,74 @@ The SVD process serves one invocation. Its fixed workspaces include
 for a metadata file. The transaction holds up to 4,096 destinations,
 including stale files. The trial archive depends on the build shell's
 Linux interpreter. Ada still supplies the distributed commands.
+
+## Internal test oracles
+
+The [map](../../compiler/tests/internal-oracles.tsv) retains all 1,411
+Ada registrations at `e9408f19bdad`. It names the procedure for each
+case, including the ten inlining cases that share `ir opt` with 47
+other tests. The 15 newcomer tests register under `driver`. In all,
+47 packages register 45 suite names. The ordinary listing has 1,410 cases. Only a fixture selection registers
+`fixture execution/selected fixtures execute`. The harness's private
+sample registries test the harness itself and supply no selectors.
+
+Each row in the map retains an independent Ada test. Use this index
+to find the related Landin comparisons. Those comparisons exercise
+the named interfaces and do not establish that every assertion in
+the corresponding suite has a Landin counterpart.
+
+| Ada suites | Where to compare |
+|---|---|
+| `harness`, `fixtures`, `fixture execution`, `memory` | Ada owns selection, fixture validation and allocation accounting. The [fixture launcher](#shared-fixtures-with-the-independent-driver) can switch the external compiler. |
+| `source`, `lexer`, `parser`, `mutation`, `catalogue`, `diagnostics`, `stages` | [Source, token, tree and diagnostic projections](frontend.md#where-to-compare) |
+| `resolution`, `checking`, `frontend review`, `array layout`, `targets` | [Name lookup](semantics.md#lexical-resolution), [layout and constants](semantics.md#types-layout-and-constant-evaluation) and [target plans](#hosted-c-abi-plans) |
+| `ir`, `lowering`, `verifier` | [Verified units](semantics.md#verification-and-semantic-parity) and the block mutations below |
+| `ir opt`, `opt foundations`, `opt driver` | [Passes, reports and effects](#optimization-pipeline-and-pass-reports) |
+| `backend`, `backend plans`, `backend scale`, `x86 opt`, `arm64 selection`, `debugging` | [Hosted emission](#integrated-hosted-emission), [debug information](#hosted-debug-locations-and-unwind-records) and [WebAssembly](#webassembly-modules). Ada retains scale limits. |
+| `cortex ABI`, `rv32 firmware`, `xtensa backend` | [Firmware placement](#firmware-startup-and-placement) and [Xtensa images](#xtensa-and-esp-images) |
+| `platform`, `toolchain`, `driver`, `host reports`, `stack report` | [Host files](#host-files-and-snapshots), [processes](#child-processes-and-streams), [toolchain and publication](#assembly-linking-and-publication), [reports](#build-reports-and-source-maps) |
+| `commands`, `formatting`, `fixes`, `bindings`, `devices`, `server`, `dap`, `json`, `xml` | [Installed commands](#svd-generation-and-installed-commands), including editor and debugger sessions. JSON and XML run through their consumers. |
+
+Run the [comparison](../../compiler/landin/internal_cases.py) from the
+repository root in the pinned Linux x86-64 shell. The listing builds
+the debug compiler. Use a fresh output directory on executable storage.
+
+```sh
+out=$(mktemp -d)
+refine="compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+python3 compiler/landin/internal_cases.py "$refine" "$out/pairs"
+```
+
+The comparison checks the map against the live listing and runs a
+filtered selection of Ada cases, including a positive fixture. It keeps
+the requests and both readers' replies for each stage comparison. A
+disagreement between readers, a wrong expected result or a control
+that fails to detect its deliberate error stops the run.
+
+| Contract | Independent check on each implementation | Deliberate disagreement |
+|---|---|---|
+| [Fake files](#host-files-and-snapshots) | A stale update and refused replacement leave the peer's bytes in the last snapshot. Cancellation changes from clear to set. The test directory stays empty. | Substitute the refused bytes or clear the cancellation flag in the transcript. |
+| [Children](#child-processes-and-streams) | Read the exact environment and the report after stopping a running child. | Supply the empty environment result or the report from cancellation before launch. |
+| [Publication](#build-reports-and-source-maps) | After the fifth injected transaction step fails, all five outputs keep their identities, modes and bytes. | Substitute the files changed by a successful publication. |
+| [Layout](semantics.md#types-layout-and-constant-evaluation) | Check the word size, pointer field offset, record alignment and stride of an array of three records. | Swap the widths. Each false assertion must give L0324. |
+| [Verification](semantics.md#verification-and-semantic-parity) | Check a lowered branch, remove the first instruction's block, assign another block and restore the owner. Only the original and restored units may pass. | Substitute acceptance for the first rejection. |
+| [Passes](#check-proofs-and-demand) | Execute the verified final instructions with the scalar interpreter. An unused sum must retain a counter increment or trap at the original addition. | Remove the increment or reduce the largest addend by one. The changed programs must return 0 and 7 respectively. |
+
+The stage checks use x86-64 and RV32 target facts on one host. A
+false scalar assertion fails during configuration. A field offset
+needs the checked record, so its assertion runs later. Both paths
+return the report count, code and spans. For a true record assertion
+both readers also show the checked `usize` of the offset expression.
+
+Tags 64081 and 64080 make both compiled readers corrupt their own units
+after lowering. Ada also checks the kind and owner of the fault.
+The optimizer checks compare instructions and decisions at `none`,
+`size` and `speed` before executing the two projections independently.
+The host checks use Ada and three native builds of each Landin probe.
+
+These checks cover specific shared contracts. They leave the complete
+Ada assertions in place, including the verifier's other corruptions,
+private representation checks, resource limits and harness failures.
+The comparison runs manually. The [fixture runs](#shared-fixtures-with-the-independent-driver)
+and [installed command comparisons](#svd-generation-and-installed-commands)
+exercise separate public interfaces.

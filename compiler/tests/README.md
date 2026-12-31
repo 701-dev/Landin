@@ -35,6 +35,7 @@ compiler/tests/
                                          and refine test read; see its README.md
   projects/fetched/                      a project whose remote package refine build
                                          reads from vendor/ by landin.lock; see its README.md
+  internal-oracles.tsv                   Ada case selectors and their retained test procedures
   fixture_meta.py                        the fixture format's reader for every Python consumer
   fixture-meta.cases                     source: what a metadata text means, which both readers are held to
   registers.md                           source: the four evidence registers the matrices are generated from
@@ -192,6 +193,18 @@ suite's. With `--host` it lists what a host-only run registers.
 ```sh
 ./scripts/dev-test.sh --cases='fixture execution'
 ```
+
+The [internal test map](internal-oracles.tsv) pairs each selector with
+the Ada file and procedure that still owns its verdict. The file names
+are relative to `compiler/ada/tests/src`. A tab separates the selector
+from the file and a colon separates the file from the procedure. Update
+the map with the registration. `python3 check.py` checks both directions
+and names the missing rows. The fixture dispatcher appears in the map
+but registers only when fixtures are selected.
+
+The [internal comparisons](../../roadmap/inputs/backends.md#internal-test-oracles)
+exercise both implementations with deliberately wrong results. Retain the
+Ada case until the same assertions run against the Landin implementation.
 
 A fixture selector names one fixture as `CLASS/NAME`, its directory under
 `compiler/tests/fixtures`, of class `positive`, `negative`, `runtime`, `abi`,

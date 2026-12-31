@@ -1,0 +1,1411 @@
+arm64 selection/a Windows epilogue is an unwind scope	landin-tests-arm64_selection_suite.adb:Windows_Epilogue_Scopes
+arm64 selection/a choice is a conditional move	landin-tests-arm64_selection_suite.adb:Choices_Select_Conditionally
+arm64 selection/a counted comparison is a flag add	landin-tests-arm64_selection_suite.adb:Counted_Flag_Adds
+arm64 selection/a field is reached at its offset	landin-tests-arm64_selection_suite.adb:Fields_Reached_At_Offsets
+arm64 selection/a loop head starts a line at speed	landin-tests-arm64_selection_suite.adb:Loop_Heads_Start_Lines
+arm64 selection/a narrowed shift moves nothing	landin-tests-arm64_selection_suite.adb:Narrowed_Shifts_Move_Nothing
+arm64 selection/a result takes a dying operand's register	landin-tests-arm64_selection_suite.adb:Results_In_Dying_Registers
+arm64 selection/a stored value is made in its slot	landin-tests-arm64_selection_suite.adb:Stores_Into_Slot_Registers
+arm64 selection/a stride no shift makes is one madd	landin-tests-arm64_selection_suite.adb:Strides_Multiply_Add
+arm64 selection/a value read again is made in its slot	landin-tests-arm64_selection_suite.adb:Stores_Early_Into_Slot_Registers
+arm64 selection/an address reaches every access	landin-tests-arm64_selection_suite.adb:Addresses_Reach_Accesses
+arm64 selection/arithmetic shapes	landin-tests-arm64_selection_suite.adb:Arithmetic_Shapes
+arm64 selection/arrays are held in V registers	landin-tests-arm64_selection_suite.adb:Arrays_In_V_Registers
+arm64 selection/carry flags	landin-tests-arm64_selection_suite.adb:Carry_Flags
+arm64 selection/checks branch short	landin-tests-arm64_selection_suite.adb:Checks_Branch_Short
+arm64 selection/comparisons branch on their flags	landin-tests-arm64_selection_suite.adb:Comparisons_Branch_On_Flags
+arm64 selection/constants live nowhere	landin-tests-arm64_selection_suite.adb:Constants_Live_Nowhere
+arm64 selection/frames reach homes directly	landin-tests-arm64_selection_suite.adb:Frames_Reach_Homes
+arm64 selection/fused products and bits	landin-tests-arm64_selection_suite.adb:Fused_Products_And_Bits
+arm64 selection/high products	landin-tests-arm64_selection_suite.adb:High_Products
+arm64 selection/immediates are the encodings'	landin-tests-arm64_selection_suite.adb:Selection_Immediates
+arm64 selection/reciprocals select exactly	landin-tests-arm64_selection_suite.adb:Reciprocals_Select_Exactly
+arm64 selection/shifts that rotate	landin-tests-arm64_selection_suite.adb:Shifts_Rotate
+arm64 selection/size keeps a loop in registers	landin-tests-arm64_selection_suite.adb:Size_Keeps_Loops_In_Registers
+arm64 selection/slice elements check once	landin-tests-arm64_selection_suite.adb:Slice_Elements_Check_Once
+arm64 selection/speed multiplies by known divisors	landin-tests-arm64_selection_suite.adb:Speed_Multiplies_Known_Divisors
+arm64 selection/speed unrolls small transfers	landin-tests-arm64_selection_suite.adb:Speed_Unrolls_Transfers
+array layout/array composition	landin-tests-array_layout_suite.adb:Array_Composition
+array layout/array refusals	landin-tests-array_layout_suite.adb:Array_Refusals
+array layout/compact scalar loops	landin-tests-array_layout_suite.adb:Compact_Arrays
+array layout/fixed operands	landin-tests-array_layout_suite.adb:Fixed_Operands
+array layout/source evidence metadata	landin-tests-array_layout_suite.adb:Source_Evidence
+array layout/source layout policies	landin-tests-array_layout_suite.adb:Source_Layouts
+array layout/source loop metadata	landin-tests-array_layout_suite.adb:Source_Loops
+backend plans/RISC-V LP64D carriers	landin-tests-backend_plans_suite.adb:RiscV_Carriers
+backend plans/RISC-V ilp32 carriers	landin-tests-backend_plans_suite.adb:RiscV_ILP32_Carriers
+backend plans/RISC-V instruction selection	landin-tests-backend_plans_suite.adb:RiscV_Selection
+backend plans/Windows x64 positions	landin-tests-backend_plans_suite.adb:Windows_X64_Positions
+backend plans/a Windows arm64 variadic composite splits	landin-tests-backend_plans_suite.adb:Windows_Arm64_Split
+backend plans/all layout consumers	landin-tests-backend_plans_suite.adb:All_Layout_Consumers
+backend plans/allocated frames	landin-tests-backend_plans_suite.adb:Allocated_Frames
+backend plans/invalid storage	landin-tests-backend_plans_suite.adb:Invalid_Storage
+backend plans/native argument counts stay encodable	landin-tests-backend_plans_suite.adb:Native_Argument_Counts_Stay_Encodable
+backend plans/nested and variant placement	landin-tests-backend_plans_suite.adb:Nested_And_Variant
+backend plans/site counts follow frame addresses	landin-tests-backend_plans_suite.adb:Site_Counts_Follow_Frame_Addresses
+backend plans/stack limits keep defects	landin-tests-backend_plans_suite.adb:Stack_Limits_Keep_Defects
+backend plans/wide cache hits	landin-tests-backend_plans_suite.adb:Wide_Cache_Hits
+backend scale/C entry boundaries	landin-tests-backend_scale_suite.adb:C_Entry_Boundaries
+backend scale/compact images emit compact assembly	landin-tests-backend_scale_suite.adb:Compact_Images_Emit_Compact_Assembly
+backend scale/cyclic shapes stop measurement	landin-tests-backend_scale_suite.adb:Cyclic_Shapes_Stop_Measurement
+backend scale/exposure channels	landin-tests-backend_scale_suite.adb:Exposure_Channels
+backend scale/images past their budget run no tool	landin-tests-backend_scale_suite.adb:Images_Past_Their_Budget_Run_No_Tool
+backend scale/item tables are off the stack	landin-tests-backend_scale_suite.adb:Item_Tables_Are_Off_The_Stack
+backend scale/large routine	landin-tests-backend_scale_suite.adb:Large_Routine
+backend scale/many private bodies	landin-tests-backend_scale_suite.adb:Many_Private_Bodies
+backend scale/shared measurements	landin-tests-backend_scale_suite.adb:Shared_Measurements
+backend scale/shared shapes keep query boundaries	landin-tests-backend_scale_suite.adb:Shared_Shapes_Keep_Query_Boundaries
+backend scale/streaming counts	landin-tests-backend_scale_suite.adb:Streaming_Counts
+backend/C classification and assignment agree	landin-tests-backend_suite.adb:C_Classification_And_Assignment_Agree
+backend/C entry saves both banks before copy	landin-tests-backend_suite.adb:C_Entry_Saves_Both_Banks_Before_Copy
+backend/C exports keep their link names	landin-tests-backend_suite.adb:C_Exports_Keep_Their_Link_Names
+backend/C imports keep their names	landin-tests-backend_suite.adb:C_Imports_Keep_Their_Names
+backend/C zeroed aggregates keep caller materialization	landin-tests-backend_suite.adb:C_Zeroed_Aggregates_Keep_Caller_Materialization
+backend/Cortex evidence tables have separate sections	landin-tests-backend_suite.adb:Cortex_Evidence_Tables_Have_Separate_Sections
+backend/Cortex scalar homes reuse adjacent address	landin-tests-backend_suite.adb:Cortex_Scalar_Homes_Reuse_Adjacent_Address
+backend/Cortex wrapping products use low word	landin-tests-backend_suite.adb:Cortex_Wrapping_Products_Use_Low_Word
+backend/Cortex-M assembly registers are verified	landin-tests-backend_suite.adb:Cortex_Assembly_Registers_Are_Verified
+backend/Darwin variadic tails take ordered slots	landin-tests-backend_suite.adb:Darwin_Variadic_Tails_Take_Ordered_Slots
+backend/Darwin wide parts keep target offsets	landin-tests-backend_suite.adb:Darwin_Wide_Parts_Keep_Target_Offsets
+backend/RISC-V address slots hold their register	landin-tests-backend_suite.adb:RISCV_Address_Slots_Hold_Their_Register
+backend/RISC-V compares without copies	landin-tests-backend_suite.adb:RISCV_Compares_Operands_In_Place
+backend/RISC-V constant shifts are immediates	landin-tests-backend_suite.adb:RISCV_Constant_Shifts_Are_Immediates
+backend/RISC-V holds floats in float registers	landin-tests-backend_suite.adb:RISCV_Holds_Floats_In_Float_Registers
+backend/RISC-V keeps values in registers	landin-tests-backend_suite.adb:RISCV_Keeps_Values_In_Registers
+backend/RISC-V reaches an element from its address	landin-tests-backend_suite.adb:RISCV_Reaches_An_Element_From_Its_Address
+backend/RISC-V reaches fields at their offsets	landin-tests-backend_suite.adb:RISCV_Reaches_Fields_At_Their_Offsets
+backend/RISC-V slice elements and choices are formed in registers	landin-tests-backend_suite.adb:RISCV_Slice_Elements_And_Choices_In_Registers
+backend/RISC-V slots give registers up across loops	landin-tests-backend_suite.adb:RISCV_Slots_Give_Registers_Up_Across_Loops
+backend/RISC-V stores into slot registers	landin-tests-backend_suite.adb:RISCV_Stores_Into_Slot_Registers
+backend/RV32 text is compacted	landin-tests-backend_suite.adb:RV32_Text_Is_Compacted
+backend/RV32 unused homes	landin-tests-backend_suite.adb:RV32_Unused_Homes
+backend/RV64 DWARF uses single LEB operands	landin-tests-backend_suite.adb:RV64_Dwarf_Uses_Single_LEB_Operands
+backend/RV64 assembly registers are verified	landin-tests-backend_suite.adb:RV64_Assembly_Registers_Are_Verified
+backend/RV64 hosted main returns a signed C int	landin-tests-backend_suite.adb:RV64_Hosted_Main_Returns_A_Signed_C_Int
+backend/RV64 jumps are near within a routine	landin-tests-backend_suite.adb:RV64_Jumps_Are_Near_Within_A_Routine
+backend/RV64 packed fields move by byte	landin-tests-backend_suite.adb:RV64_Packed_Fields_Move_By_Byte
+backend/RV64 reservation loops are constrained	landin-tests-backend_suite.adb:RV64_Reservation_Loops_Are_Constrained
+backend/RV64 text is compacted	landin-tests-backend_suite.adb:RV64_Text_Is_Compacted
+backend/Xtensa verifier refuses invalid registers	landin-tests-backend_suite.adb:Xtensa_Verifier_Refuses_Invalid_Registers
+backend/a C stack area must be addressable	landin-tests-backend_suite.adb:A_C_Stack_Area_Must_Be_Addressable
+backend/a branch names both of its edges	landin-tests-backend_suite.adb:A_Branch_Names_Both_Of_Its_Edges
+backend/a call fills its argument registers in order	landin-tests-backend_suite.adb:A_Call_Fills_Its_Argument_Registers_In_Order
+backend/a call returning none keeps nothing	landin-tests-backend_suite.adb:A_Call_Returning_None_Keeps_Nothing
+backend/a call's status is tested in its register	landin-tests-backend_suite.adb:A_Call_Status_Is_Tested_In_Its_Register
+backend/a computed element is checked before its address	landin-tests-backend_suite.adb:A_Computed_Element_Is_Checked_Before_Its_Address
+backend/a computed local element reaches its slot	landin-tests-backend_suite.adb:A_Computed_Local_Element_Reaches_Its_Slot
+backend/a constant return emits its whole frame	landin-tests-backend_suite.adb:A_Constant_Return_Emits_Its_Whole_Frame
+backend/a field after a small array uses an immediate	landin-tests-backend_suite.adb:A_Field_After_A_Small_Array_Uses_An_Immediate
+backend/a field after a wide array uses registers	landin-tests-backend_suite.adb:A_Field_After_A_Wide_Array_Uses_A_Register_Address
+backend/a field is read at its own offset	landin-tests-backend_suite.adb:A_Field_Is_Read_At_Its_Own_Offset
+backend/a field is written at its own offset	landin-tests-backend_suite.adb:A_Field_Is_Written_At_Its_Own_Offset
+backend/a frame follows the target and not the host	landin-tests-backend_suite.adb:A_Frame_Follows_The_Target_And_Not_The_Host
+backend/a level selects its instructions	landin-tests-backend_suite.adb:A_Level_Selects_Its_Instructions
+backend/a limit check tests the borrow	landin-tests-backend_suite.adb:A_Limit_Check_Tests_The_Borrow
+backend/a local array clear follows the target extent	landin-tests-backend_suite.adb:A_Local_Array_Clear_Follows_The_Target_Extent
+backend/a measurement follows the target	landin-tests-backend_suite.adb:A_Measurement_Follows_The_Target
+backend/a module array clear follows the target extent	landin-tests-backend_suite.adb:A_Module_Array_Clear_Follows_The_Target_Extent
+backend/a module array literal becomes data image	landin-tests-backend_suite.adb:A_Module_Array_Literal_Becomes_Data_Image
+backend/a module binding is reached through rip	landin-tests-backend_suite.adb:A_Module_Binding_Is_Reached_Through_Rip
+backend/a module pointer folds through its null check	landin-tests-backend_suite.adb:A_Module_Pointer_Folds_Through_Its_Null_Check
+backend/a module struct clear follows target extent	landin-tests-backend_suite.adb:A_Module_Struct_Clear_Follows_The_Target_Extent
+backend/a module struct literal becomes data image	landin-tests-backend_suite.adb:A_Module_Struct_Literal_Becomes_Data_Image
+backend/a module value becomes initialized data	landin-tests-backend_suite.adb:A_Module_Value_Becomes_Initialized_Data
+backend/a module value folds every level	landin-tests-backend_suite.adb:A_Module_Value_Folds_Every_Level
+backend/a nested array element follows the target	landin-tests-backend_suite.adb:A_Nested_Array_Element_Follows_The_Target
+backend/a nested scalar field follows the target	landin-tests-backend_suite.adb:A_Nested_Scalar_Field_Follows_The_Target
+backend/a nested struct clear follows target extent	landin-tests-backend_suite.adb:A_Nested_Struct_Clear_Follows_The_Target_Extent
+backend/a parameter is stored from its register	landin-tests-backend_suite.adb:A_Parameter_Is_Stored_From_Its_Register
+backend/a pointer from a usize tests only nonnull	landin-tests-backend_suite.adb:A_Pointer_From_A_Usize_Tests_Only_Nonnull
+backend/a recursive module image follows its target	landin-tests-backend_suite.adb:A_Recursive_Module_Image_Follows_Its_Target
+backend/a signed shift beyond the width is zero	landin-tests-backend_suite.adb:A_Signed_Shift_Beyond_The_Width_Is_Zero
+backend/a struct array field local follows its target	landin-tests-backend_suite.adb:A_Struct_Array_Field_Local_Follows_Its_Target
+backend/a struct local is a cell in the frame	landin-tests-backend_suite.adb:A_Struct_Local_Is_A_Cell_In_The_Frame
+backend/a struct state becomes zeroed data	landin-tests-backend_suite.adb:A_Struct_State_Becomes_Zeroed_Data
+backend/a struct state follows its target	landin-tests-backend_suite.adb:A_Struct_State_Follows_Its_Target
+backend/a wide array field clear uses registers	landin-tests-backend_suite.adb:A_Wide_Array_Field_Clear_Uses_Registers
+backend/a zeroed module scalar stays in bss	landin-tests-backend_suite.adb:A_Zeroed_Module_Scalar_Stays_In_Bss
+backend/aggregate arguments are copied in the callee	landin-tests-backend_suite.adb:Aggregate_Arguments_Are_Copied_In_The_Callee
+backend/an aggregate control join passes one caller cell	landin-tests-backend_suite.adb:An_Aggregate_Control_Join_Passes_One_Caller_Cell
+backend/an array copy moves a constant target extent	landin-tests-backend_suite.adb:An_Array_Copy_Moves_A_Constant_Target_Extent
+backend/an array field after a wide field uses registers	landin-tests-backend_suite.adb:An_Array_Field_After_A_Wide_Field_Uses_Registers
+backend/an array fill follows the target element width	landin-tests-backend_suite.adb:An_Array_Fill_Follows_The_Target_Element_Width
+backend/an array state is reserved whole	landin-tests-backend_suite.adb:An_Array_State_Is_Reserved_Whole
+backend/an element is read at its own offset	landin-tests-backend_suite.adb:An_Element_Is_Read_At_Its_Own_Offset
+backend/an empty array slot field has identity extent	landin-tests-backend_suite.adb:An_Empty_Array_Slot_Field_Has_Identity_Extent
+backend/an immutable module value is read-only	landin-tests-backend_suite.adb:An_Immutable_Module_Value_Is_Read_Only
+backend/an ordinary child clear follows the target	landin-tests-backend_suite.adb:An_Ordinary_Child_Clear_Follows_The_Target
+backend/any dispatch uses a flattened real table	landin-tests-backend_suite.adb:Any_Dispatch_Uses_A_Flattened_Real_Table
+backend/arm64 assembly saves what it declares	landin-tests-backend_suite.adb:Arm64_Assembly_Saves_What_It_Declares
+backend/arm64 bulk array transfers	landin-tests-backend_suite.adb:Arm64_Bulk_Array_Transfers
+backend/arm64 calls restore only reserved stack	landin-tests-backend_suite.adb:Arm64_Calls_Restore_Only_Reserved_Stack
+backend/arm64 conditional reach	landin-tests-backend_suite.adb:Arm64_Conditional_Reach
+backend/arm64 elements use register offsets	landin-tests-backend_suite.adb:Arm64_Elements_Use_Register_Offsets
+backend/arm64 exits share one epilogue	landin-tests-backend_suite.adb:Arm64_Exits_Share_One_Epilogue
+backend/arm64 immediates use shorter move sequences	landin-tests-backend_suite.adb:Arm64_Immediates_Use_The_Shorter_Move_Sequence
+backend/arm64 packed reads validate atoms once	landin-tests-backend_suite.adb:Arm64_Packed_Reads_Validate_Atoms_Once
+backend/arm64 register names as call targets	landin-tests-backend_suite.adb:Arm64_Register_Symbols
+backend/arm64 scalar homes reuse and promote	landin-tests-backend_suite.adb:Arm64_Scalar_Homes_Reuse_And_Promote
+backend/arm64 small call offsets use immediates	landin-tests-backend_suite.adb:Arm64_Small_Call_Offsets_Use_Immediates
+backend/arm64 speed holds argument and float registers	landin-tests-backend_suite.adb:Arm64_Speed_Holds_Argument_And_Float_Registers
+backend/array field copy derives both addresses	landin-tests-backend_suite.adb:Array_Field_Copy_Derives_Both_Target_Addresses
+backend/array field initializer derives source address	landin-tests-backend_suite.adb:Array_Field_Initializer_Derives_Its_Source_Address
+backend/array field literal stores follow their target	landin-tests-backend_suite.adb:Array_Field_Literal_Stores_Follow_Their_Target
+backend/array field repetition fills follow their target	landin-tests-backend_suite.adb:Array_Field_Repetition_Fills_Follow_Their_Target
+backend/array-bearing struct copy derives field addresses	landin-tests-backend_suite.adb:Array_Bearing_Struct_Copy_Derives_Field_Addresses
+backend/assembly blocks keep their registers	landin-tests-backend_suite.adb:Assembly_Blocks_Keep_Their_Registers
+backend/atomics are fenced as their orderings ask	landin-tests-backend_suite.adb:Atomics_Are_Fenced_As_Their_Orderings_Ask
+backend/by-value parameters move by words	landin-tests-backend_suite.adb:By_Value_Parameters_Move_By_Words
+backend/compiler-owned linkage is guarded	landin-tests-backend_suite.adb:Compiler_Owned_Linkage_Is_Guarded
+backend/complement inverts without a trap	landin-tests-backend_suite.adb:Complement_Inverts_Without_A_Trap
+backend/constant array parts share one frame cell	landin-tests-backend_suite.adb:Constant_Array_Parts_Address_One_Frame_Cell
+backend/copies move by the reached alignment	landin-tests-backend_suite.adb:Copies_Move_By_The_Reached_Alignment
+backend/cortex field copies into a datum move by words	landin-tests-backend_suite.adb:Cortex_Field_Copies_Into_A_Datum_Move_By_Words
+backend/declared errors use the dedicated register	landin-tests-backend_suite.adb:Declared_Errors_Use_The_Dedicated_Register
+backend/deferred calls follow normal paths after traps	landin-tests-backend_suite.adb:Deferred_Calls_Follow_The_Normal_Path_After_Traps
+backend/direct zeroed arguments clear callee storage	landin-tests-backend_suite.adb:Direct_Zeroed_Arguments_Clear_Only_Callee_Storage
+backend/dollar link names are assembler symbols	landin-tests-backend_suite.adb:Dollar_Link_Names_Are_Assembler_Symbols
+backend/dot link names are assembler symbols	landin-tests-backend_suite.adb:Dot_Link_Name_Is_An_Assembler_Symbol
+backend/epilogues read nothing below sp	landin-tests-backend_suite.adb:Epilogues_Read_Nothing_Below_SP
+backend/every bitwise operator selects its instruction	landin-tests-backend_suite.adb:Every_Bitwise_Operator_Selects_Its_Instruction
+backend/every cell is aligned below the frame pointer	landin-tests-backend_suite.adb:Every_Cell_Is_Aligned_Below_The_Frame_Pointer
+backend/every signed comparison selects its condition	landin-tests-backend_suite.adb:Every_Signed_Comparison_Selects_Its_Condition
+backend/fixed divisors avoid unneeded checks and divide	landin-tests-backend_suite.adb:Fixed_Divisors_Avoid_Unneeded_Checks_And_Divide
+backend/float assembly operands keep their banks	landin-tests-backend_suite.adb:Float_Operands_Keep_Their_Banks
+backend/forced link names reserve the whole namespace	landin-tests-backend_suite.adb:Forced_Link_Names_Reserve_The_Whole_Namespace
+backend/generic evidence is ordered indirect and shared	landin-tests-backend_suite.adb:Generic_Evidence_Is_Ordered_Indirect_And_Shared
+backend/helper membership is exact	landin-tests-backend_suite.adb:Helper_Membership_Is_Exact
+backend/imported function addresses use the GOT	landin-tests-backend_suite.adb:Imported_Function_Addresses_Use_The_GOT
+backend/inferred local struct derives field addresses	landin-tests-backend_suite.adb:Inferred_Local_Struct_Derives_Field_Addresses
+backend/local struct initializer derives field addresses	landin-tests-backend_suite.adb:Local_Struct_Initializer_Derives_Field_Addresses
+backend/logical not flips the one byte bool	landin-tests-backend_suite.adb:Logical_Not_Flips_The_One_Byte_Bool
+backend/module repetition uses compact full-width directives	landin-tests-backend_suite.adb:Module_Repetition_Uses_Compact_Full_Width_Directives
+backend/multiple exits share one epilogue	landin-tests-backend_suite.adb:Multiple_Exits_Share_One_Epilogue
+backend/narrow external arguments are extended	landin-tests-backend_suite.adb:Narrow_External_Arguments_Are_Extended
+backend/nested array values follow the target	landin-tests-backend_suite.adb:Nested_Array_Values_Follow_The_Target
+backend/non-host zeroed carriers dispatch at entry	landin-tests-backend_suite.adb:Non_Host_Zeroed_Carriers_Dispatch_At_Entry
+backend/only a native main receives hosted startup	landin-tests-backend_suite.adb:Only_A_Native_Main_Receives_Hosted_Startup
+backend/only a public routine is made global	landin-tests-backend_suite.adb:Only_A_Public_Routine_Is_Made_Global
+backend/only exports are global symbols	landin-tests-backend_suite.adb:Only_Exports_Are_Global_Symbols
+backend/recursive array descriptors use target strides	landin-tests-backend_suite.adb:Recursive_Array_Descriptors_Use_Target_Strides
+backend/recursive array source images are cloned	landin-tests-backend_suite.adb:Recursive_Array_Source_Images_Are_Cloned
+backend/recursive callback images keep safe symbols	landin-tests-backend_suite.adb:Recursive_Callback_Images_Keep_Safe_Symbols
+backend/rv32 lowering is RV64's at XLEN 32	landin-tests-backend_suite.adb:RV32_Lowering_Is_RV64s_At_XLEN_32
+backend/rv32 verifier refuses invalid registers	landin-tests-backend_suite.adb:RV32_Verifier_Refuses_Invalid_Registers
+backend/signed add uses overflow to trap	landin-tests-backend_suite.adb:Signed_Add_Uses_Overflow_To_Trap
+backend/signed divide guards overflow and truncates	landin-tests-backend_suite.adb:Signed_Divide_Guards_Overflow_And_Truncates
+backend/signed less-than compares left with right	landin-tests-backend_suite.adb:Signed_Less_Than_Compares_Left_With_Right
+backend/signed multiply uses overflow to trap	landin-tests-backend_suite.adb:Signed_Multiply_Uses_Overflow_To_Trap
+backend/signed negation traps on the lowest value	landin-tests-backend_suite.adb:Signed_Negation_Traps_On_The_Lowest_Value
+backend/signed remainder handles minimum modulo minus one	landin-tests-backend_suite.adb:Signed_Remainder_Handles_Minimum_Modulo_Minus_One
+backend/signed shift right traps a negative amount	landin-tests-backend_suite.adb:Signed_Shift_Right_Traps_A_Negative_Amount
+backend/signed subtract follows the target width	landin-tests-backend_suite.adb:Signed_Subtract_Follows_The_Target_Width
+backend/six arguments reach their own widths	landin-tests-backend_suite.adb:Six_Arguments_Reach_Their_Own_Widths
+backend/size float conversions share decode	landin-tests-backend_suite.adb:Size_Float_Conversions_Share_Decode
+backend/slice scaling uses element extents	landin-tests-backend_suite.adb:Slice_Scaling_Uses_Element_Extents
+backend/stack arguments cross the call	landin-tests-backend_suite.adb:Stack_Arguments_Cross_The_Call
+backend/text literals are shared read-only data	landin-tests-backend_suite.adb:Text_Literals_Are_Shared_Read_Only_Data
+backend/the hosted entry calls a defined initializer	landin-tests-backend_suite.adb:Hosted_Entry_Calls_A_Defined_Initializer
+backend/the hosted entry calls a defined level check	landin-tests-backend_suite.adb:Hosted_Entry_Calls_A_Defined_Level_Check
+backend/the same source emits the same bytes	landin-tests-backend_suite.adb:The_Same_Source_Emits_The_Same_Bytes
+backend/undo calls precede only the failure carrier	landin-tests-backend_suite.adb:Undo_Calls_Precede_Only_The_Failure_Carrier
+backend/unit stride indexes use the checked value	landin-tests-backend_suite.adb:Unit_Stride_Indexes_Use_The_Checked_Value
+backend/unsigned add uses carry to trap	landin-tests-backend_suite.adb:Unsigned_Add_Uses_Carry_To_Trap
+backend/unsigned and bool comparisons use their conditions	landin-tests-backend_suite.adb:Unsigned_And_Bool_Comparisons_Use_Their_Conditions
+backend/unsigned divide guards zero and stores quotient	landin-tests-backend_suite.adb:Unsigned_Divide_Guards_Zero_And_Stores_The_Quotient
+backend/unsigned multiply uses the full product	landin-tests-backend_suite.adb:Unsigned_Multiply_Uses_The_Full_Product
+backend/unsigned negation uses carry to trap	landin-tests-backend_suite.adb:Unsigned_Negation_Uses_Carry_To_Trap
+backend/unsigned shift left zeroes beyond the width	landin-tests-backend_suite.adb:Unsigned_Shift_Left_Zeroes_Beyond_The_Width
+backend/unsigned subtract uses borrow to trap	landin-tests-backend_suite.adb:Unsigned_Subtract_Uses_Borrow_To_Trap
+backend/variant array payload writes follow the target	landin-tests-backend_suite.adb:Variant_Array_Payload_Writes_Follow_The_Target
+backend/wasm32 decoder limits	landin-tests-backend_suite.adb:Wasm_Decoder_Limits
+backend/wrapping add ignores overflow	landin-tests-backend_suite.adb:Wrapping_Add_Ignores_Overflow
+backend/wrapping multiply keeps the low product	landin-tests-backend_suite.adb:Wrapping_Multiply_Keeps_The_Low_Product
+backend/wrapping subtract follows the target width	landin-tests-backend_suite.adb:Wrapping_Subtract_Follows_The_Target_Width
+backend/x86-64 speed copies unroll at shape alignment	landin-tests-backend_suite.adb:X86_64_Speed_Copies_Unroll_At_Alignment
+backend/zero data is reserved and not written	landin-tests-backend_suite.adb:Zero_Data_Is_Reserved_And_Not_Written
+bindings/a cortex-m header is bound freestanding	landin-tests-bindings_suite.adb:A_Cortex_Header_Is_Bound_Freestanding
+bindings/a failed replacement puts back	landin-tests-bindings_suite.adb:A_Failed_Replacement_Puts_Back
+bindings/a header is bound through a fake clang	landin-tests-bindings_suite.adb:A_Header_Is_Bound
+bindings/a record is laid out in target bytes	landin-tests-bindings_suite.adb:A_Record_Is_Laid_Out_In_Target_Bytes
+bindings/another triple is refused first	landin-tests-bindings_suite.adb:Another_Triple_Is_Refused_First
+bindings/arriving output trees are preserved	landin-tests-bindings_suite.adb:Arriving_Output_Trees_Are_Preserved
+bindings/cortex-m macros are aapcs32's	landin-tests-bindings_suite.adb:Cortex_Macros_Are_AAPCS32
+bindings/each target is one row	landin-tests-bindings_suite.adb:Each_Target_Is_One_Row
+bindings/ilp32 is the aapcs32 policy's	landin-tests-bindings_suite.adb:ILP32_Is_The_AAPCS32_Policys
+bindings/missing output trees are private	landin-tests-bindings_suite.adb:Missing_Output_Trees_Are_Private
+bindings/plain char must be the row's	landin-tests-bindings_suite.adb:Plain_Char_Must_Be_The_Rows
+bindings/requests are refused by code	landin-tests-bindings_suite.adb:Requests_Are_Refused_By_Code
+catalogue/capitalised words have exact reports	landin-tests-catalogue_suite.adb:Capitalised_Words_Have_Exact_Reports
+catalogue/codes and spans without prose	landin-tests-catalogue_suite.adb:Codes_And_Spans_Without_Prose
+catalogue/every code is explained	landin-tests-catalogue_suite.adb:Every_Code_Is_Explained
+catalogue/every fault has a code	landin-tests-catalogue_suite.adb:Every_Fault_Has_A_Code
+catalogue/integer guidance covers missing digits	landin-tests-catalogue_suite.adb:Integer_Guidance_Covers_Missing_Digits
+catalogue/rendering is golden	landin-tests-catalogue_suite.adb:Rendering_Is_Golden
+catalogue/rows are whole	landin-tests-catalogue_suite.adb:Rows_Are_Whole
+catalogue/unreadable options are named	landin-tests-catalogue_suite.adb:Unreadable_Options_Are_Named
+catalogue/unterminated points at both	landin-tests-catalogue_suite.adb:Unterminated_Points_At_Both
+checking/C array literals keep nominals	landin-tests-checking_suite.adb:C_Array_Literals_Keep_Nominals
+checking/C layout invalid instances reuse body attempts	landin-tests-checking_suite.adb:Repeated_C_Layout_Instances_Keep_Application_Primaries
+checking/C metadata is independent of storage	landin-tests-checking_suite.adb:C_Metadata_Is_Independent_Of_Storage
+checking/C variadic carrier refusal is precise	landin-tests-checking_suite.adb:C_Variadic_Carrier_Refusal_Is_Precise
+checking/a local array literal takes its written shape	landin-tests-checking_suite.adb:Local_Array_Literal_Takes_Its_Written_Shape
+checking/a module array literal takes its written shape	landin-tests-checking_suite.adb:Module_Array_Literal_Takes_Its_Written_Shape
+checking/a struct field image carries source shape	landin-tests-checking_suite.adb:Module_Struct_Field_Image_Carries_Source_Shape
+checking/array actuals keep complete identity	landin-tests-checking_suite.adb:Array_Actuals_Keep_Complete_Identity
+checking/array extent follows usize	landin-tests-checking_suite.adb:Array_Extent_Follows_Usize
+checking/array field assignment gives zeroed its shape	landin-tests-checking_suite.adb:Array_Field_Assignment_Gives_Zeroed_Its_Shape
+checking/array field copies compare complete children	landin-tests-checking_suite.adb:Array_Field_Copies_Compare_Complete_Children
+checking/array field copy uses whole field facts	landin-tests-checking_suite.adb:Array_Field_Copy_Uses_Whole_Field_Facts
+checking/array field initializers carry source shape	landin-tests-checking_suite.adb:Array_Field_Initializers_Carry_Their_Source_Shape
+checking/array field literals carry destination shape	landin-tests-checking_suite.adb:Array_Field_Literals_Carry_Their_Destination_Shape
+checking/array field lookup handles hash collisions	landin-tests-checking_suite.adb:Array_Field_Lookup_Handles_Hash_Collisions
+checking/array field lookup keeps first raw shape	landin-tests-checking_suite.adb:Array_Field_Lookup_Keeps_First_Raw_Shape
+checking/array field repetitions carry destination shape	landin-tests-checking_suite.adb:Array_Field_Repetitions_Carry_Their_Destination_Shape
+checking/array reference fields follow target	landin-tests-checking_suite.adb:Array_Reference_Fields_Follow_Target
+checking/array types are their length and element	landin-tests-checking_suite.adb:Array_Types_Are_Their_Length_And_Element
+checking/array-bearing struct copy uses each field fact	landin-tests-checking_suite.adb:Array_Bearing_Struct_Copy_Uses_Each_Field_Fact
+checking/assigned children cover element descendants	landin-tests-checking_suite.adb:Assigned_Children_Cover_Element_Descendants
+checking/call matches belong to routine views	landin-tests-checking_suite.adb:Call_Matches_Belong_To_Routine_Views
+checking/concept interning keeps collection positions	landin-tests-checking_suite.adb:Concept_Interning_Keeps_Collection_Positions
+checking/conformance register uses normalized keys	landin-tests-checking_suite.adb:Conformance_Register_Uses_Normalized_Keys
+checking/construction arguments keep value forms	landin-tests-checking_suite.adb:Construction_Arguments_Keep_Value_Forms
+checking/construction carries its nominal body	landin-tests-checking_suite.adb:Constructions_Carry_Their_Nominal_Body
+checking/contextual generic text literals keep exact views	landin-tests-checking_suite.adb:Contextual_Generic_Text_Literals_Keep_Exact_Views
+checking/control edges merge only fallthrough	landin-tests-checking_suite.adb:Control_Edges_Merge_Only_Fallthrough
+checking/control expression values carry their shapes	landin-tests-checking_suite.adb:Control_Expression_Values_Carry_Their_Shapes
+checking/conversions require one value	landin-tests-checking_suite.adb:Conversions_Require_One_Value
+checking/declarations give structs their identity	landin-tests-checking_suite.adb:Declarations_Give_Structs_Their_Identity
+checking/declared structs follow target layout	landin-tests-checking_suite.adb:Declared_Structs_Follow_Target_Layout
+checking/deferred calls are typed at registration	landin-tests-checking_suite.adb:Deferred_Calls_Are_Typed_At_Registration
+checking/deferred reads use each exit state	landin-tests-checking_suite.adb:Deferred_Reads_Use_Each_Exit_State
+checking/destructured result locals are contextual	landin-tests-checking_suite.adb:Destructured_Result_Locals_Are_Contextual
+checking/discovery skips refused generic calls	landin-tests-checking_suite.adb:Discovery_Skips_Refused_Generic_Calls
+checking/element assignment gives zeroed its type	landin-tests-checking_suite.adb:Array_Element_Assignment_Gives_Zeroed_Its_Type
+checking/entry errors precede graph closure	landin-tests-checking_suite.adb:Entry_Errors_Precede_Graph_Closure
+checking/erased calls keep concept labels across staging	landin-tests-checking_suite.adb:Inferred_Erased_Results_Use_Exact_Entry_Shapes
+checking/erased recovery bindings retain exact errors	landin-tests-checking_suite.adb:Erased_Recovery_Bindings_Have_Exact_Errors
+checking/erased reference identity is reflexive	landin-tests-checking_suite.adb:Erased_Reference_Identity_Is_Reflexive
+checking/failed generic deduction has no target	landin-tests-checking_suite.adb:Failed_Generic_Deduction_Has_No_Target
+checking/field assignment gives zeroed its type	landin-tests-checking_suite.adb:Struct_Field_Assignment_Gives_Zeroed_Its_Type
+checking/field ranges keep recursive children	landin-tests-checking_suite.adb:Field_Ranges_Keep_Recursive_Children
+checking/fixed bound arithmetic stays bounded	landin-tests-checking_suite.adb:Fixed_Bound_Arithmetic_And_Applications_Are_Bounded
+checking/flat alias chains use bounded stack	landin-tests-checking_suite.adb:Flat_Alias_Chains_Use_Bounded_Stack
+checking/float arithmetic uses ieee bits	landin-tests-checking_suite.adb:Float_Arithmetic_Uses_IEEE_Bits
+checking/float specials have canonical bits	landin-tests-checking_suite.adb:Float_Specials_Have_Canonical_Bits
+checking/fresh bindings reset flow facts	landin-tests-checking_suite.adb:Fresh_Bindings_Reset_Flow_Facts
+checking/generic array selections keep field metadata	landin-tests-checking_suite.adb:Generic_Array_Selections_Keep_Field_Metadata
+checking/generic body reports coalesce across instances	landin-tests-checking_suite.adb:Generic_Body_Reports_Coalesce_Across_Instances
+checking/generic instances carry declared errors	landin-tests-checking_suite.adb:Generic_Instances_Carry_Declared_Errors
+checking/generic instances infer errors per key	landin-tests-checking_suite.adb:Generic_Instances_Infer_Errors_Per_Key
+checking/generic signatures keep nominal array elements	landin-tests-checking_suite.adb:Generic_Signatures_Keep_Nominal_Array_Elements
+checking/hosted initializer source contract	landin-tests-checking_suite.adb:Hosted_Initializer_Source_Contract
+checking/hosted main linkage	landin-tests-checking_suite.adb:Hosted_Main_Linkage
+checking/identity actuals materialize at value uses	landin-tests-checking_suite.adb:Identity_Actuals_Materialize_At_Value_Uses
+checking/inferred arrays carry their source shape	landin-tests-checking_suite.adb:Inferred_Array_Bindings_Carry_Their_Source_Shape
+checking/inferred local struct keeps nominal source	landin-tests-checking_suite.adb:Inferred_Local_Struct_Keeps_Its_Nominal_Source
+checking/inferred module repetition carries its shape	landin-tests-checking_suite.adb:Inferred_Module_Repetition_Carries_Its_Source_Shape
+checking/inferred repetition carries its source shape	landin-tests-checking_suite.adb:Inferred_Repetition_Carries_Its_Source_Shape
+checking/invalid instances reuse one body attempt	landin-tests-checking_suite.adb:Repeated_Invalid_Instances_Report_Each_Application
+checking/invalid unused templates are checked	landin-tests-checking_suite.adb:Invalid_Parameterized_Templates_Are_Checked_When_Unused
+checking/iterable elements are copies	landin-tests-checking_suite.adb:Iterable_Elements_Are_Copies
+checking/joined destinations keep escape obligations	landin-tests-checking_suite.adb:Joined_Destinations_Keep_Escape_Obligations
+checking/large loop frames stay off the host stack	landin-tests-checking_suite.adb:Large_Loop_Frames_Stay_Off_The_Host_Stack
+checking/local assignment gives zeroed its type	landin-tests-checking_suite.adb:Local_Scalar_Assignment_Gives_Zeroed_Its_Type
+checking/local struct initializer keeps nominal source	landin-tests-checking_suite.adb:Local_Struct_Initializer_Keeps_Its_Nominal_Source
+checking/loop transfer failures release exactly once	landin-tests-checking_suite.adb:Loop_Transfer_Failures_Release_Exactly_Once
+checking/loops join the assignments of their exits	landin-tests-checking_suite.adb:Loops_Join_The_Assignments_Of_Their_Exits
+checking/match aliases keep backing origins	landin-tests-checking_suite.adb:Match_Aliases_Keep_Backing_Origins
+checking/measured slices check origins	landin-tests-checking_suite.adb:Measured_Slices_Check_Origins
+checking/mixed assignment takes destination shape	landin-tests-checking_suite.adb:Mixed_Repetition_Assignment_Takes_Its_Destination_Shape
+checking/mixed repetition takes typed written shape	landin-tests-checking_suite.adb:Mixed_Repetition_Takes_Its_Typed_Written_Shape
+checking/module assignment gives zeroed its type	landin-tests-checking_suite.adb:Module_Scalar_Assignment_Gives_Zeroed_Its_Type
+checking/module struct image chains keep nominal body	landin-tests-checking_suite.adb:Module_Struct_Image_Chains_Keep_Their_Nominal_Body
+checking/module struct zeroed keeps nominal body	landin-tests-checking_suite.adb:Module_Struct_Zeroed_Keeps_Its_Nominal_Body
+checking/named return gives zeroed its type	landin-tests-checking_suite.adb:Named_Return_Assignment_Gives_Zeroed_Its_Type
+checking/named runtime calls record formal positions	landin-tests-checking_suite.adb:Named_Runtime_Calls_Record_One_Formal_Match
+checking/nested calls retain flow effects	landin-tests-checking_suite.adb:Nested_Calls_Retain_Flow_Effects
+checking/nested loops are not rewalked per level	landin-tests-checking_suite.adb:Nested_Loops_Are_Not_Rewalked_Per_Level
+checking/nominal instances intern normalized actuals	landin-tests-checking_suite.adb:Nominal_Instances_Intern_Normalized_Actuals
+checking/nominal layout edges exclude identity mentions	landin-tests-checking_suite.adb:Nominal_Layout_Requirements_Distinguish_Identity_And_Value
+checking/nonreturning control and identity	landin-tests-checking_suite.adb:Nonreturning_Control_And_Identity
+checking/ordinary diagnostic context	landin-tests-checking_suite.adb:Ordinary_Diagnostic_Context
+checking/ordinary iterable elements are copies	landin-tests-checking_suite.adb:Ordinary_Iterable_Elements_Are_Copies
+checking/ordinary signatures use nominal identity only	landin-tests-checking_suite.adb:Ordinary_Function_Signatures_Use_Identity_Only
+checking/packed invalid instances reuse body attempts	landin-tests-checking_suite.adb:Repeated_Packed_Instances_Keep_Application_Primaries
+checking/parameterized aliases normalize descriptors	landin-tests-checking_suite.adb:Parameterized_Aliases_Normalize_To_Existing_Descriptors
+checking/parameterized structs intern and lay out	landin-tests-checking_suite.adb:Parameterized_Structs_Intern_And_Lay_Out_Instances
+checking/pointer construction folds to target usize	landin-tests-checking_suite.adb:Pointer_Construction_Folds_To_Target_Usize
+checking/recovery deduction interns final sets	landin-tests-checking_suite.adb:Recovery_Deduction_Interns_Final_Sets
+checking/recursive C array source contexts	landin-tests-checking_suite.adb:Recursive_C_Array_Source_Contexts
+checking/recursive array foundations	landin-tests-checking_suite.adb:Recursive_Array_Foundations
+checking/reference actuals keep complete identity	landin-tests-checking_suite.adb:Reference_Actuals_Keep_Complete_Identity
+checking/reference diagnostic repairs	landin-tests-checking_suite.adb:Reference_Diagnostic_Repairs
+checking/reference facts grow with their locals	landin-tests-checking_suite.adb:Reference_Facts_Grow_With_Their_Locals
+checking/reference unions follow target layout	landin-tests-checking_suite.adb:Reference_Unions_Follow_Target_Layout
+checking/refused conformances are not selected	landin-tests-checking_suite.adb:Refused_Conformances_Are_Not_Selected
+checking/refused values always report	landin-tests-checking_suite.adb:Refused_Values_Always_Report
+checking/result binding refusals are stable	landin-tests-checking_suite.adb:Result_Binding_Refusals_Are_Stable
+checking/return sources complete nominal shapes	landin-tests-checking_suite.adb:Return_Sources_Complete_Nominal_Shapes
+checking/routine instance views keep source facts	landin-tests-checking_suite.adb:Routine_Instance_Views_Keep_Source_Facts_Separate
+checking/sink paths stay in their binding	landin-tests-checking_suite.adb:Sink_Paths_Stay_In_Their_Binding
+checking/sinks commit at call entry	landin-tests-checking_suite.adb:Sinks_Commit_At_Call_Entry
+checking/size bounds refuse past their limit	landin-tests-checking_suite.adb:Size_Bounds_Refuse_Past_Their_Limit
+checking/static entries have one declaration	landin-tests-checking_suite.adb:Static_Entries_Have_One_Declaration
+checking/static fields check evaluated values	landin-tests-checking_suite.adb:Static_Fields_Check_Evaluated_Values
+checking/struct array field extent follows usize	landin-tests-checking_suite.adb:Struct_Array_Field_Extent_Follows_Usize
+checking/struct array field storage classes are enabled	landin-tests-checking_suite.adb:Struct_Array_Field_Storage_Classes_Are_Enabled
+checking/struct assignment gives zeroed its body	landin-tests-checking_suite.adb:Struct_Assignment_Gives_Zeroed_Its_Body
+checking/struct literals carry body and field contexts	landin-tests-checking_suite.adb:Struct_Literals_Carry_Body_And_Field_Identities
+checking/structural buckets separate equal-sum sets	landin-tests-checking_suite.adb:Structural_Buckets_Separate_Equal_Sum_Sets
+checking/structural deduction interns complete tuple	landin-tests-checking_suite.adb:Structural_Deduction_Interns_Complete_Tuple
+checking/try failures check reference cleanups	landin-tests-checking_suite.adb:Try_Failures_Check_Reference_Cleanups
+checking/typed local scalar gives zeroed its type	landin-tests-checking_suite.adb:Local_Scalar_Zeroed_Takes_Its_Written_Type
+checking/typed module scalar gives zeroed its type	landin-tests-checking_suite.adb:Module_Scalar_Zeroed_Takes_Its_Written_Type
+checking/typed repetition takes its written shape	landin-tests-checking_suite.adb:Typed_Repetition_Takes_Its_Written_Shape
+checking/undo calls are typed at registration	landin-tests-checking_suite.adb:Undo_Calls_Are_Typed_At_Registration
+checking/undo reads use only failure states	landin-tests-checking_suite.adb:Undo_Reads_Use_Only_Failure_States
+checking/union aliases keep exact instance keys	landin-tests-checking_suite.adb:Union_Aliases_Keep_Exact_Instance_Keys
+checking/variant arrays retain case identities	landin-tests-checking_suite.adb:Variant_Array_Elements_Keep_Case_Identity
+checking/wide integer arithmetic	landin-tests-checking_suite.adb:Wide_Arithmetic
+checking/writable returns keep all destinations	landin-tests-checking_suite.adb:Writable_Returns_Keep_All_Destinations
+checking/written conversions keep alias semantics	landin-tests-checking_suite.adb:Written_Conversions_Keep_Alias_Semantics
+commands/-L names a library directory	landin-tests-commands_suite.adb:Library_Directory_Option
+commands/JSON fixes preserve structure	landin-tests-commands_suite.adb:JSON_Fixes
+commands/a split answers its own surface	landin-tests-commands_suite.adb:Split_Surface
+commands/actionable command guidance	landin-tests-commands_suite.adb:Actionable_Command_Guidance
+commands/build reads a project	landin-tests-commands_suite.adb:Build_Reads_A_Project
+commands/build regressions	landin-tests-commands_suite.adb:Build_Regressions
+commands/check takes what compile takes	landin-tests-commands_suite.adb:Check_Takes_What_Compile_Takes
+commands/command grammar	landin-tests-commands_suite.adb:Grammar
+commands/diagnostic presentation	landin-tests-commands_suite.adb:Presentation
+commands/documentation repairs	landin-tests-commands_suite.adb:Documentation_Repairs
+commands/dry run	landin-tests-commands_suite.adb:Dry_Run
+commands/emission and dependencies	landin-tests-commands_suite.adb:Emission_And_Depfile
+commands/every library module checks whole	landin-tests-commands_suite.adb:Every_Library_Module_Checks_Whole
+commands/fix applies exact fixes	landin-tests-commands_suite.adb:Fix_Applies_Exact_Fixes
+commands/help and queries	landin-tests-commands_suite.adb:Help_And_Queries
+commands/manifest refusals	landin-tests-commands_suite.adb:Manifest_Refusals
+commands/mapped roots	landin-tests-commands_suite.adb:Mapped_Roots
+commands/option requirements are one	landin-tests-commands_suite.adb:Option_Requirements_Are_One
+commands/options before their command	landin-tests-commands_suite.adb:Options_Before_Their_Command
+commands/package refusals	landin-tests-commands_suite.adb:Package_Refusals
+commands/placement and compatibility	landin-tests-commands_suite.adb:Placement_And_Compatibility
+commands/project commands	landin-tests-commands_suite.adb:Project_Commands
+commands/project documentation	landin-tests-commands_suite.adb:Project_Documentation
+commands/remote packages	landin-tests-commands_suite.adb:Remote_Packages
+commands/response files	landin-tests-commands_suite.adb:Response_Files
+commands/response inputs survive publication	landin-tests-commands_suite.adb:Response_Inputs_Survive
+commands/run compiles and runs	landin-tests-commands_suite.adb:Run_Compiles_And_Runs
+commands/run refusals	landin-tests-commands_suite.adb:Run_Refusals
+commands/run removes its directory	landin-tests-commands_suite.adb:Run_Removes_Its_Directory
+commands/run reports a signal	landin-tests-commands_suite.adb:Run_Reports_A_Signal
+commands/site is a subcommand	landin-tests-commands_suite.adb:Site_Is_A_Subcommand
+commands/test reads a project	landin-tests-commands_suite.adb:Test_Reads_A_Project
+commands/test refusals	landin-tests-commands_suite.adb:Test_Refusals
+commands/test regressions	landin-tests-commands_suite.adb:Test_Regressions
+commands/test runs a module's tests	landin-tests-commands_suite.adb:Test_Runs_A_Module
+commands/the bare form is refused	landin-tests-commands_suite.adb:Bare_Form_Is_Refused
+commands/the dispatcher	landin-tests-commands_suite.adb:Dispatcher
+commands/the help reference is recorded	landin-tests-commands_suite.adb:Reference_Is_Recorded
+commands/version identity	landin-tests-commands_suite.adb:Version_Identity
+commands/version names the library	landin-tests-commands_suite.adb:Version_Library
+commands/warning controls	landin-tests-commands_suite.adb:Warning_Controls
+cortex ABI/C records cross by value at both variants	landin-tests-cortex_suite.adb:C_Record_Transport
+cortex ABI/C signatures from source at both variants	landin-tests-cortex_suite.adb:C_Source_Signatures
+cortex ABI/RAM custom scripts validate allocated sections	landin-tests-cortex_suite.adb:RAM_Section_Contract
+cortex ABI/RAM layout derives SRAM placement	landin-tests-cortex_suite.adb:RAM_Layout
+cortex ABI/Thumb-2 register pairs	landin-tests-cortex_suite.adb:Pair_Selection
+cortex ABI/Thumb-2 selection forms	landin-tests-cortex_suite.adb:Thumb2_Selection
+cortex ABI/a boot stage is sealed with its checksum	landin-tests-cortex_suite.adb:Boot_Stage_Seal
+cortex ABI/a firmware image emits what it starts from	landin-tests-cortex_suite.adb:Image_Reachability
+cortex ABI/a float unit selects VFP code	landin-tests-cortex_suite.adb:Float_Unit_Code
+cortex ABI/a float variant link refusal names the flags	landin-tests-cortex_suite.adb:Float_Variant_Refusal
+cortex ABI/an empty datum reserves nothing	landin-tests-cortex_suite.adb:Empty_Datum_Reserves_Nothing
+cortex ABI/an image block is read from its object	landin-tests-cortex_suite.adb:Image_Block_Check
+cortex ABI/armv6-m soft float is the runtime's own	landin-tests-cortex_suite.adb:Own_Soft_Float
+cortex ABI/assembly IR	landin-tests-cortex_suite.adb:Assembly_IR
+cortex ABI/assembly comments are not emitted	landin-tests-cortex_suite.adb:Assembly_Comments_Are_Not_Emitted
+cortex ABI/backend boundaries	landin-tests-cortex_suite.adb:Backend_Boundaries
+cortex ABI/branch-rich cleanup	landin-tests-cortex_suite.adb:Branch_Rich_Cleanup
+cortex ABI/capabilities and refusals	landin-tests-cortex_suite.adb:Refusals
+cortex ABI/dead array slot frame	landin-tests-cortex_suite.adb:Dead_Array_Slot_Has_No_Frame
+cortex ABI/debug branch transparency	landin-tests-cortex_suite.adb:Debug_Branches
+cortex ABI/device descriptions select their profiles	landin-tests-cortex_suite.adb:Device_Descriptions
+cortex ABI/driver boundaries	landin-tests-cortex_suite.adb:Driver_Boundaries
+cortex ABI/elements use register offsets	landin-tests-cortex_suite.adb:Elements_Use_Register_Offsets
+cortex ABI/firmware frame limit	landin-tests-cortex_suite.adb:Firmware_Frame_Limit
+cortex ABI/firmware links C archives	landin-tests-cortex_suite.adb:Firmware_Archives
+cortex ABI/firmware path	landin-tests-cortex_suite.adb:Firmware_Path
+cortex ABI/fixed fills enter their loops	landin-tests-cortex_suite.adb:Fixed_Fills_Enter_Their_Loops
+cortex ABI/fixed zero stores	landin-tests-cortex_suite.adb:Fixed_Zero_Stores
+cortex ABI/hard trap emission	landin-tests-cortex_suite.adb:Hard_Trap_Emission
+cortex ABI/layout and transport contract	landin-tests-cortex_suite.adb:Contract
+cortex ABI/linked firmware evidence	landin-tests-cortex_suite.adb:Linked_Firmware_Evidence
+cortex ABI/literal pooling	landin-tests-cortex_suite.adb:Literal_Pooling
+cortex ABI/local branches	landin-tests-cortex_suite.adb:Local_Branches
+cortex ABI/lowered source carriers	landin-tests-cortex_suite.adb:Source_Carriers
+cortex ABI/machine IR boundaries	landin-tests-cortex_suite.adb:Machine_IR
+cortex ABI/machine directives	landin-tests-cortex_suite.adb:Machine_Directives
+cortex ABI/narrow ranges use scalar comparisons	landin-tests-cortex_suite.adb:Partial_Range_Checks
+cortex ABI/outgoing calls	landin-tests-cortex_suite.adb:Outgoing_Calls
+cortex ABI/register staging	landin-tests-cortex_suite.adb:Register_Staging
+cortex ABI/routine register saves	landin-tests-cortex_suite.adb:Frame_Saves
+cortex ABI/scalar spill homes	landin-tests-cortex_suite.adb:Scalar_Spill_Homes
+cortex ABI/shared returns	landin-tests-cortex_suite.adb:Shared_Returns
+cortex ABI/source-debug contract	landin-tests-cortex_suite.adb:Source_Debugging
+cortex ABI/stored values are made in slot registers	landin-tests-cortex_suite.adb:Stores_Into_Slot_Registers
+cortex ABI/the linker script is written without a program	landin-tests-cortex_suite.adb:Script_Without_Program
+cortex ABI/the reference derives D229's script	landin-tests-cortex_suite.adb:Reference_Script
+dap/GDB/MI records are read	landin-tests-dap_suite.adb:Records_Are_Read
+dap/LLDB hears its answers	landin-tests-dap_suite.adb:LLDB_Hears_Its_Answers
+dap/LLDB's adapter is relayed	landin-tests-dap_suite.adb:LLDB_Is_Relayed
+dap/Windows' relay takes one connection	landin-tests-dap_suite.adb:Windows_Relay_Takes_One_Connection
+dap/a GDB session	landin-tests-dap_suite.adb:A_GDB_Session
+dap/a Windows program maps its paths	landin-tests-dap_suite.adb:A_Windows_Program_Maps_Its_Paths
+dap/a debugger that ends is reported	landin-tests-dap_suite.adb:A_Debugger_That_Ends_Is_Reported
+dap/a failed launch leaves none	landin-tests-dap_suite.adb:A_Failed_Launch_Leaves_None
+dap/a line feed stays in its argument	landin-tests-dap_suite.adb:A_Line_Feed_Stays_In_Its_Argument
+dap/a panic names its site	landin-tests-dap_suite.adb:A_Panic_Names_Its_Site
+dap/an answer outwaits the editor	landin-tests-dap_suite.adb:An_Answer_Outwaits_The_Editor
+dap/attach reaches a stub	landin-tests-dap_suite.adb:Attach_Reaches_A_Stub
+dap/frame ids stay apart	landin-tests-dap_suite.adb:Frame_Ids_Stay_Apart
+dap/library paths map by namespace	landin-tests-dap_suite.adb:Library_Paths_Map_By_Namespace
+dap/refusals say what to do	landin-tests-dap_suite.adb:Refusals_Say_What_To_Do
+dap/the debugger a program takes	landin-tests-dap_suite.adb:The_Debugger_A_Program_Takes
+debugging/GNU filename byte quoting	landin-tests-debugging_suite.adb:Path_Bytes
+debugging/a long CodeView field list continues	landin-tests-debugging_suite.adb:Long_Field_Lists_Continue
+debugging/aggregate fieldwise initialization and joins	landin-tests-debugging_suite.adb:Fieldwise
+debugging/arm64 float registers are described	landin-tests-debugging_suite.adb:Arm64_Float_Registers_Are_Described
+debugging/array addresses keep homes	landin-tests-debugging_suite.adb:Array_Addresses_Keep_Homes
+debugging/caller-only and complete source identities	landin-tests-debugging_suite.adb:Source_Maps
+debugging/implicit return uses closing line	landin-tests-debugging_suite.adb:Implicit_Return_Uses_Closing_Line
+debugging/invalid debug requests and help	landin-tests-debugging_suite.adb:Invalid_Requests
+debugging/line rows cover instructions	landin-tests-debugging_suite.adb:Arm64_Rows_Cover_Instructions
+debugging/lines name module bindings	landin-tests-debugging_suite.adb:Lines_Name_Module_Bindings
+debugging/loop reentry resets initialization	landin-tests-debugging_suite.adb:Loops
+debugging/module data and slices are described	landin-tests-debugging_suite.adb:Module_Data_And_Slices_Are_Described
+debugging/named result and destructuring leaf availability	landin-tests-debugging_suite.adb:Aliases
+debugging/nested array fields and rooted copies	landin-tests-debugging_suite.adb:Arrays
+debugging/nested copies name defined scopes	landin-tests-debugging_suite.adb:Nested_Copies_Name_Defined_Scopes
+debugging/none default and independent build modes	landin-tests-debugging_suite.adb:Defaults
+debugging/opaque pointees are declarations	landin-tests-debugging_suite.adb:Opaque_Pointees_Are_Declarations
+debugging/register locations preserve indirection	landin-tests-debugging_suite.adb:Register_Locations_Preserve_Indirection
+debugging/registers outlast their last use at speed	landin-tests-debugging_suite.adb:Registers_Outlast_Last_Use
+debugging/retained facts on failure	landin-tests-debugging_suite.adb:Retained_Facts_On_Failure
+debugging/scalar initialization and lexical scopes	landin-tests-debugging_suite.adb:Scopes
+debugging/split variables are pieces	landin-tests-debugging_suite.adb:Split_Variables_Are_Pieces
+debugging/stored direct indirect and copied results	landin-tests-debugging_suite.adb:Stored_Returns
+debugging/stored results follow only success edges	landin-tests-debugging_suite.adb:Failing_Returns
+debugging/terminal locations stop before restores	landin-tests-debugging_suite.adb:Terminal_Locations_Stop_Before_Restores
+debugging/whole aliases require array storage	landin-tests-debugging_suite.adb:Whole_Aliases_Require_Array_Storage
+devices/a correction is recorded	landin-tests-devices_suite.adb:A_Correction_Is_Recorded
+devices/a device becomes modules	landin-tests-devices_suite.adb:A_Device_Becomes_Modules
+devices/a large SVD costs in proportion	landin-tests-devices_suite.adb:A_Large_Svd_Costs_In_Proportion
+devices/a policy corrects and adds registers	landin-tests-devices_suite.adb:A_Policy_Corrects_And_Adds_Registers
+devices/a policy names the core	landin-tests-devices_suite.adb:A_Policy_Names_The_Core
+devices/a reserved name is refused	landin-tests-devices_suite.adb:A_Reserved_Name_Is_Refused
+devices/an alternate of an element is at its address	landin-tests-devices_suite.adb:An_Alternate_Of_An_Element_Is_At_Its_Address
+devices/an ambiguous SVD is refused	landin-tests-devices_suite.adb:An_Ambiguous_Svd_Is_Refused
+devices/an array element is a register	landin-tests-devices_suite.adb:An_Array_Element_Is_A_Register
+devices/each fault has its code	landin-tests-devices_suite.adb:Each_Fault_Has_Its_Code
+devices/enumerations reuse a named group	landin-tests-devices_suite.adb:Enumerations_Reuse_A_Named_Group
+devices/every refusal is named	landin-tests-devices_suite.adb:Every_Refusal_Is_Named
+devices/interrupt corrections replace together	landin-tests-devices_suite.adb:Interrupt_Corrections_Replace_Together
+devices/outputs are replaced whole	landin-tests-devices_suite.adb:Outputs_Are_Replaced_Whole
+devices/outputs do not overlap	landin-tests-devices_suite.adb:Outputs_Do_Not_Overlap
+devices/what an SVD omits or overstates is refused	landin-tests-devices_suite.adb:What_An_Svd_Omits_Or_Overstates_Is_Refused
+diagnostics/a checker report names a second place	landin-tests-diagnostics_suite.adb:A_Checker_Report_Names_A_Second_Place
+diagnostics/a fixed-note code takes no note	landin-tests-diagnostics_suite.adb:A_Fixed_Note_Code_Takes_No_Note
+diagnostics/a primary explanation shares its snippet	landin-tests-diagnostics_suite.adb:A_Primary_Explanation_Shares_Its_Snippet
+diagnostics/a repeated place is left out when not refused	landin-tests-diagnostics_suite.adb:A_Repeated_Place_Is_Left_Out_When_Not_Refused
+diagnostics/a sourceless diagnostic has no location	landin-tests-diagnostics_suite.adb:A_Sourceless_Diagnostic_Has_No_Location
+diagnostics/an impossible span is reported	landin-tests-diagnostics_suite.adb:An_Impossible_Span_Is_Reported
+diagnostics/bidirectional controls are escaped	landin-tests-diagnostics_suite.adb:Bidirectional_Controls_Are_Escaped
+diagnostics/carets stay on their line	landin-tests-diagnostics_suite.adb:Carets_Stay_On_Their_Line
+diagnostics/codes are validated	landin-tests-diagnostics_suite.adb:Codes_Are_Validated
+diagnostics/escaped bytes keep carets aligned	landin-tests-diagnostics_suite.adb:Escaped_Bytes_Keep_Carets_Aligned
+diagnostics/every severity is spelled	landin-tests-diagnostics_suite.adb:Every_Severity_Is_Spelled
+diagnostics/fixes keep their edits in order	landin-tests-diagnostics_suite.adb:Fixes_Keep_Their_Edits_In_Order
+diagnostics/fixes render as help	landin-tests-diagnostics_suite.adb:Fixes_Render_As_Help
+diagnostics/labels and notes are kept	landin-tests-diagnostics_suite.adb:Labels_And_Notes_Are_Kept
+diagnostics/long lines use local excerpts	landin-tests-diagnostics_suite.adb:Long_Lines_Use_Local_Excerpts
+diagnostics/multiple labels render in order	landin-tests-diagnostics_suite.adb:Multiple_Labels_Render_In_Order
+diagnostics/order is independent of arrival	landin-tests-diagnostics_suite.adb:Order_Is_Independent_Of_Arrival
+diagnostics/rendering budgets preserve reports	landin-tests-diagnostics_suite.adb:Rendering_Budgets_Preserve_Reports
+diagnostics/rendering is stable	landin-tests-diagnostics_suite.adb:Rendering_Is_Stable
+diagnostics/rendering sorts its input	landin-tests-diagnostics_suite.adb:Rendering_Sorts_Its_Input
+diagnostics/short presentation escapes controls	landin-tests-diagnostics_suite.adb:Short_Presentation_Escapes_Controls
+diagnostics/span ends and arrival order	landin-tests-diagnostics_suite.adb:Span_Ends_And_Arrival_Order
+diagnostics/terminal controls are display only	landin-tests-diagnostics_suite.adb:Terminal_Controls_Are_Display_Only
+diagnostics/ties are broken deterministically	landin-tests-diagnostics_suite.adb:Ties_Are_Broken_Deterministically
+driver/Cortex model refusals name target and level	landin-tests-driver_suite.adb:Cortex_Model_Refusals_Name_Target_And_Level
+driver/Darwin assembly debug publication	landin-tests-driver_suite.adb:Darwin_Assembly_Debug_Publication
+driver/Darwin emits native code and keeps debug refusal	landin-tests-driver_suite.adb:Darwin_Contracts
+driver/Microsoft's link leaves the search to its linker	landin-tests-driver_suite.adb:Microsoft_Link_Leaves_The_Search_To_Its_Linker
+driver/Xtensa profile contracts	landin-tests-driver_suite.adb:Xtensa_Profile_Contracts
+driver/Xtensa selection and assembly	landin-tests-driver_suite.adb:Xtensa_Selection_And_Assembly
+driver/Xtensa stages have an architectural prelude	landin-tests-driver_suite.adb:Xtensa_Stage_Architecture
+driver/a Darwin library search reaches the SDK	landin-tests-driver_suite.adb:Darwin_Library_Search_Reaches_The_SDK
+driver/a Windows image keeps the name asked for	landin-tests-driver_suite.adb:A_Windows_Image_Keeps_The_Name_Asked_For
+driver/a cancelled build reports no output fault	landin-tests-driver_suite.adb:A_Cancelled_Build_Reports_No_Output_Fault
+driver/a command-level option is not unknown	landin-tests-driver_suite.adb:A_Command_Level_Option_Is_Not_Unknown
+driver/a dangling output is misuse	landin-tests-driver_suite.adb:A_Dangling_Output_Is_Misuse
+driver/a defect is a status and not an escape	landin-tests-driver_suite.adb:A_Defect_Is_A_Status_And_Not_An_Escape
+driver/a defect keeps what was reported	landin-tests-driver_suite.adb:A_Defect_Keeps_What_Was_Reported
+driver/a depfile names what Make can read	landin-tests-driver_suite.adb:A_Depfile_Names_What_Make_Can_Read
+driver/a doubled slash stays relative	landin-tests-driver_suite.adb:A_Doubled_Slash_Stays_Relative
+driver/a failing toolchain is reported	landin-tests-driver_suite.adb:A_Failing_Toolchain_Is_Reported
+driver/a frame outside its encoding is reported	landin-tests-driver_suite.adb:A_Frame_Outside_Its_Encoding_Is_Reported
+driver/a hosted program needs its entry	landin-tests-driver_suite.adb:A_Hosted_Program_Needs_Its_Entry
+driver/a killed toolchain is reported	landin-tests-driver_suite.adb:A_Killed_Toolchain_Is_Reported
+driver/a level is selected within its family	landin-tests-driver_suite.adb:A_Level_Is_Selected_Within_Its_Family
+driver/a library found nowhere says where it looked	landin-tests-newcomer_suite.adb:A_Library_Found_Nowhere_Says_Where_It_Looked
+driver/a missing driver says what to install	landin-tests-newcomer_suite.adb:A_Missing_Driver_Says_What_To_Install
+driver/a missing library names where it looked	landin-tests-driver_suite.adb:Missing_Library_Names_Where_It_Looked
+driver/a misspelt namespace is offered the library	landin-tests-newcomer_suite.adb:A_Misspelt_Namespace_Is_Offered_The_Library
+driver/a named linker reaches the driver	landin-tests-driver_suite.adb:A_Named_Linker_Reaches_The_Driver
+driver/a placed generic routine places every instance	landin-tests-driver_suite.adb:Generic_Placement_Places_Every_Instance
+driver/a recorded signal stops the frontend between stages	landin-tests-driver_suite.adb:A_Recorded_Signal_Stops_The_Frontend_Between_Stages
+driver/a refused program writes nothing	landin-tests-driver_suite.adb:A_Refused_Program_Writes_Nothing
+driver/a refused reservation names its option	landin-tests-driver_suite.adb:A_Refused_Reservation_Names_Its_Option
+driver/a root holding the library is told	landin-tests-newcomer_suite.adb:A_Root_Holding_The_Library_Is_Told
+driver/a seventh parameter is emitted	landin-tests-driver_suite.adb:A_Seventh_Parameter_Is_Emitted
+driver/a static link needs platform/linux	landin-tests-driver_suite.adb:A_Static_Link_Needs_Platform_Linux
+driver/a static link starts at platform/linux	landin-tests-driver_suite.adb:A_Static_Link_Starts_At_Platform_Linux
+driver/a static refusal precedes a missing driver	landin-tests-newcomer_suite.adb:A_Static_Refusal_Precedes_A_Missing_Driver
+driver/a stock driver links	landin-tests-newcomer_suite.adb:A_Stock_Driver_Links
+driver/a struct missing its layout is reported	landin-tests-driver_suite.adb:A_Struct_Missing_Its_Layout_Is_Reported
+driver/a target with no backend emits nothing	landin-tests-driver_suite.adb:A_Target_With_No_Backend_Emits_Nothing
+driver/a trap names its site	landin-tests-newcomer_suite.adb:A_Trap_Names_Its_Site
+driver/absent import roots allow fallback	landin-tests-driver_suite.adb:Absent_Import_Roots_Allow_Fallback
+driver/added modules are spelt as imports	landin-tests-driver_suite.adb:Added_Modules_Are_Spelt_As_Imports
+driver/an assembly operand links	landin-tests-newcomer_suite.adb:An_Assembly_Operand_Links
+driver/an empty first directory names a later root	landin-tests-driver_suite.adb:Empty_First_Directories_Name_A_Later_Root
+driver/an empty source is accepted	landin-tests-driver_suite.adb:An_Empty_Source_Is_Accepted
+driver/an executable runs the triplet driver	landin-tests-driver_suite.adb:An_Executable_Runs_The_Triplet_Driver
+driver/an explicit trap has its own panic site	landin-tests-driver_suite.adb:An_Explicit_Trap_Has_Its_Own_Panic_Site
+driver/an import of a named entry is refused	landin-tests-driver_suite.adb:An_Import_Of_A_Named_Entry_Is_Refused
+driver/an option cannot be an output path	landin-tests-driver_suite.adb:An_Option_Cannot_Be_An_Output_Path
+driver/an output directory asks for a file name	landin-tests-driver_suite.adb:An_Output_Directory_Asks_For_A_File_Name
+driver/an unprojected entry is not lowered	landin-tests-newcomer_suite.adb:An_Unprojected_Entry_Is_Not_Lowered
+driver/an unwritable output is reported	landin-tests-driver_suite.adb:An_Unwritable_Output_Is_Reported
+driver/an unwritten call number names its generator	landin-tests-driver_suite.adb:An_Unwritten_Call_Number_Names_Its_Generator
+driver/another system's file is not compiled	landin-tests-driver_suite.adb:Another_Systems_File_Is_Not_Compiled
+driver/artifacts preserve inputs	landin-tests-driver_suite.adb:Artifacts_Preserve_Inputs
+driver/assembler refusals name their block	landin-tests-driver_suite.adb:Assembler_Refusals_Name_Their_Block
+driver/assembly directives cannot hide	landin-tests-driver_suite.adb:Assembly_Directives_Cannot_Hide
+driver/assembly is kept only on request	landin-tests-newcomer_suite.adb:Assembly_Is_Kept_Only_On_Request
+driver/assembly is written without a tool	landin-tests-driver_suite.adb:Assembly_Is_Written_Without_A_Tool
+driver/builtin imports never search roots	landin-tests-driver_suite.adb:Builtin_Imports_Never_Search_Roots
+driver/caller files are separate	landin-tests-driver_suite.adb:Caller_Files_Are_Separate
+driver/cleanup refusals say what was published	landin-tests-driver_suite.adb:Cleanup_Refusals_Say_What_Was_Published
+driver/compilation publishes one generation	landin-tests-driver_suite.adb:Compilation_Generation
+driver/dash-leading output paths are explicit	landin-tests-driver_suite.adb:Dash_Leading_Output_Paths_Are_Explicit
+driver/debug lines end no branch region	landin-tests-newcomer_suite.adb:Debug_Lines_End_No_Region
+driver/directory arguments allow trailing separators	landin-tests-driver_suite.adb:Directory_Arguments_Allow_Trailing_Separators
+driver/distinct modules use identity keys	landin-tests-driver_suite.adb:Distinct_Modules_Use_Identity_Keys
+driver/early stage reports protect selected tools	landin-tests-driver_suite.adb:Early_Stage_Reports_Protect_Selected_Tools
+driver/emission without sources is misuse	landin-tests-driver_suite.adb:Emission_Without_Sources_Is_Misuse
+driver/empty rooted emission is refused	landin-tests-driver_suite.adb:Empty_Rooted_Emission_Is_Refused
+driver/executable output belongs to this run	landin-tests-driver_suite.adb:Executable_Output_Belongs_To_This_Run
+driver/exit statuses are fixed	landin-tests-driver_suite.adb:Exit_Statuses_Are_Fixed
+driver/explain answers citations	landin-tests-driver_suite.adb:Explain_Answers_Citations
+driver/explain is a subcommand	landin-tests-driver_suite.adb:Explain_Is_A_Subcommand
+driver/explain reads citations from the library	landin-tests-driver_suite.adb:Explain_Reads_Citations_From_The_Library
+driver/explicit sources keep identity	landin-tests-driver_suite.adb:Explicit_Sources_Keep_Identity
+driver/failed assembly does not write source map	landin-tests-driver_suite.adb:Failed_Assembly_Does_Not_Write_Source_Map
+driver/fixed facts come from the target	landin-tests-driver_suite.adb:Fixed_Facts_Come_From_The_Target
+driver/fixed name advice names alternatives	landin-tests-driver_suite.adb:Fixed_Name_Advice_Names_Alternatives
+driver/fixed options are deterministic	landin-tests-driver_suite.adb:Fixed_Options_Are_Deterministic
+driver/fmt is a subcommand	landin-tests-driver_suite.adb:Fmt_Is_A_Subcommand
+driver/help is printed	landin-tests-driver_suite.adb:Help_Is_Printed
+driver/hosted initializer refusals have no effects	landin-tests-driver_suite.adb:Hosted_Initializer_Refusals_Have_No_Effects
+driver/hosted main linkage has no effects	landin-tests-driver_suite.adb:Hosted_Main_Linkage_Has_No_Effects
+driver/identity points to version	landin-tests-driver_suite.adb:Identity_Points_To_Version
+driver/implicit startup graph is checked	landin-tests-driver_suite.adb:Implicit_Startup_Graph_Is_Checked
+driver/imported main is not the entry	landin-tests-driver_suite.adb:Imported_Main_Is_Not_The_Entry
+driver/information validates deferred options	landin-tests-driver_suite.adb:Information_Validates_Deferred_Options
+driver/invalid entry modules are diagnosed	landin-tests-driver_suite.adb:Invalid_Entry_Modules_Are_Diagnosed
+driver/invalid options are refused	landin-tests-driver_suite.adb:Invalid_Options_Are_Refused
+driver/invalid requests do not read sources	landin-tests-driver_suite.adb:Invalid_Requests_Do_Not_Read_Sources
+driver/labelled block refusals	landin-tests-driver_suite.adb:Labelled_Block_Refusals
+driver/libraries keep their written order	landin-tests-driver_suite.adb:Libraries_Keep_Their_Written_Order
+driver/library directories are refused	landin-tests-driver_suite.adb:Library_Directories_Are_Refused
+driver/library directories reach the link	landin-tests-driver_suite.adb:Library_Directories_Reach_The_Link
+driver/link selections require executable output	landin-tests-driver_suite.adb:Link_Selections_Require_Executable_Output
+driver/linux names every distribution's driver	landin-tests-newcomer_suite.adb:Linux_Names_Every_Distribution_Driver
+driver/lsp is a subcommand	landin-tests-driver_suite.adb:Lsp_Is_A_Subcommand
+driver/missing entry uses entry source	landin-tests-driver_suite.adb:Missing_Entry_Uses_Entry_Source
+driver/missing firmware entry guidance	landin-tests-driver_suite.adb:Missing_Firmware_Entry_Guidance
+driver/missing modules are diagnosed	landin-tests-driver_suite.adb:Missing_Modules_Are_Diagnosed
+driver/missing sources are data	landin-tests-driver_suite.adb:Missing_Sources_Are_Data
+driver/missing tool parents keep diagnostics	landin-tests-driver_suite.adb:Missing_Tool_Parents_Keep_Diagnostics
+driver/missing toolchain precedes compilation	landin-tests-driver_suite.adb:Missing_Toolchain_Precedes_Compilation
+driver/missing toolchain preserves stage report source	landin-tests-driver_suite.adb:Missing_Toolchain_Preserves_Stage_Report_Source
+driver/misuse outranks help	landin-tests-driver_suite.adb:Misuse_Outranks_Help
+driver/module directories keep identity	landin-tests-driver_suite.adb:Module_Directories_Keep_Identity
+driver/no arguments is misuse	landin-tests-driver_suite.adb:No_Arguments_Is_Misuse
+driver/ordinary outputs beneath dSYM parents	landin-tests-driver_suite.adb:Ordinary_Outputs_Beneath_DSYM_Parents
+driver/output parents are named	landin-tests-driver_suite.adb:Output_Parents_Are_Named
+driver/panic handler contracts	landin-tests-driver_suite.adb:Panic_Contracts
+driver/private imported names are diagnosed	landin-tests-driver_suite.adb:Private_Imported_Names_Are_Diagnosed
+driver/qualified import alias conversions	landin-tests-driver_suite.adb:Qualified_Import_Alias_Conversions
+driver/reachable modules are loaded	landin-tests-driver_suite.adb:Reachable_Modules_Are_Loaded
+driver/reached conformances share one register	landin-tests-driver_suite.adb:Reached_Conformances_Share_One_Register
+driver/refused emissions have no effects	landin-tests-driver_suite.adb:Refused_Emissions_Have_No_Effects
+driver/repeated target is misuse	landin-tests-driver_suite.adb:Repeated_Target_Is_Misuse
+driver/replacement keeps full precision	landin-tests-newcomer_suite.adb:Replacement_Keeps_Full_Precision
+driver/report sites are reached directly	landin-tests-newcomer_suite.adb:Report_Sites_Are_Reached_Directly
+driver/reports are returned as data	landin-tests-driver_suite.adb:Reports_Are_Returned_As_Data
+driver/roots are searched in order	landin-tests-driver_suite.adb:Roots_Are_Searched_In_Order
+driver/rv32 checks assembly text	landin-tests-driver_suite.adb:RV32_Checks_Assembly_Text
+driver/rv32 checks, lowers and emits	landin-tests-driver_suite.adb:RV32_Checks_Lowers_And_Emits
+driver/shared import prefixes are listed once	landin-tests-driver_suite.adb:Shared_Import_Prefixes_Are_Listed_Once
+driver/source namespaces enforce target availability	landin-tests-driver_suite.adb:Namespace_Availability
+driver/sources are scanned and parsed	landin-tests-driver_suite.adb:Sources_Are_Scanned_And_Parsed
+driver/target options precede source loading	landin-tests-driver_suite.adb:Incompatible_Target_Options_Precede_Source_Loading
+driver/targets are selected by name	landin-tests-driver_suite.adb:Targets_Are_Selected_By_Name
+driver/targets have a default	landin-tests-driver_suite.adb:Targets_Have_A_Default
+driver/the C runtime comes from the link	landin-tests-driver_suite.adb:C_Runtime_Comes_From_The_Link
+driver/the IR is written on request	landin-tests-newcomer_suite.adb:The_IR_Is_Written_On_Request
+driver/the arm64 default is armv8-a	landin-tests-driver_suite.adb:The_Arm64_Default_Is_Armv8_A
+driver/the firmware entry keeps its symbol	landin-tests-driver_suite.adb:Firmware_Entry_Keeps_Its_Symbol
+driver/the implicit module may be the entry	landin-tests-driver_suite.adb:The_Implicit_Module_May_Be_The_Entry
+driver/the library is found beside the compiler	landin-tests-driver_suite.adb:Library_Is_Found_Beside_The_Compiler
+driver/tool file directives protect their inputs	landin-tests-driver_suite.adb:Tool_File_Directives
+driver/tool output keeps its lines	landin-tests-driver_suite.adb:Tool_Output_Keeps_Its_Lines
+driver/tool placement advice is accurate	landin-tests-driver_suite.adb:Tool_Placement_Advice_Is_Accurate
+driver/tool start failures keep their cause	landin-tests-driver_suite.adb:Tool_Start_Failures_Keep_Their_Cause
+driver/unknown build options offer bounded discovery	landin-tests-driver_suite.adb:Unknown_Build_Options_Offer_Bounded_Discovery
+driver/unknown options are diagnosed	landin-tests-driver_suite.adb:Unknown_Options_Are_Diagnosed
+driver/unlistable import roots are reported	landin-tests-driver_suite.adb:Unlistable_Import_Roots_Are_Reported
+driver/unreadable sources are reported	landin-tests-driver_suite.adb:Unreadable_Sources_Are_Reported
+driver/wasm32 ABI parameter limit	landin-tests-driver_suite.adb:Wasm_Signatures
+driver/wasm32 direct binary	landin-tests-driver_suite.adb:Wasm_Output
+driver/wide inode numbers load	landin-tests-driver_suite.adb:Wide_Inode_Numbers_Load
+fixes/a fix beside a stray byte is kept	landin-tests-fixes_suite.adb:A_Fix_Beside_A_Stray_Byte_Is_Kept
+fixes/advisory warnings preserve source	landin-tests-fixes_suite.adb:Advisory_Warnings_Preserve_Source
+fixes/every pinned fix compiles clean	landin-tests-fixes_suite.adb:Every_Pinned_Fix_Compiles_Clean
+fixes/fixes apply from the end	landin-tests-fixes_suite.adb:Fixes_Apply_From_The_End
+fixes/nearness is bounded and ordered	landin-tests-fixes_suite.adb:Nearness_Is_Bounded_And_Ordered
+fixture execution/a code selects the reports carrying it	landin-tests-fixture_execution_suite.adb:A_Code_Selects_The_Reports_Carrying_It
+fixture execution/a fixture selector names one fixture	landin-tests-fixture_execution_suite.adb:A_Fixture_Selector_Names_One_Fixture
+fixture execution/a known-bad runner is refused	landin-tests-fixture_execution_suite.adb:A_Known_Bad_Runner_Is_Refused
+fixture execution/a lost standard output is the host's fault	landin-tests-fixture_execution_suite.adb:A_Lost_Standard_Output_Is_The_Hosts_Fault
+fixture execution/a moved library line keeps its recording	landin-tests-fixture_execution_suite.adb:A_Moved_Library_Line_Keeps_Its_Recording
+fixture execution/a program at its limit is run again	landin-tests-fixture_execution_suite.adb:A_Program_At_Its_Limit_Is_Run_Again
+fixture execution/a program past half its limit is named	landin-tests-fixture_execution_suite.adb:A_Program_Past_Half_Its_Limit_Is_Named
+fixture execution/a report is recorded by name	landin-tests-fixture_execution_suite.adb:A_Report_Is_Recorded_By_Name
+fixture execution/a sysctl answer is read past its line ending	landin-tests-fixture_execution_suite.adb:A_Sysctl_Answer_Is_Read_Past_Its_Line_Ending
+fixture execution/a target not emitting yet lapses when it emits	landin-tests-fixture_execution_suite.adb:A_Target_Not_Emitting_Yet_Lapses_When_It_Emits
+fixture execution/a timeout cannot satisfy a trap	landin-tests-fixture_execution_suite.adb:A_Timeout_Cannot_Satisfy_A_Trap
+fixture execution/debugger session frames are declared	landin-tests-fixture_execution_suite.adb:Debugger_Session_Frames_Are_Declared
+fixture execution/debugger workload inventories are their closures	landin-tests-fixture_execution_suite.adb:Debugger_Workload_Inventories_Hold
+fixture execution/differing reports are named together	landin-tests-fixture_execution_suite.adb:Differing_Reports_Are_Named_Together
+fixture execution/every positive fixture is emitted	landin-tests-fixture_execution_suite.adb:Every_Positive_Fixture_Is_Emitted
+fixture execution/every target names its lane	landin-tests-fixture_execution_suite.adb:Every_Target_Names_Its_Lane
+fixture execution/hosted library links and runs	landin-tests-fixture_execution_suite.adb:Hosted_Library_Links_And_Runs
+fixture execution/negative metadata decides the verdict	landin-tests-fixture_execution_suite.adb:Negative_Metadata_Decides_The_Verdict
+fixture execution/outputs belong to their producing attempt	landin-tests-fixture_execution_suite.adb:Outputs_Belong_To_Their_Producing_Attempt
+fixture execution/recorded expectations hold	landin-tests-fixture_execution_suite.adb:Recorded_Expectations_Hold
+fixture execution/runtime fixtures execute	landin-tests-fixture_execution_suite.adb:Runtime_Fixtures_Execute
+fixture execution/selected fixtures execute	landin-tests-fixture_execution_suite.adb:Selected_Fixtures_Execute
+fixture execution/stream metadata decides the oracle	landin-tests-fixture_execution_suite.adb:Stream_Metadata_Decides_The_Oracle
+fixture execution/targets not emitting yet still refuse	landin-tests-fixture_execution_suite.adb:Targets_Not_Emitting_Yet_Still_Refuse
+fixture execution/the library's kernels can be switched off	landin-tests-fixture_execution_suite.adb:Library_Kernels_Can_Be_Switched_Off
+fixtures/a rooted negative names its target	landin-tests-fixture_suite.adb:A_Rooted_Negative_Names_Its_Target
+fixtures/ambiguous focused selection is visible	landin-tests-fixture_suite.adb:Ambiguous_Focused_Selection_Is_Visible
+fixtures/classes have directories	landin-tests-fixture_suite.adb:Classes_Have_Directories
+fixtures/diagnostic code boundaries are normalized	landin-tests-fixture_suite.adb:Diagnostic_Code_Boundaries_Are_Normalized
+fixtures/focused discovery leaves unrelated metadata alone	landin-tests-fixture_suite.adb:Focused_Discovery_Leaves_Unrelated_Metadata_Alone
+fixtures/malformed metadata is refused	landin-tests-fixture_suite.adb:Malformed_Metadata_Is_Refused
+fixtures/profiles are explicit	landin-tests-fixture_suite.adb:Profiles_Are_Explicit
+fixtures/repository fixtures are clean	landin-tests-fixture_suite.adb:Repository_Fixtures_Are_Clean
+fixtures/repository malformed cases are refused	landin-tests-fixture_suite.adb:Repository_Malformed_Cases_Are_Refused
+fixtures/the metadata readers agree	landin-tests-fixture_suite.adb:The_Metadata_Readers_Agree
+fixtures/well formed fixtures are discovered	landin-tests-fixture_suite.adb:Well_Formed_Fixtures_Are_Discovered
+formatting/core and the examples are formatted	landin-tests-formatting_suite.adb:Core_And_Examples_Are_Formatted
+formatting/every source keeps what it says	landin-tests-formatting_suite.adb:Every_Source_Keeps_What_It_Says
+formatting/only syntax decides	landin-tests-formatting_suite.adb:Only_Syntax_Decides
+formatting/space is normalized	landin-tests-formatting_suite.adb:Space_Is_Normalized
+formatting/the corpus is formatted	landin-tests-formatting_suite.adb:The_Corpus_Is_Formatted
+formatting/the layout keeps what parses	landin-tests-formatting_suite.adb:The_Layout_Keeps_What_Parses
+formatting/the page is the layout	landin-tests-formatting_suite.adb:The_Page_Is_The_Layout
+formatting/the parser frictions are laid out	landin-tests-formatting_suite.adb:Parser_Frictions_Are_Laid_Out
+formatting/the tour is in the layout	landin-tests-formatting_suite.adb:The_Tour_Is_In_The_Layout
+formatting/written types touch their values	landin-tests-formatting_suite.adb:Written_Types_Touch_Their_Values
+frontend review/contextual value boundaries	landin-tests-frontend_review_suite.adb:Value_Boundaries
+frontend review/control literal contexts	landin-tests-frontend_review_suite.adb:Literal_Controls
+frontend review/expression body returning operands	landin-tests-frontend_review_suite.adb:Result_Bodies
+frontend review/nested operand contexts	landin-tests-frontend_review_suite.adb:Nested_Operands
+frontend review/nonreading alias measurements	landin-tests-frontend_review_suite.adb:Measurements
+frontend review/preserved array refusals	landin-tests-frontend_review_suite.adb:Refusals
+frontend review/return-only array operands	landin-tests-frontend_review_suite.adb:Return_Operands
+frontend review/scalar literal operand contexts	landin-tests-frontend_review_suite.adb:Scalar_Operands
+frontend review/single-plan layout boundaries	landin-tests-frontend_review_suite.adb:Layout_Boundaries
+harness/a release build drops the containers' checks	landin-tests-harness_suite.adb:Release_Drops_Container_Checks
+harness/assertions can fail	landin-tests-harness_suite.adb:Assertions_Can_Fail
+harness/cases are listed as selectors	landin-tests-harness_suite.adb:Cases_Are_Listed_As_Selectors
+harness/duplicate names are refused	landin-tests-harness_suite.adb:Duplicate_Names_Are_Refused
+harness/failures are counted	landin-tests-harness_suite.adb:Failures_Are_Counted
+harness/filters select exact cases	landin-tests-harness_suite.adb:Filters_Select_Exact_Cases
+harness/host scope is explicit	landin-tests-harness_suite.adb:Host_Scope_Is_Explicit
+harness/order is deterministic	landin-tests-harness_suite.adb:Order_Is_Deterministic
+harness/progress reports each suite	landin-tests-harness_suite.adb:Progress_Reports_Each_Suite
+harness/raising cases fail alone	landin-tests-harness_suite.adb:Raising_Cases_Fail_Alone
+harness/several selectors run once	landin-tests-harness_suite.adb:Several_Selectors_Run_Once
+harness/shards partition the inventory	landin-tests-harness_suite.adb:Shards_Partition_The_Inventory
+harness/suite inventory counts names	landin-tests-harness_suite.adb:Suite_Inventory_Counts_Names
+host reports/all byte values and slices	landin-tests-host_reports_suite.adb:Byte_Encoding
+host reports/debug map and report share source digests	landin-tests-host_reports_suite.adb:Map_And_Report
+host reports/host identity controls every collision	landin-tests-host_reports_suite.adb:Host_Identity
+host reports/invalid plans do not mutate reports	landin-tests-host_reports_suite.adb:Refused_Plans
+host reports/large assembly map preserves hashes	landin-tests-host_reports_suite.adb:Large_Assembly_Map_Bytes
+host reports/reports reserve active artifacts	landin-tests-host_reports_suite.adb:Reports_Reserve_Active_Artifacts
+host reports/source adapters preserve JSON and build ids	landin-tests-host_reports_suite.adb:Adapter_Bytes
+host reports/whole discriminated plans	landin-tests-host_reports_suite.adb:Whole_Plans
+ir opt/a forwarder's caller calls what it forwards to	landin-tests-ir_inlining_suite.adb:Forwarders_Call_Through
+ir opt/aggregates read where they lie	landin-tests-ir_optimization_suite.adb:Read_Where_They_Lie
+ir opt/assembly output aliases	landin-tests-ir_optimization_suite.adb:Assembly_Output_Aliases
+ir opt/bit casts	landin-tests-ir_optimization_suite.adb:Bit_Casts
+ir opt/bitwise identities	landin-tests-ir_optimization_suite.adb:Bitwise_Identities
+ir opt/block value numbering	landin-tests-ir_optimization_suite.adb:Block_Value_Numbering
+ir opt/checks proved by ranges	landin-tests-ir_optimization_suite.adb:Ranged_Checks
+ir opt/compaction that removes nothing	landin-tests-ir_optimization_suite.adb:Compaction_Removing_Nothing
+ir opt/constant shifts	landin-tests-ir_optimization_suite.adb:Constant_Shifts
+ir opt/constant slots	landin-tests-ir_optimization_suite.adb:Constant_Slots
+ir opt/contradictory bounds	landin-tests-ir_optimization_suite.adb:Contradictory_Bounds
+ir opt/copies nest in rounds	landin-tests-ir_inlining_suite.adb:Copies_Nest_In_Rounds
+ir opt/counted loops run on vector lanes	landin-tests-ir_optimization_suite.adb:Counted_Loop_Vectors
+ir opt/cyclic islands	landin-tests-ir_optimization_suite.adb:Cyclic_Islands
+ir opt/dead function addresses	landin-tests-ir_optimization_suite.adb:Dead_Function_Addresses
+ir opt/dominators	landin-tests-ir_optimization_suite.adb:Dominators
+ir opt/dropped table return source	landin-tests-ir_optimization_suite.adb:Dropped_Table_Return_Source
+ir opt/effect preservation	landin-tests-ir_optimization_suite.adb:Effect_Preservation
+ir opt/element addresses made once	landin-tests-ir_optimization_suite.adb:Element_Addresses
+ir opt/exposed evidence	landin-tests-ir_optimization_suite.adb:Exposed_Evidence
+ir opt/exposure traversal keeps references	landin-tests-ir_optimization_suite.adb:Exposure_Traversal_Keeps_References
+ir opt/forwarded evidence chain	landin-tests-ir_optimization_suite.adb:Forwarded_Evidence_Chain
+ir opt/forwarding through writes	landin-tests-ir_optimization_suite.adb:Forwarding_Through_Writes
+ir opt/high products	landin-tests-ir_optimization_suite.adb:High_Products
+ir opt/if-conversion chooses between arms that only compute	landin-tests-ir_optimization_suite.adb:Choices_From_Computing_Arms
+ir opt/if-conversion keeps a branch whose arm could be observed	landin-tests-ir_optimization_suite.adb:Branches_Around_Observable_Arms
+ir opt/in-place parameters	landin-tests-ir_optimization_suite.adb:In_Place_Parameters
+ir opt/incoming evidence	landin-tests-ir_optimization_suite.adb:Incoming_Evidence
+ir opt/inlined copies keep their checks	landin-tests-ir_inlining_suite.adb:Copies_Keep_Their_Checks
+ir opt/inlined copies read arguments in place	landin-tests-ir_inlining_suite.adb:Copies_Read_Arguments_In_Place
+ir opt/inlined copies read slices where they are kept	landin-tests-ir_inlining_suite.adb:Copies_Read_Holders_In_Place
+ir opt/inlined copies read through an inout's address	landin-tests-ir_inlining_suite.adb:Copies_Read_Through_Addresses
+ir opt/inlined failures take the failure test	landin-tests-ir_inlining_suite.adb:Failing_Copies_Take_The_Test
+ir opt/inlined growth is bounded	landin-tests-ir_inlining_suite.adb:Growth_Is_Bounded
+ir opt/inlining copies small calls at speed only	landin-tests-ir_inlining_suite.adb:Copies_At_Speed_Only
+ir opt/instance costs	landin-tests-ir_optimization_suite.adb:Instance_Costs
+ir opt/large graph	landin-tests-ir_optimization_suite.adb:Large_Graph
+ir opt/loop depths	landin-tests-ir_optimization_suite.adb:Loop_Depths
+ir opt/loop invariants	landin-tests-ir_optimization_suite.adb:Loop_Invariants
+ir opt/measurement dumps name their types	landin-tests-ir_optimization_suite.adb:Measurement_Dumps_Name_Their_Types
+ir opt/memory events	landin-tests-ir_optimization_suite.adb:Memory_Events
+ir opt/module constants	landin-tests-ir_optimization_suite.adb:Module_Constants
+ir opt/origins bound and cyclic join	landin-tests-ir_optimization_suite.adb:Origins_Bound_And_Cyclic_Join
+ir opt/overwritten local stores	landin-tests-ir_optimization_suite.adb:Overwritten_Local_Stores
+ir opt/partial dispatch reports remaining calls	landin-tests-ir_optimization_suite.adb:Partial_Dispatch_Reports_Remaining_Calls
+ir opt/policy boundaries	landin-tests-ir_optimization_suite.adb:Policy_Boundaries
+ir opt/proved checks	landin-tests-ir_optimization_suite.adb:Proved_Checks
+ir opt/raw any	landin-tests-ir_optimization_suite.adb:Raw_Any
+ir opt/scalar boundaries	landin-tests-ir_optimization_suite.adb:Scalar_Boundaries
+ir opt/scalar replacement	landin-tests-ir_optimization_suite.adb:Scalar_Replacement
+ir opt/slot interval fallback	landin-tests-ir_optimization_suite.adb:Slot_Interval_Fallback
+ir opt/slot intervals	landin-tests-ir_optimization_suite.adb:Slot_Intervals
+ir opt/sparse instance items	landin-tests-ir_optimization_suite.adb:Sparse_Instance_Items
+ir opt/static dispatch	landin-tests-ir_optimization_suite.adb:Static_Dispatch
+ir opt/template counts are independent	landin-tests-ir_optimization_suite.adb:Template_Counts_Are_Independent
+ir opt/the build report says why each call stayed one	landin-tests-ir_inlining_suite.adb:Report_Names_Each_Call
+ir opt/values nothing reads	landin-tests-ir_optimization_suite.adb:Values_Nothing_Reads
+ir/a block reports its own instructions	landin-tests-ir_suite.adb:A_Block_Reports_Its_Own_Instructions
+ir/a call reads its own arguments	landin-tests-ir_suite.adb:A_Call_Reads_Its_Own_Arguments
+ir/a control join crosses through caller storage	landin-tests-ir_suite.adb:A_Control_Join_Crosses_Through_Caller_Storage
+ir/a slot element reaches the frame	landin-tests-ir_suite.adb:A_Slot_Element_Reaches_The_Frame
+ir/an aggregate datum image is compact	landin-tests-ir_suite.adb:An_Aggregate_Datum_Image_Is_Compact
+ir/an array copy carries two compact places	landin-tests-ir_suite.adb:An_Array_Copy_Carries_Two_Compact_Places
+ir/an array datum image is compact	landin-tests-ir_suite.adb:An_Array_Datum_Image_Is_Compact
+ir/an array slot has a compact shape	landin-tests-ir_suite.adb:An_Array_Slot_Has_A_Compact_Shape
+ir/an element carries its operands	landin-tests-ir_suite.adb:An_Element_Carries_Its_Operands
+ir/atom images retain their declared set	landin-tests-ir_suite.adb:Atom_Images_Retain_Their_Declared_Set
+ir/cleanup exit selection is target neutral	landin-tests-ir_suite.adb:Cleanup_Exit_Selection_Is_Target_Neutral
+ir/detailed dumps retain pointer metadata	landin-tests-ir_suite.adb:Detailed_Dumps_Retain_Pointer_Metadata
+ir/encoding tables are verified	landin-tests-ir_suite.adb:Encoding_Tables_Are_Verified
+ir/interleaved fill is refused	landin-tests-ir_suite.adb:Interleaved_Fill_Is_Refused
+ir/interleaved slot fields are refused	landin-tests-ir_suite.adb:Interleaved_Slot_Fields_Are_Refused
+ir/items do not share a run	landin-tests-ir_suite.adb:Items_Do_Not_Share_A_Run
+ir/packed shapes reject malformed geometry	landin-tests-ir_suite.adb:Packed_Shapes_Reject_Malformed_Geometry
+ir/pointee interning keeps stable ids	landin-tests-ir_suite.adb:Pointee_Interning_Keeps_Stable_Ids
+ir/pointer shapes survive storage	landin-tests-ir_suite.adb:Pointer_Shapes_Survive_Storage
+ir/recursive array child runs are bounded	landin-tests-ir_suite.adb:Recursive_Array_Runs_Are_Bounded
+ir/recursive array images separate descriptor roots	landin-tests-ir_suite.adb:Recursive_Array_Images_Keep_Separate_Roots
+ir/recursive array shapes retain complete children	landin-tests-ir_suite.adb:Recursive_Array_Shapes_Keep_Complete_Children
+ir/return sources keep per-result order	landin-tests-ir_suite.adb:Return_Sources_Keep_Per_Result_Order
+ir/typed indirect accesses retain witnesses	landin-tests-ir_suite.adb:Typed_Indirect_Accesses_Retain_Witnesses
+ir/typed indirect atom stores check subsets	landin-tests-ir_suite.adb:Typed_Indirect_Atom_Stores_Check_Subsets
+ir/variant operations carry compact identities	landin-tests-ir_suite.adb:Variant_Operations_Carry_Compact_Identities
+json/every refusal is named	landin-tests-json_suite.adb:Every_Refusal_Is_Named
+json/every value is read	landin-tests-json_suite.adb:Every_Value_Is_Read
+json/hostile bytes never raise	landin-tests-json_suite.adb:Hostile_Bytes_Never_Raise
+json/integers are exact	landin-tests-json_suite.adb:Integers_Are_Exact
+json/strings round trip	landin-tests-json_suite.adb:Strings_Round_Trip
+json/the builder places commas	landin-tests-json_suite.adb:The_Builder_Places_Commas
+lexer/a compilation keeps its space	landin-tests-lexer_suite.adb:A_Compilation_Keeps_Its_Space
+lexer/a long literal is checked	landin-tests-lexer_suite.adb:A_Long_Literal_Is_Checked
+lexer/agrees with the corpus	landin-tests-lexer_suite.adb:Agrees_With_The_Corpus
+lexer/capitalised words are one fault	landin-tests-lexer_suite.adb:Capitalised_Words_Are_One_Fault
+lexer/character literal decoding	landin-tests-lexer_suite.adb:Character_Literal_Decoding
+lexer/comments are space	landin-tests-lexer_suite.adb:Comments_Are_Space
+lexer/comments require UTF-8	landin-tests-lexer_suite.adb:Comments_Require_UTF8
+lexer/every source is reproduced	landin-tests-lexer_suite.adb:Every_Source_Is_Reproduced
+lexer/float digit runs have both boundaries	landin-tests-lexer_suite.adb:Float_Digit_Runs_Have_Both_Boundaries
+lexer/kinds and spans	landin-tests-lexer_suite.adb:Kinds_And_Spans
+lexer/literals and refusals	landin-tests-lexer_suite.adb:Literals_And_Refusals
+lexer/long literals are scanned	landin-tests-lexer_suite.adb:Long_Literals_Are_Scanned
+lexer/long texts are decoded off the stack	landin-tests-lexer_suite.adb:Long_Texts_Are_Decoded_Off_The_Stack
+lexer/longest token wins	landin-tests-lexer_suite.adb:Longest_Token_Wins
+lexer/numbers run to the end of their spelling	landin-tests-lexer_suite.adb:Numbers_Run_To_The_End_Of_Their_Spelling
+lexer/raw delimiters use the maximal opener	landin-tests-lexer_suite.adb:Raw_Delimiters_Use_The_Maximal_Opener
+lexer/raw literal decoding	landin-tests-lexer_suite.adb:Raw_Literal_Decoding
+lexer/reserved words and near misses	landin-tests-lexer_suite.adb:Reserved_Words_And_Near_Misses
+lexer/space is kept	landin-tests-lexer_suite.adb:Space_Is_Kept
+lexer/text literal decoding	landin-tests-lexer_suite.adb:Text_Literal_Decoding
+lexer/unknown bytes recover	landin-tests-lexer_suite.adb:Unknown_Bytes_Recover
+lexer/unterminated literals are faults	landin-tests-lexer_suite.adb:Unterminated_Literals_Are_Faults
+lowering/C aggregate logical entry and call carriers	landin-tests-lowering_suite.adb:C_Aggregate_Entries_And_Calls_Keep_Logical_Carriers
+lowering/C imported-only canonical metadata and dump	landin-tests-lowering_suite.adb:C_Imports_Retain_Canonical_Metadata
+lowering/C variadic actuals retain promoted types	landin-tests-lowering_suite.adb:C_Variadic_Actuals_Keep_Promoted_Types
+lowering/UTF8 indexes in recursive contextual storage	landin-tests-lowering_suite.adb:Utf8_Indexes_Stay_Expressions_In_Recursive_Storage
+lowering/a binary carries its left across a short circuit	landin-tests-lowering_suite.adb:A_Binary_Carries_Its_Left_Across_A_Short_Circuit
+lowering/a branch becomes blocks	landin-tests-lowering_suite.adb:A_Branch_Becomes_Blocks
+lowering/a call carries an earlier argument across a short circuit	landin-tests-lowering_suite.adb:A_Call_Carries_An_Earlier_Argument_Across_A_Short_Circuit
+lowering/a call carries its arguments	landin-tests-lowering_suite.adb:A_Call_Carries_Its_Arguments
+lowering/a computed destination precedes its value	landin-tests-lowering_suite.adb:A_Computed_Destination_Precedes_Its_Value
+lowering/a computed local element reaches its slot	landin-tests-lowering_suite.adb:A_Computed_Local_Element_Reaches_Its_Slot
+lowering/a fixed conditional asks the typed target architecture	landin-tests-lowering_suite.adb:Fixed_Conditional_Uses_The_Typed_Target_Architecture
+lowering/a fixed conditional lowers its selected generic instance	landin-tests-lowering_suite.adb:Fixed_Conditional_Generic_Instance_Reaches_IR
+lowering/a fixed conditional selects the only lowered declaration	landin-tests-lowering_suite.adb:Fixed_Conditional_Selection_Reaches_IR
+lowering/a function becomes one routine	landin-tests-lowering_suite.adb:A_Function_Becomes_One_Routine
+lowering/a local array initializer becomes a copy	landin-tests-lowering_suite.adb:A_Local_Array_Initializer_Becomes_A_Copy
+lowering/a local array literal becomes ordered stores	landin-tests-lowering_suite.adb:A_Local_Array_Literal_Becomes_Ordered_Stores
+lowering/a local zeroed array becomes one clear	landin-tests-lowering_suite.adb:A_Local_Zeroed_Array_Becomes_One_Clear
+lowering/a mixed repetition becomes stores and one fill	landin-tests-lowering_suite.adb:A_Mixed_Repetition_Becomes_Prefix_Stores_And_One_Fill
+lowering/a module array chain copies the terminal image	landin-tests-lowering_suite.adb:A_Module_Array_Chain_Copies_The_Terminal_Image
+lowering/a module array copies a struct field image	landin-tests-lowering_suite.adb:A_Module_Array_Copies_A_Struct_Field_Image
+lowering/a module array literal records its image	landin-tests-lowering_suite.adb:A_Module_Array_Literal_Records_Its_Image
+lowering/a module struct literal records and copies its image	landin-tests-lowering_suite.adb:A_Module_Struct_Literal_Records_And_Copies_Its_Image
+lowering/a module value becomes a datum	landin-tests-lowering_suite.adb:A_Module_Value_Becomes_A_Datum
+lowering/a nested child module initializer is refused	landin-tests-lowering_suite.adb:Nested_Child_Module_Initializer_Is_Refused
+lowering/a recursive module image carries descriptors	landin-tests-lowering_suite.adb:A_Recursive_Module_Image_Carries_Descriptors
+lowering/a refused program is not lowered	landin-tests-lowering_suite.adb:A_Refused_Program_Is_Not_Lowered
+lowering/a short circuit crosses a merge in a slot	landin-tests-lowering_suite.adb:A_Short_Circuit_Crosses_A_Merge_Through_A_Slot
+lowering/a stale corpus names its fixtures	landin-tests-lowering_suite.adb:A_Stale_Corpus_Names_Its_Fixtures
+lowering/a struct copy becomes its fields	landin-tests-lowering_suite.adb:A_Struct_Copy_Becomes_Its_Fields
+lowering/a struct field copies a struct field image	landin-tests-lowering_suite.adb:A_Module_Struct_Field_Copies_A_Struct_Field_Image
+lowering/a struct literal becomes ordered field writes	landin-tests-lowering_suite.adb:A_Struct_Literal_Becomes_Ordered_Field_Writes
+lowering/a struct local carries its field shapes	landin-tests-lowering_suite.adb:A_Struct_Local_Carries_Its_Field_Shapes
+lowering/a struct measurement carries a nested field run	landin-tests-lowering_suite.adb:A_Struct_Measurement_Carries_A_Nested_Field
+lowering/a struct measurement carries its scalar fields	landin-tests-lowering_suite.adb:A_Struct_Measurement_Carries_Its_Scalar_Fields
+lowering/a struct measurement carries variant case runs	landin-tests-lowering_suite.adb:A_Struct_Measurement_Carries_Variant_Cases
+lowering/a struct measurement keeps an array compact	landin-tests-lowering_suite.adb:A_Struct_Measurement_Carries_A_Compact_Array_Field
+lowering/a struct state carries its fields	landin-tests-lowering_suite.adb:A_Struct_State_Carries_Its_Fields
+lowering/a zeroed argument reaches a call after a short circuit	landin-tests-lowering_suite.adb:A_Zeroed_Argument_Reaches_A_Call_After_A_Short_Circuit
+lowering/a zeroed module scalar reuses zero IR	landin-tests-lowering_suite.adb:A_Zeroed_Module_Scalar_Reuses_The_Zero_IR
+lowering/addressed array arithmetic retains snapshots	landin-tests-lowering_suite.adb:Addressed_Array_Arithmetic_Retains_Snapshots
+lowering/aggregate arguments carry storage identity	landin-tests-lowering_suite.adb:Aggregate_Arguments_Carry_Storage_Identity
+lowering/aggregate results may overlap inout storage	landin-tests-lowering_suite.adb:Aggregate_Results_May_Overlap_Inout_Storage
+lowering/aggregate returns use a hidden destination	landin-tests-lowering_suite.adb:Aggregate_Returns_Use_A_Hidden_Destination
+lowering/all-return controls create no join block	landin-tests-lowering_suite.adb:All_Return_Controls_Create_No_Join_Block
+lowering/an array field element carries its containing field	landin-tests-lowering_suite.adb:An_Array_Field_Element_Carries_Its_Containing_Field
+lowering/an array literal assignment becomes ordered stores	landin-tests-lowering_suite.adb:An_Array_Literal_Assignment_Becomes_Ordered_Stores
+lowering/an array-of-struct measurement keeps its nominal	landin-tests-lowering_suite.adb:An_Array_Of_Struct_Measurement_Keeps_Its_Nominal
+lowering/an element update evaluates its index once	landin-tests-lowering_suite.adb:An_Element_Update_Evaluates_Its_Index_Once
+lowering/an internal empty array has identity measurements	landin-tests-lowering_suite.adb:An_Internal_Empty_Array_Has_Identity_Measurements
+lowering/anonymous functions own their loops	landin-tests-lowering_suite.adb:Anonymous_Functions_Own_Their_Loops
+lowering/anonymous results keep pointer carriers	landin-tests-lowering_suite.adb:Anonymous_Results_Keep_Pointer_Carriers
+lowering/array field copy carries both fields	landin-tests-lowering_suite.adb:Array_Field_Copy_Carries_Both_Endpoint_Fields
+lowering/array field initializer carries source field	landin-tests-lowering_suite.adb:Array_Field_Initializer_Carries_Its_Source_Field
+lowering/array field literals become field-qualified element stores	landin-tests-lowering_suite.adb:Array_Field_Literals_Become_Field_Qualified_Element_Stores
+lowering/array field repetitions become qualified fills	landin-tests-lowering_suite.adb:Array_Field_Repetitions_Become_Qualified_Fills
+lowering/array scalar broadcast uses named storage	landin-tests-lowering_suite.adb:Array_Scalar_Broadcast_Uses_Named_Storage
+lowering/array-bearing struct copy uses compact field operations	landin-tests-lowering_suite.adb:Array_Bearing_Struct_Copy_Uses_Compact_Field_Operations
+lowering/atom array fills keep narrow values	landin-tests-lowering_suite.adb:Atom_Array_Fills_Keep_Narrow_Values
+lowering/bare function ends keep module identities	landin-tests-lowering_suite.adb:Bare_Function_Ends_Keep_Module_Identities
+lowering/bare struct ends keep module identities	landin-tests-lowering_suite.adb:Bare_Struct_Ends_Keep_Module_Identities
+lowering/callback slice and inout typed metadata	landin-tests-lowering_suite.adb:Callback_Slices_And_Inout_Keep_Metadata
+lowering/calls respect resolved declarations	landin-tests-lowering_suite.adb:Calls_Respect_Resolved_Declarations
+lowering/completion blocks keep their scopes	landin-tests-lowering_suite.adb:Completion_Blocks_Keep_Their_Scopes
+lowering/construction storage stays addressable	landin-tests-lowering_suite.adb:Construction_Storage_Stays_Addressable
+lowering/contextual variant fields keep their shape	landin-tests-lowering_suite.adb:Contextual_Variant_Fields_Keep_Their_Shape
+lowering/control continuations stay reachable	landin-tests-lowering_suite.adb:Control_Continuations_Stay_Reachable
+lowering/control values use caller-owned join slots	landin-tests-lowering_suite.adb:Control_Values_Use_Caller_Owned_Join_Slots
+lowering/deferred exits become ordinary reverse calls	landin-tests-lowering_suite.adb:Deferred_Exits_Become_Ordinary_Reverse_Calls
+lowering/direct array inout uses one address	landin-tests-lowering_suite.adb:Direct_Array_Inout_Uses_One_Address
+lowering/disjoint array arithmetic uses named storage	landin-tests-lowering_suite.adb:Disjoint_Array_Arithmetic_Uses_Named_Storage
+lowering/equal-width targets keep neutral IR	landin-tests-lowering_suite.adb:Equal_Width_Targets_Keep_Neutral_IR
+lowering/erased construction adds no hidden evidence	landin-tests-lowering_suite.adb:Erased_Construction_Adds_No_Hidden_Evidence
+lowering/erased shaped arguments keep spill types	landin-tests-lowering_suite.adb:Erased_Shaped_Arguments_Keep_Spill_Types
+lowering/erased tables validate their closure	landin-tests-lowering_suite.adb:Erased_Tables_Validate_Their_Closure
+lowering/field ranges lower recursive shapes	landin-tests-lowering_suite.adb:Field_Ranges_Lower_Recursive_Shapes
+lowering/fixed measurement bounds keep refusals	landin-tests-lowering_suite.adb:Fixed_Measurement_Bounds_Keep_Refusals
+lowering/fixed measurements use instance actuals	landin-tests-lowering_suite.adb:Fixed_Measurements_Use_Instance_Actuals
+lowering/function comparisons keep signatures	landin-tests-lowering_suite.adb:Function_Comparisons_Keep_Signatures
+lowering/generic bodies keep anonymous routines independent	landin-tests-lowering_suite.adb:Generic_Bodies_Keep_Anonymous_Routines_Independent
+lowering/generic instances keep selected evidence	landin-tests-lowering_suite.adb:Generic_Instances_Keep_Only_Selected_Evidence
+lowering/generic pointees materialize on access	landin-tests-lowering_suite.adb:Generic_Pointees_Materialize_On_Access
+lowering/generic pointer fields keep nominal identity	landin-tests-lowering_suite.adb:Generic_Pointer_Fields_Keep_Nominal_Identity
+lowering/generic routines lower once per key	landin-tests-lowering_suite.adb:Generic_Routine_Instances_Lower_Once_Per_Key
+lowering/generic slice elements materialize on use	landin-tests-lowering_suite.adb:Generic_Slice_Elements_Materialize_On_Use
+lowering/inferred local struct copies to fresh slot	landin-tests-lowering_suite.adb:Inferred_Local_Struct_Copies_Into_Its_Fresh_Slot
+lowering/inferred module repetitions stay compact	landin-tests-lowering_suite.adb:Inferred_Module_Repetition_Images_Stay_Compact
+lowering/labelled callees keep their expression	landin-tests-lowering_suite.adb:Labelled_Callees_Keep_Their_Expression
+lowering/lent locals form apart	landin-tests-lowering_suite.adb:Lent_Locals_Form_Apart
+lowering/local scalar zeroed uses constant stores	landin-tests-lowering_suite.adb:Local_Scalar_Zeroed_Uses_The_Constant_Store_Path
+lowering/local struct initializer copies to fresh slot	landin-tests-lowering_suite.adb:Local_Struct_Initializer_Copies_Into_Its_Fresh_Slot
+lowering/long module chains fold	landin-tests-lowering_suite.adb:Long_Module_Chains_Fold
+lowering/measurements use target carriers	landin-tests-lowering_suite.adb:Measurements_Use_Target_Carriers
+lowering/mixed assignment becomes stores and one fill	landin-tests-lowering_suite.adb:Mixed_Assignment_Becomes_Prefix_Stores_And_One_Fill
+lowering/module array images keep distinct datums	landin-tests-lowering_suite.adb:Module_Array_Images_Keep_Distinct_Datums
+lowering/module bools become static images	landin-tests-lowering_suite.adb:Module_Bools_Become_Static_Images
+lowering/module fold refusals keep diagnostics	landin-tests-lowering_suite.adb:Module_Fold_Refusals_Keep_Diagnostics
+lowering/module folds use their own integer range	landin-tests-lowering_suite.adb:Module_Folds_Use_Their_Own_Integer_Range
+lowering/module images preserve valid initialization	landin-tests-lowering_suite.adb:Module_Images_Preserve_Valid_Initialization
+lowering/module repetition images stay compact	landin-tests-lowering_suite.adb:Module_Repetition_Images_Stay_Compact
+lowering/named return zeroed uses ordinary store	landin-tests-lowering_suite.adb:Named_Return_Zeroed_Uses_The_Ordinary_Store
+lowering/nested arguments carry both identities	landin-tests-lowering_suite.adb:Nested_Arguments_Carry_Both_Identities
+lowering/nested array elements carry both identities	landin-tests-lowering_suite.adb:Nested_Array_Elements_Carry_Both_Identities
+lowering/nested array values carry both identities	landin-tests-lowering_suite.adb:Nested_Array_Values_Carry_Both_Identities
+lowering/nested child values keep their parent	landin-tests-lowering_suite.adb:Nested_Child_Values_Keep_Their_Parent
+lowering/nested recovery keeps its call	landin-tests-lowering_suite.adb:Nested_Recovery_Keeps_Its_Call
+lowering/nested scalar fields carry both identities	landin-tests-lowering_suite.adb:Nested_Scalar_Fields_Carry_Both_Identities
+lowering/nested struct storage carries a child field run	landin-tests-lowering_suite.adb:Nested_Struct_Storage_Carries_A_Child_Run
+lowering/nominal identity maps through public IR	landin-tests-lowering_suite.adb:Nominal_Identity_Maps_Through_The_Public_IR_Seam
+lowering/parameterized aliases lower as arrays	landin-tests-lowering_suite.adb:Parameterized_Aliases_Lower_As_Ordinary_Arrays
+lowering/parameterized structs lower as nominals	landin-tests-lowering_suite.adb:Parameterized_Structs_Lower_As_Concrete_Nominals
+lowering/recursive callback C ABI fixture source	landin-tests-lowering_suite.adb:Recursive_Callback_ABI_Source_Lowers
+lowering/recursive constructor source order before fill	landin-tests-lowering_suite.adb:Recursive_Constructors_Commit_Before_Filling
+lowering/recursive numeric C ABI fixture source	landin-tests-lowering_suite.adb:Recursive_Numeric_ABI_Source_Lowers
+lowering/recursive repetition has bounded IR	landin-tests-lowering_suite.adb:Recursive_Repetition_Stays_Compact
+lowering/recursive static selections rebase images	landin-tests-lowering_suite.adb:Recursive_Static_Selections_Rebase_Images
+lowering/repeated module folds keep images	landin-tests-lowering_suite.adb:Repeated_Module_Folds_Keep_Images
+lowering/result signatures wait for layouts	landin-tests-lowering_suite.adb:Result_Signatures_Wait_For_Layouts
+lowering/scalar image leaves keep their bounds	landin-tests-lowering_suite.adb:Scalar_Image_Leaves_Keep_Their_Bounds
+lowering/scalar zeroed assignment uses ordinary stores	landin-tests-lowering_suite.adb:Scalar_Zeroed_Assignment_Uses_Ordinary_Stores
+lowering/self-reading literals form apart	landin-tests-lowering_suite.adb:Self_Reading_Literals_Form_Apart
+lowering/shared conformance keeps selected formals	landin-tests-lowering_suite.adb:Shared_Conformance_Keeps_Selected_Formal_Positions
+lowering/signature binders precede their types	landin-tests-lowering_suite.adb:Signature_Binders_Precede_Their_Types
+lowering/single array repetition fill uses its field	landin-tests-lowering_suite.adb:Single_Array_Repetition_Fill_Uses_Its_Field
+lowering/sink arguments keep their evaluated value	landin-tests-lowering_suite.adb:Sink_Arguments_Keep_Their_Evaluated_Value
+lowering/slice access paths are evaluated once	landin-tests-lowering_suite.adb:Slice_Access_Paths_Are_Evaluated_Once
+lowering/statement controls keep final none calls	landin-tests-lowering_suite.adb:Statement_Controls_Keep_Final_None_Calls
+lowering/static slice fields keep descriptors	landin-tests-lowering_suite.adb:Static_Slice_Fields_Keep_Descriptors
+lowering/stored control values keep their shapes	landin-tests-lowering_suite.adb:Stored_Control_Values_Keep_Their_Shapes
+lowering/struct labels have local namespaces	landin-tests-lowering_suite.adb:Struct_Labels_Have_Local_Namespaces
+lowering/struct literal array labels use field operations	landin-tests-lowering_suite.adb:Struct_Literal_Array_Labels_Use_Field_Operations
+lowering/struct payload aliases initialize copies	landin-tests-lowering_suite.adb:Struct_Payload_Aliases_Initialize_Copies
+lowering/subobject zeroed uses ordinary stores	landin-tests-lowering_suite.adb:Scalar_Subobject_Zeroed_Uses_Ordinary_Stores
+lowering/terminated expressions stop emission	landin-tests-lowering_suite.adb:Terminated_Expressions_Stop_Emission
+lowering/text operands have explicit order	landin-tests-lowering_suite.adb:Text_Operands_Have_Explicit_Order
+lowering/the recorded corpus is current	landin-tests-lowering_suite.adb:The_Recorded_Corpus_Is_Current
+lowering/traversal locals infer from headers	landin-tests-lowering_suite.adb:Traversal_Locals_Infer_From_Headers
+lowering/unchecked pointer conversions retain null checks	landin-tests-lowering_suite.adb:Unchecked_Pointer_Conversions_Keep_Null_Checks
+lowering/undo exits become selected reverse calls	landin-tests-lowering_suite.adb:Undo_Exits_Become_Selected_Reverse_Calls
+lowering/variant aggregate payloads materialize values	landin-tests-lowering_suite.adb:Variant_Aggregate_Payloads_Materialize_Values
+lowering/variant arguments keep their shape	landin-tests-lowering_suite.adb:Variant_Arguments_Keep_Their_Shape
+lowering/variant case construction carries its identity	landin-tests-lowering_suite.adb:Variant_Case_Construction_Carries_Its_Identity
+lowering/variant storage carries cases and one clear	landin-tests-lowering_suite.adb:Variant_Storage_Carries_Cases_And_One_Clear
+lowering/variant whole copy carries one compact part	landin-tests-lowering_suite.adb:Variant_Whole_Copy_Carries_One_Compact_Part
+lowering/zeroed array field carries its field	landin-tests-lowering_suite.adb:Zeroed_Array_Field_Carries_Its_Containing_Field
+lowering/zeroed assignment clears either storage kind	landin-tests-lowering_suite.adb:Zeroed_Assignment_Clears_Either_Storage_Kind
+memory/a gate sees retained run growth	landin-tests-memory_suite.adb:Gate_Sees_Retained_Run_Growth
+memory/a gate sees small allocation lifetimes	landin-tests-memory_suite.adb:Gate_Sees_Small_Allocation_Lifetimes
+memory/a kept compilation is seen	landin-tests-memory_suite.adb:A_Kept_Compilation_Is_Seen
+memory/checking stays flat	landin-tests-memory_suite.adb:Checking_Stays_Flat
+memory/emission stays flat	landin-tests-memory_suite.adb:Emission_Stays_Flat
+memory/formatting stays flat	landin-tests-memory_suite.adb:Formatting_Stays_Flat
+memory/gate rejects linear growth	landin-tests-memory_suite.adb:Gate_Rejects_Linear_Growth
+memory/serving stays flat	landin-tests-memory_suite.adb:Serving_Stays_Flat
+mutation/one mistake gives one report	landin-tests-mutation_suite.adb:One_Mistake_Gives_One_Report
+opt driver/a callee saved before a try argument is direct	landin-tests-optimization_driver_suite.adb:Saved_Callee_Across_Try
+opt driver/annotated IR retains provenance	landin-tests-optimization_driver_suite.adb:Annotated_IR
+opt driver/build reports name calls left indirect	landin-tests-optimization_driver_suite.adb:Indirect_Calls_Named
+opt driver/deterministic source reports and defaults	landin-tests-optimization_driver_suite.adb:Reports_Are_Deterministic
+opt driver/invalid actions and collisions	landin-tests-optimization_driver_suite.adb:Invalid_Requests
+opt driver/loop fields	landin-tests-optimization_driver_suite.adb:Loop_Fields
+opt driver/named local stores	landin-tests-optimization_driver_suite.adb:Named_Stores
+opt driver/pass mode combinations	landin-tests-optimization_driver_suite.adb:Pass_Mode_Combinations
+opt driver/report writes fail through the platform	landin-tests-optimization_driver_suite.adb:Report_Failures
+opt driver/reports follow successful tool completion	landin-tests-optimization_driver_suite.adb:Tool_Completion
+opt driver/source path bytes survive JSON	landin-tests-optimization_driver_suite.adb:Path_Bytes
+opt driver/stage reports measure each stage	landin-tests-optimization_driver_suite.adb:Stage_Reports
+opt driver/unused local homes	landin-tests-optimization_driver_suite.adb:Unused_Homes
+opt foundations/concrete metadata	landin-tests-optimization_foundations_suite.adb:Concrete_Metadata
+opt foundations/deterministic reports	landin-tests-optimization_foundations_suite.adb:Deterministic_Reports
+opt foundations/exact independent options	landin-tests-optimization_foundations_suite.adb:Exact_Options
+opt foundations/target placement	landin-tests-optimization_foundations_suite.adb:Target_Placement
+parser/C syntax recovery	landin-tests-parser_suite.adb:C_Syntax_Recovery
+parser/agrees with the corpus	landin-tests-parser_suite.adb:Agrees_With_The_Corpus
+parser/calls respect the nesting limit	landin-tests-parser_suite.adb:Calls_Respect_The_Nesting_Limit
+parser/character advice has a valid escape	landin-tests-parser_suite.adb:Character_Advice_Has_A_Valid_Escape
+parser/construction fills are trailing	landin-tests-parser_suite.adb:Construction_Fills_Are_Trailing
+parser/contextual names start ordinary statements	landin-tests-parser_suite.adb:Contextual_Names_Start_Ordinary_Statements
+parser/control words are reserved	landin-tests-parser_suite.adb:Control_Words_Are_Reserved
+parser/deep chains are reported	landin-tests-parser_suite.adb:Deep_Chains_Are_Reported
+parser/deep nesting is reported	landin-tests-parser_suite.adb:Deep_Nesting_Is_Reported
+parser/defer statements retain their calls	landin-tests-parser_suite.adb:Defer_Statements_Retain_Their_Calls
+parser/destructuring begins a body	landin-tests-parser_suite.adb:Destructuring_Begins_A_Body
+parser/escaping into names a target	landin-tests-parser_suite.adb:Escaping_Into_Names_A_Target
+parser/fixed conditions survive missing openers	landin-tests-parser_suite.adb:Fixed_Conditions_Survive_Missing_Openers
+parser/fixed inputs keep canonical trees and reports	landin-tests-parser_suite.adb:Fixed_Inputs_Keep_Canonical_Trees_And_Reports
+parser/foreign forms have real labels	landin-tests-parser_suite.adb:Foreign_Forms_Have_Real_Labels
+parser/import and directive syntax boundaries	landin-tests-parser_suite.adb:Import_And_Directive_Syntax_Boundaries
+parser/imports are a file prelude	landin-tests-parser_suite.adb:Imports_Are_A_File_Prelude
+parser/indentation decides nothing	landin-tests-parser_suite.adb:Indentation_Decides_Nothing
+parser/inequality typos name the operator	landin-tests-parser_suite.adb:Inequality_Typos_Name_The_Operator
+parser/keeps neutral labelled applications	landin-tests-parser_suite.adb:Labeled_Applications_Keep_Both_Projections
+parser/late import moves keep documentation attached	landin-tests-parser_suite.adb:Late_Import_Moves_Keep_Documentation_Attached
+parser/late import moves preserve bytes	landin-tests-parser_suite.adb:Late_Import_Moves_Preserve_Bytes
+parser/lexical recovery keeps signature boundaries	landin-tests-parser_suite.adb:Lexical_Recovery_Keeps_Signature_Boundaries
+parser/list recovery preserves current anchors	landin-tests-parser_suite.adb:List_Recovery_Preserves_Current_Anchors
+parser/match arms classify all loop kinds	landin-tests-parser_suite.adb:Match_Arms_Classify_All_Loop_Kinds
+parser/measure and address chains are bounded	landin-tests-parser_suite.adb:Measure_And_Address_Chains_Are_Bounded
+parser/multiline keyword repairs parse	landin-tests-parser_suite.adb:Multiline_Keyword_Repairs_Parse
+parser/mutation bytes avoid the old short cycle	landin-tests-parser_suite.adb:Mutation_Bytes_Avoid_The_Old_Short_Cycle
+parser/named slice arguments keep permissions	landin-tests-parser_suite.adb:Named_Slice_Arguments_Keep_Permissions
+parser/noreturn is a return form	landin-tests-parser_suite.adb:Noreturn_Is_A_Return_Form
+parser/optional end names preserve declarations	landin-tests-parser_suite.adb:Optional_End_Names_Preserve_Declarations
+parser/parameterized aliases keep grammar boundaries	landin-tests-parser_suite.adb:Parameterized_Alias_Errors_Keep_Grammar_Boundaries
+parser/parses contextual variant parts	landin-tests-parser_suite.adb:Variant_Parts_Are_Parsed
+parser/parses non-loop control expression values	landin-tests-parser_suite.adb:Control_Expressions_Are_Parsed
+parser/parses parameterized struct type declarations	landin-tests-parser_suite.adb:Parameterized_Structs_Are_Parsed
+parser/parses parameterized type aliases	landin-tests-parser_suite.adb:Parameterized_Type_Aliases_Are_Parsed
+parser/parses struct literals and names refusals once	landin-tests-parser_suite.adb:Struct_Literal_Shapes_Are_Refused_Once
+parser/parses tag-only match statements	landin-tests-parser_suite.adb:Match_Statements_Are_Parsed
+parser/preserves contextual of in mixed repetition	landin-tests-parser_suite.adb:Mixed_Repetition_Preserves_Contextual_Of
+parser/recovered import moves	landin-tests-parser_suite.adb:Recovered_Import_Moves
+parser/recovery preserves valid heads	landin-tests-parser_suite.adb:Recovery_Preserves_Valid_Heads
+parser/recovery respects enclosing arms	landin-tests-parser_suite.adb:Recovery_Respects_Enclosing_Arms
+parser/reference signature syntax is represented	landin-tests-parser_suite.adb:Reference_Signature_Syntax_Is_Represented
+parser/refusal routes preserve intent	landin-tests-parser_suite.adb:Refusal_Routes_Preserve_Intent
+parser/refusals name the written form	landin-tests-parser_suite.adb:Refusals_Name_The_Written_Form
+parser/removed loop words are names	landin-tests-parser_suite.adb:Removed_Loop_Words_Are_Names
+parser/reports carry the pinned codes	landin-tests-parser_suite.adb:Reports_Carry_The_Pinned_Codes
+parser/represents concepts and conformances	landin-tests-parser_suite.adb:Concepts_And_Conformances_Are_Represented
+parser/resource refusals are bounded	landin-tests-parser_suite.adb:Resource_Refusals_Are_Bounded
+parser/scalar and packed type names stay distinct	landin-tests-parser_suite.adb:Scalar_And_Packed_Type_Names_Stay_Distinct
+parser/shared declarations are one per name	landin-tests-parser_suite.adb:Shared_Declarations_Are_One_Per_Name
+parser/shared declarations have a named refusal	landin-tests-parser_suite.adb:Shared_Declarations_Have_A_Named_Refusal
+parser/struct closers preserve declarations	landin-tests-parser_suite.adb:Struct_Closers_Preserve_Declarations
+parser/survives deterministic mutations	landin-tests-parser_suite.adb:Survives_Deterministic_Mutations
+parser/survives every truncation	landin-tests-parser_suite.adb:Survives_Every_Truncation
+parser/the repair search is bounded by routine	landin-tests-parser_suite.adb:The_Repair_Search_Is_Bounded_By_Routine
+parser/undo statements retain their calls	landin-tests-parser_suite.adb:Undo_Statements_Retain_Their_Calls
+parser/volatile pointers have a named refusal	landin-tests-parser_suite.adb:Volatile_Pointers_Have_A_Named_Refusal
+parser/written type prefixes keep their boundaries	landin-tests-parser_suite.adb:Written_Type_Prefixes_Keep_Their_Boundaries
+platform/a default native runner captures output	landin-tests-platform_suite.adb:A_Default_Native_Runner_Captures_Output
+platform/a killed tool is not an exit	landin-tests-platform_suite.adb:A_Killed_Tool_Is_Not_An_Exit
+platform/a scripted tool refuses an extra run	landin-tests-platform_suite.adb:A_Scripted_Tool_Refuses_An_Extra_Run
+platform/an overlay holds buffers	landin-tests-platform_suite.adb:An_Overlay_Holds_Buffers
+platform/chunked native reads and captures preserve bytes	landin-tests-platform_suite.adb:Chunked_Native_Reads_And_Captures_Preserve_Bytes
+platform/every byte survives	landin-tests-platform_suite.adb:Every_Byte_Survives
+platform/fake directory separators keep identity	landin-tests-platform_suite.adb:Fake_Directory_Separators_Keep_Identity
+platform/fake listings are sorted and shallow	landin-tests-platform_suite.adb:Fake_Listings_Are_Sorted_And_Shallow
+platform/fake metadata observes occupied ancestors	landin-tests-platform_suite.adb:Fake_Metadata_Observes_Occupied_Ancestors
+platform/fake output is written during run	landin-tests-platform_suite.adb:Fake_Output_Is_Written_During_Run
+platform/fake reads report their reason	landin-tests-platform_suite.adb:Fake_Reads_Report_Their_Reason
+platform/fake tools record every call	landin-tests-platform_suite.adb:Fake_Tools_Record_Every_Call
+platform/fake tools record their command	landin-tests-platform_suite.adb:Fake_Tools_Record_Their_Command
+platform/fake tools return scripted results in order	landin-tests-platform_suite.adb:Fake_Tools_Return_Scripted_Results_In_Order
+platform/fake writes are recorded	landin-tests-platform_suite.adb:Fake_Writes_Are_Recorded
+platform/file removal preserves directories	landin-tests-platform_suite.adb:File_Removal_Preserves_Directories
+platform/native allocation is counted	landin-tests-platform_suite.adb:Native_Allocation_Is_Counted
+platform/native arguments and capture are preserved	landin-tests-platform_suite.adb:Native_Arguments_And_Capture_Are_Preserved
+platform/native attached runs pass termination on	landin-tests-platform_suite.adb:Native_Attached_Runs_Pass_Termination_On
+platform/native backup move preserves entries	landin-tests-platform_suite.adb:Native_Backup_Move_Does_Not_Replace_Entries
+platform/native captures use the temporary directory	landin-tests-platform_suite.adb:Native_Captures_Use_The_Temporary_Directory
+platform/native file failures are outcomes	landin-tests-platform_suite.adb:Native_File_Failures_Are_Outcomes
+platform/native file removal is bounded	landin-tests-platform_suite.adb:Native_File_Removal_Is_Bounded
+platform/native host names its executable directory	landin-tests-platform_suite.adb:Native_Names_Its_Executable_Directory
+platform/native name rules on unknown filesystems	landin-tests-platform_suite.adb:Native_Name_Rules_On_Unknown_Filesystems
+platform/native path identity	landin-tests-platform_suite.adb:Native_Path_Identity
+platform/native reads share an open file	landin-tests-platform_suite.adb:Native_Reads_Share_An_Open_File
+platform/native round trips bytes	landin-tests-platform_suite.adb:Native_Round_Trips_Bytes
+platform/native runs report status and are bounded	landin-tests-platform_suite.adb:Native_Runs_Report_Status_And_Are_Bounded
+platform/native runs survive closed standard descriptors	landin-tests-platform_suite.adb:Native_Runs_Survive_Closed_Standard_Descriptors
+platform/native settings join the caller's environment	landin-tests-platform_suite.adb:Native_Settings_Join_The_Callers_Environment
+platform/native standard input is fed from a file	landin-tests-platform_suite.adb:Native_Standard_Input_Is_Fed_From_A_File
+platform/native timeout stops descendants	landin-tests-platform_suite.adb:Native_Timeout_Stops_Descendants
+platform/only ordinary files are read	landin-tests-platform_suite.adb:Only_Ordinary_Files_Are_Read
+platform/publication names a separation shortage	landin-tests-platform_suite.adb:Publication_Names_A_Shortage
+platform/publication preserves output kinds	landin-tests-platform_suite.adb:Publication_Preserves_Output_Kinds
+platform/publication protects actual direntries	landin-tests-platform_suite.adb:Publication_Uses_Actual_Entries
+platform/publication requires an absent snapshot	landin-tests-platform_suite.adb:Publication_Requires_Absent_Snapshot
+platform/publication reservations are exclusive	landin-tests-platform_suite.adb:Publication_Reservations_Are_Exclusive
+platform/set result remains sticky	landin-tests-platform_suite.adb:Set_Result_Remains_Sticky
+platform/set result replaces a script	landin-tests-platform_suite.adb:Set_Result_Replaces_A_Script
+resolution/a node that opens nothing says so	landin-tests-resolution_suite.adb:A_Node_That_Opens_Nothing_Says_So
+resolution/classifies labelled applications callee first	landin-tests-resolution_suite.adb:Labeled_Applications_Are_Classified_Callee_First
+resolution/configuration conflicts have one cause	landin-tests-resolution_suite.adb:Configuration_Conflicts_Have_One_Cause
+resolution/every scope names the node that opened it	landin-tests-resolution_suite.adb:Every_Scope_Names_The_Node_That_Opened_It
+resolution/import bindings preserve identity	landin-tests-resolution_suite.adb:Import_Bindings_Preserve_Identity
+resolution/import scopes and refusals	landin-tests-resolution_suite.adb:Import_Scopes_And_Refusals
+resolution/options collide only in their declaring module	landin-tests-resolution_suite.adb:Options_Collide_Only_In_Their_Declaring_Module
+resolution/parameterized struct formals have one collected scope	landin-tests-resolution_suite.adb:Parameterized_Struct_Formals_Have_One_Collected_Scope
+resolution/predeclared types use lexical lookup	landin-tests-resolution_suite.adb:Predeclared_Types_Use_Lexical_Lookup
+resolution/return sources retain parameter positions	landin-tests-resolution_suite.adb:Return_Sources_Retain_Parameter_Positions
+resolution/tables keep their tree identity	landin-tests-resolution_suite.adb:Tables_Keep_Their_Tree_Identity
+resolution/traversal bindings keep their owners	landin-tests-resolution_suite.adb:Traversal_Bindings_Keep_Their_Owners
+resolution/type formals have one collected scope	landin-tests-resolution_suite.adb:Type_Formals_Have_One_Collected_Scope
+resolution/undeclared assignment hints are qualified	landin-tests-resolution_suite.adb:Undeclared_Assignment_Hints_Are_Qualified
+resolution/variant cases are module visible identities	landin-tests-resolution_suite.adb:Variant_Cases_Are_Module_Visible_Identities
+rv32 firmware/RAM layout omits ROM packaging	landin-tests-rv32_firmware_suite.adb:RAM_Layout
+rv32 firmware/a naked handler is refused in a dispatched slot	landin-tests-rv32_firmware_suite.adb:Dispatched_Naked
+rv32 firmware/a stage runs before reset	landin-tests-rv32_firmware_suite.adb:Stage_Before_Reset
+rv32 firmware/an ESP application image is made and read back	landin-tests-rv32_firmware_suite.adb:ESP_Image_Is_Made
+rv32 firmware/an image block is read from an rv32 object	landin-tests-rv32_firmware_suite.adb:Image_Block_On_RV32
+rv32 firmware/an ordinary block names x0 both ways	landin-tests-rv32_firmware_suite.adb:Zero_Both_Ways
+rv32 firmware/copied text and constants load from flash	landin-tests-rv32_firmware_suite.adb:Copied_Images
+rv32 firmware/descriptions select their profiles	landin-tests-rv32_firmware_suite.adb:Profiles_Are_Derived
+rv32 firmware/far handlers are entered through stubs	landin-tests-rv32_firmware_suite.adb:Far_Handlers
+rv32 firmware/the derived script guards its placements	landin-tests-rv32_firmware_suite.adb:Script_Guards
+rv32 firmware/traps follow the interrupt model	landin-tests-rv32_firmware_suite.adb:Traps_Follow_The_Model
+server/Xtensa initialization selects exact levels	landin-tests-server_suite.adb:Xtensa_Initialization_Selects_Exact_Levels
+server/a broken body is stood in for	landin-tests-server_suite.adb:A_Broken_Body_Is_Stood_In_For
+server/a document larger than the stack is served	landin-tests-server_suite.adb:A_Document_Larger_Than_The_Stack_Is_Served
+server/a mixed module parses sound source once	landin-tests-server_suite.adb:A_Mixed_Module_Parses_Sound_Source_Once
+server/a notification defect leaves the session	landin-tests-server_suite.adb:A_Notification_Defect_Leaves_The_Session
+server/a publication defect is said once for a text	landin-tests-server_suite.adb:A_Publication_Defect_Is_Said_Once_For_A_Text
+server/a publication defect replaces what was shown	landin-tests-server_suite.adb:A_Publication_Defect_Replaces_What_Was_Shown
+server/a recording never replaces what it could not run	landin-tests-server_suite.adb:A_Recording_Never_Replaces_What_It_Could_Not_Run
+server/a report with no place is shown once	landin-tests-server_suite.adb:A_Report_With_No_Place_Is_Shown_Once
+server/a session directory without a transcript is a fault	landin-tests-server_suite.adb:A_Session_Directory_Without_A_Transcript_Is_A_Fault
+server/a session with an empty directory is refused	landin-tests-server_suite.adb:A_Session_With_An_Empty_Directory_Is_Refused
+server/an exhausted analysis leaves the session	landin-tests-server_suite.adb:An_Exhausted_Analysis_Leaves_The_Session
+server/an unresolved name leaves other navigation	landin-tests-server_suite.adb:An_Unresolved_Name_Leaves_Other_Navigation
+server/analysis agrees with refine	landin-tests-server_suite.adb:Analysis_Agrees_With_Refine
+server/analysis continues past a body	landin-tests-server_suite.adb:Analysis_Continues_Past_A_Body
+server/cursor lookup keeps the post order choice	landin-tests-server_suite.adb:Cursor_Lookup_Keeps_The_Post_Order_Choice
+server/doc comments are the run above	landin-tests-server_suite.adb:Doc_Comments_Are_The_Run_Above
+server/edits count as positions do	landin-tests-server_suite.adb:Edits_Count_As_Positions_Do
+server/every session runs as written	landin-tests-server_suite.adb:Every_Session_Runs_As_Written
+server/faulty frames are named	landin-tests-server_suite.adb:Faulty_Frames_Are_Named
+server/idle and single publications skip cache	landin-tests-server_suite.adb:Idle_And_Single_Publications_Skip_Cache
+server/messages arrive whole	landin-tests-server_suite.adb:Messages_Arrive_Whole
+server/navigation reuses checked modules	landin-tests-server_suite.adb:Navigation_Reuses_Checked_Modules
+server/near-total deletion keeps no old text	landin-tests-server_suite.adb:Near_Total_Deletion_Keeps_No_Old_Text
+server/only a body is stood in for	landin-tests-server_suite.adb:Only_A_Body_Is_Stood_In_For
+server/opening a missing import refreshes its importer	landin-tests-server_suite.adb:Opening_A_Missing_Import_Refreshes_Its_Importer
+server/positions count what was agreed	landin-tests-server_suite.adb:Positions_Count_What_Was_Agreed
+server/queries of a refused module answer nothing	landin-tests-server_suite.adb:Queries_Of_A_Refused_Module_Answer_Nothing
+server/refused sources are served	landin-tests-server_suite.adb:Refused_Sources_Are_Served
+server/root URIs accept trailing slashes	landin-tests-server_suite.adb:Root_URIs_Accept_Trailing_Slashes
+server/several broken bodies are stood in for	landin-tests-server_suite.adb:Several_Broken_Bodies_Are_Stood_In_For
+server/shared edit caches only the import	landin-tests-server_suite.adb:Shared_Edit_Caches_Only_The_Import
+server/shared import parse is reused	landin-tests-server_suite.adb:Shared_Import_Parse_Is_Reused
+server/small edits keep large text sliced	landin-tests-server_suite.adb:Small_Edits_Keep_Large_Text_Sliced
+server/the library is found beside the server	landin-tests-server_suite.adb:The_Library_Is_Found_Beside_The_Server
+source/bounds are the snapshot's own	landin-tests-source_suite.adb:Bounds_Are_The_Snapshots_Own
+source/carriage returns terminate	landin-tests-source_suite.adb:Carriage_Returns_Terminate
+source/empty text has one line	landin-tests-source_suite.adb:Empty_Text_Has_One_Line
+source/invalid offsets are refused	landin-tests-source_suite.adb:Invalid_Offsets_Are_Refused
+source/line feed maps lines	landin-tests-source_suite.adb:Line_Feed_Maps_Lines
+source/positions follow bytes	landin-tests-source_suite.adb:Positions_Follow_Bytes
+source/provenance is a side table	landin-tests-source_suite.adb:Provenance_Is_A_Side_Table
+source/sets assign stable identities	landin-tests-source_suite.adb:Sets_Assign_Stable_Identities
+source/slices return requested bytes	landin-tests-source_suite.adb:Slices_Return_Requested_Bytes
+source/terminator only text	landin-tests-source_suite.adb:Terminator_Only_Text
+source/text larger than the stack	landin-tests-source_suite.adb:Text_Larger_Than_The_Stack
+source/trailing terminator adds a line	landin-tests-source_suite.adb:Trailing_Terminator_Adds_A_Line
+stack report/a closed graph on every target	landin-tests-stack_report_suite.adb:A_Closed_Graph_On_Every_Target
+stack report/a failed check counts	landin-tests-stack_report_suite.adb:A_Failed_Check_Counts
+stack report/a fibre's entry through any is closed	landin-tests-stack_report_suite.adb:A_Fibre_Entry_Through_Any_Is_Closed
+stack report/a handler past the margin is refused	landin-tests-stack_report_suite.adb:A_Handler_Past_The_Margin_Is_Refused
+stack report/a handler that fits is emitted	landin-tests-stack_report_suite.adb:A_Handler_That_Fits_Is_Emitted
+stack report/a helper opens the graph	landin-tests-stack_report_suite.adb:A_Helper_Opens_The_Graph
+stack report/a stack report needs emitted code	landin-tests-stack_report_suite.adb:A_Stack_Report_Needs_Emitted_Code
+stack report/a switch costs its frame	landin-tests-stack_report_suite.adb:A_Switch_Costs_Its_Frame
+stack report/a yield goes little deeper than its switch	landin-tests-stack_report_suite.adb:A_Round_Yields_At_Its_Switch
+stack report/an open handler is refused	landin-tests-stack_report_suite.adb:An_Open_Handler_Is_Refused
+stack report/each opening is named	landin-tests-stack_report_suite.adb:Each_Opening_Is_Named
+stack report/the build report counts on every target	landin-tests-stack_report_suite.adb:The_Build_Report_Counts_On_Every_Target
+stack report/the default report writes on its own stack	landin-tests-stack_report_suite.adb:The_Default_Report_Writes_On_Its_Own_Stack
+stack report/the same program gives the same report	landin-tests-stack_report_suite.adb:The_Same_Program_Gives_The_Same_Report
+stack report/without a prepared stack any handler is emitted	landin-tests-stack_report_suite.adb:Without_A_Prepared_Stack_Any_Handler_Is_Emitted
+stages/a pipeline stops where it is asked	landin-tests-stages_suite.adb:Pipeline_Stops_Where_It_Is_Asked
+stages/context carries target and sources	landin-tests-stages_suite.adb:Context_Carries_Target_And_Sources
+stages/pipeline stops at a refusal	landin-tests-stages_suite.adb:Pipeline_Stops_At_A_Refusal
+stages/reports hold fixes to their sources	landin-tests-stages_suite.adb:Reports_Hold_Fixes_To_Their_Sources
+stages/reports render against their sources	landin-tests-stages_suite.adb:Reports_Render_Against_Their_Sources
+targets/ABI and symbol contracts are explicit	landin-tests-targets_suite.adb:Target_Contracts
+targets/Darwin stack and variadic transport	landin-tests-targets_suite.adb:Darwin_Transport
+targets/RISC-V cores take their own slots	landin-tests-targets_suite.adb:RISC_V_Cores_Take_Their_Own_Slots
+targets/Windows arm64 variadic transport	landin-tests-targets_suite.adb:Windows_Arm64_Transport
+targets/Xtensa configurations are exact	landin-tests-targets_suite.adb:Xtensa_Configurations_Are_Exact
+targets/a layout follows the target and not the host	landin-tests-targets_suite.adb:A_Layout_Follows_The_Target_And_Not_The_Host
+targets/a tab is a margin of assembly text	landin-tests-targets_suite.adb:Assembly_Tabs
+targets/alignment refuses to guess	landin-tests-targets_suite.adb:Alignment_Refuses_To_Guess
+targets/alignments are stated per target	landin-tests-targets_suite.adb:Alignments_Are_Stated_Per_Target
+targets/architectures have one atom each	landin-tests-targets_suite.adb:Architectures_Have_One_Atom_Each
+targets/assembly comments are each target's own	landin-tests-targets_suite.adb:Assembly_Comments
+targets/assembly registers are spelled and chosen	landin-tests-targets_suite.adb:Assembly_Registers
+targets/backends are stated per target	landin-tests-targets_suite.adb:Backends_Are_Stated_Per_Target
+targets/descriptions do not follow the host	landin-tests-targets_suite.adb:Descriptions_Do_Not_Follow_The_Host
+targets/evidence ordering and layout	landin-tests-targets_suite.adb:Evidence_Ordering_And_Layout
+targets/fields keep the order they were written	landin-tests-targets_suite.adb:Fields_Keep_The_Order_They_Were_Written
+targets/fixed facts have one name each	landin-tests-targets_suite.adb:Fixed_Facts_Have_One_Name_Each
+targets/levels are stated per family	landin-tests-targets_suite.adb:Levels_Are_Stated_Per_Family
+targets/names select their descriptions	landin-tests-targets_suite.adb:Names_Select_Their_Descriptions
+targets/odd alignment is refused	landin-tests-targets_suite.adb:Odd_Alignment_Is_Refused
+targets/overflow is reported	landin-tests-targets_suite.adb:Overflow_Is_Reported
+targets/packed image algebra and access plans	landin-tests-targets_suite.adb:Packed_Images
+targets/the library and the compiler state D255's levels	landin-tests-targets_suite.adb:Levels_Agree_With_D255
+targets/the recorded layout is current	landin-tests-targets_suite.adb:The_Recorded_Layout_Is_Current
+targets/wasm32 freestanding facts	landin-tests-targets_suite.adb:Wasm_Facts
+toolchain/Darwin debug objects name their output	landin-tests-toolchain_suite.adb:Darwin_Debug_Objects_Name_Their_Output
+toolchain/RV32 names its level and ABI	landin-tests-toolchain_suite.adb:RV32_Names_Its_Level_And_ABI
+toolchain/a Microsoft driver selects Microsoft's link	landin-tests-toolchain_suite.adb:A_Microsoft_Driver_Selects_Microsoft_Link
+toolchain/a Windows link has no C runtime	landin-tests-toolchain_suite.adb:A_Windows_Link_Has_No_C_Runtime
+toolchain/a hosted ELF program names its file	landin-tests-toolchain_suite.adb:A_Hosted_ELF_Program_Names_Its_File
+toolchain/a linker is passed through the driver	landin-tests-toolchain_suite.adb:A_Linker_Is_Passed_Through_The_Driver
+toolchain/a named toolchain overrides the convention	landin-tests-toolchain_suite.adb:A_Named_Toolchain_Overrides_The_Convention
+toolchain/a static Linux link has no C runtime	landin-tests-toolchain_suite.adb:A_Static_Linux_Link_Has_No_C_Runtime
+toolchain/a target names its toolchain	landin-tests-toolchain_suite.adb:A_Target_Names_Its_Toolchain
+toolchain/file operands keep their identity	landin-tests-toolchain_suite.adb:File_Operands_Keep_Their_Identity
+toolchain/libraries and directories reach the driver	landin-tests-toolchain_suite.adb:Libraries_And_Directories_Reach_The_Driver
+toolchain/only a static Linux link skips the run-path search	landin-tests-toolchain_suite.adb:Only_A_Static_Linux_Link_Skips_The_Run_Path_Search
+toolchain/the hosted entry is one shape	landin-tests-toolchain_suite.adb:The_Hosted_Entry_Is_One_Shape
+verifier/C aggregate call carriers	landin-tests-verifier_suite.adb:C_Aggregate_Carriers_Are_Checked
+verifier/C signatures and compatible linkage	landin-tests-verifier_suite.adb:C_Signatures_And_Linkage_Are_Checked
+verifier/a choice is held to its operands	landin-tests-verifier_suite.adb:Choices_Are_Held_To_Operands
+verifier/a sound unit is accepted	landin-tests-verifier_suite.adb:A_Sound_Unit_Is_Accepted
+verifier/address initialisation is checked	landin-tests-verifier_suite.adb:Address_Initialisation_Is_Checked
+verifier/array atom writes accept subsets	landin-tests-verifier_suite.adb:Array_Atom_Writes_Accept_Subsets
+verifier/array routine parts keep complete children	landin-tests-verifier_suite.adb:Array_Routine_Parts_Keep_Complete_Children
+verifier/atom comparisons keep identity	landin-tests-verifier_suite.adb:Atom_Comparisons_Keep_Identity
+verifier/block runs agree with their values	landin-tests-verifier_suite.adb:Block_Runs_Agree_With_Their_Values
+verifier/callback array images are checked	landin-tests-verifier_suite.adb:Callback_Array_Images_Are_Checked
+verifier/canonical and storage runs checked in release	landin-tests-verifier_suite.adb:Canonical_And_Storage_Runs_Are_Checked
+verifier/datum loads keep scalar metadata	landin-tests-verifier_suite.adb:Datum_Loads_Keep_Scalar_Metadata
+verifier/erased dispatch is evidence bound	landin-tests-verifier_suite.adb:Erased_Dispatch_Is_Bound
+verifier/erased hidden results keep descriptors	landin-tests-verifier_suite.adb:Erased_Hidden_Results_Keep_Descriptors
+verifier/erased single-result carriers are checked	landin-tests-verifier_suite.adb:Erased_Single_Result_Carriers_Are_Checked
+verifier/erasure keeps ordinary pointers strict	landin-tests-verifier_suite.adb:Erasure_Does_Not_Weaken_Pointers
+verifier/final cursors consume their vectors	landin-tests-verifier_suite.adb:Final_Cursors_Consume_Their_Vectors
+verifier/inout reached types are checked	landin-tests-verifier_suite.adb:Inout_Reached_Types_Are_Checked
+verifier/malformed aggregate images are rejected	landin-tests-verifier_suite.adb:Malformed_Aggregate_Images_Are_Rejected
+verifier/malformed error IR is rejected	landin-tests-verifier_suite.adb:Malformed_Error_IR_Is_Rejected
+verifier/malformed evidence is rejected	landin-tests-verifier_suite.adb:Malformed_Evidence_Is_Rejected
+verifier/malformed evidence parents are rejected	landin-tests-verifier_suite.adb:Malformed_Evidence_Parents_Are_Rejected
+verifier/malformed image runs are rejected	landin-tests-verifier_suite.adb:Malformed_Image_Runs_Are_Rejected
+verifier/malformed image values are rejected	landin-tests-verifier_suite.adb:Malformed_Image_Values_Are_Rejected
+verifier/malformed multiple results are rejected	landin-tests-verifier_suite.adb:Malformed_Multiple_Results_Are_Rejected
+verifier/malformed runtime addresses are rejected	landin-tests-verifier_suite.adb:Malformed_Runtime_Addresses_Are_Rejected
+verifier/malformed shapes are rejected	landin-tests-verifier_suite.adb:Malformed_Shapes_Are_Rejected
+verifier/malformed variant operations are rejected	landin-tests-verifier_suite.adb:Malformed_Variant_Operations_Are_Rejected
+verifier/nested array address shapes keep children	landin-tests-verifier_suite.adb:Nested_Array_Address_Shapes_Keep_Children
+verifier/nominal aggregate routine metadata is checked	landin-tests-verifier_suite.adb:Nominal_Aggregate_Routine_Metadata_Is_Checked
+verifier/nominal root metadata is checked	landin-tests-verifier_suite.adb:Nominal_Root_Metadata_Is_Checked
+verifier/nominal shapes are canonical	landin-tests-verifier_suite.adb:Nominal_Shapes_Are_Canonical
+verifier/nonreturning calls end their block	landin-tests-verifier_suite.adb:Nonreturning_Calls_End_Their_Block
+verifier/ordinary call carriers keep their shape	landin-tests-verifier_suite.adb:Ordinary_Call_Carriers_Keep_Their_Shape
+verifier/pointee graphs are checked	landin-tests-verifier_suite.adb:Pointee_Graphs_Are_Checked
+verifier/pointer origins are checked	landin-tests-verifier_suite.adb:Pointer_Origins_Are_Checked
+verifier/range bounds need target facts	landin-tests-verifier_suite.adb:Range_Bounds_Need_Target_Facts
+verifier/raw words do not restore pointees	landin-tests-verifier_suite.adb:Raw_Words_Do_Not_Restore_Pointees
+verifier/reachability starts at the entry	landin-tests-verifier_suite.adb:Reachability_Starts_At_The_Entry
+verifier/read-only images remain required	landin-tests-verifier_suite.adb:Read_Only_Images_Are_Required
+verifier/recursive array images are checked	landin-tests-verifier_suite.adb:Recursive_Array_Images_Are_Checked
+verifier/recursive image relocations and widths	landin-tests-verifier_suite.adb:Recursive_Image_Relocations_And_Widths
+verifier/release verifies the pipeline once	landin-tests-verifier_suite.adb:Release_Verifies_The_Pipeline_Once
+verifier/representation check is bounded	landin-tests-verifier_suite.adb:Representation_Check_Is_Bounded
+verifier/runtime address field bounds are wide	landin-tests-verifier_suite.adb:Runtime_Address_Field_Bounds_Are_Wide
+verifier/same-layout nominals disagree	landin-tests-verifier_suite.adb:Same_Layout_Nominals_Do_Not_Agree_In_Signatures
+verifier/scalar stores require scalar slots	landin-tests-verifier_suite.adb:Scalar_Stores_Require_Scalar_Slots
+verifier/scratch arithmetic and zero uses	landin-tests-verifier_suite.adb:Scratch_Arithmetic_And_Zero_Uses
+verifier/slice field descriptors are checked	landin-tests-verifier_suite.adb:Slice_Field_Descriptors_Are_Checked
+verifier/slot element queries follow selectors	landin-tests-verifier_suite.adb:Slot_Element_Queries_Follow_Selectors
+verifier/source aliases select valid storage	landin-tests-verifier_suite.adb:Source_Aliases_Select_Valid_Storage
+verifier/split slot pieces are checked	landin-tests-verifier_suite.adb:Split_Slot_Pieces_Are_Checked
+verifier/typed indirect atoms are checked	landin-tests-verifier_suite.adb:Typed_Indirect_Atoms_Are_Checked
+verifier/typed indirect witnesses are checked	landin-tests-verifier_suite.adb:Typed_Indirect_Witnesses_Are_Checked
+verifier/variant slice images are checked	landin-tests-verifier_suite.adb:Variant_Slice_Images_Are_Checked
+verifier/variant tags represent their cases	landin-tests-verifier_suite.adb:Variant_Tags_Represent_Their_Cases
+verifier/vectors are held to their lanes	landin-tests-verifier_suite.adb:Vectors_Are_Held_To_Their_Lanes
+x86 opt/AVX forms write their own destination	landin-tests-x86_optimization_suite.adb:AVX_Forms_Write_Their_Destination
+x86 opt/C entry saves	landin-tests-x86_optimization_suite.adb:C_Entry_Saves
+x86 opt/a choice is a conditional move	landin-tests-x86_optimization_suite.adb:Choices_Move_Conditionally
+x86 opt/a counted comparison is a flag add	landin-tests-x86_optimization_suite.adb:Counted_Flag_Adds
+x86 opt/a level selects its shifts	landin-tests-x86_optimization_suite.adb:Level_Selects_Shifts
+x86 opt/a long-lived float gives its register back	landin-tests-x86_optimization_suite.adb:Floats_Give_Back_Registers
+x86 opt/a low half comes from the high product's mul	landin-tests-x86_optimization_suite.adb:Low_Half_From_Mul
+x86 opt/a shape names what a judgement is about	landin-tests-x86_optimization_suite.adb:Shapes_Match
+x86 opt/an address reaches every access	landin-tests-x86_optimization_suite.adb:Addresses_Reach_Accesses
+x86 opt/arithmetic shapes	landin-tests-x86_optimization_suite.adb:Arithmetic_Shapes
+x86 opt/arrays in vector registers	landin-tests-x86_optimization_suite.adb:Arrays_In_Vector_Registers
+x86 opt/bounded probes	landin-tests-x86_optimization_suite.adb:Bounded_Probes
+x86 opt/caller-saved slots	landin-tests-x86_optimization_suite.adb:Caller_Saved_Slots
+x86 opt/canonical bodies	landin-tests-x86_optimization_suite.adb:Canonical_Bodies
+x86 opt/carry flags	landin-tests-x86_optimization_suite.adb:Carry_Flags
+x86 opt/conditions jump	landin-tests-x86_optimization_suite.adb:Conditions_Jump
+x86 opt/counted-down slices	landin-tests-x86_optimization_suite.adb:Counted_Down_Slices
+x86 opt/element addressing	landin-tests-x86_optimization_suite.adb:Element_Addressing
+x86 opt/failed judgements show their assembly	landin-tests-x86_optimization_suite.adb:Failures_Show_Assembly
+x86 opt/fields at their offsets	landin-tests-x86_optimization_suite.adb:Fields_At_Their_Offsets
+x86 opt/final folding	landin-tests-x86_optimization_suite.adb:Final_Folding
+x86 opt/float branches read the flags	landin-tests-x86_optimization_suite.adb:Float_Branches_Read_Flags
+x86 opt/float constants come from a pool	landin-tests-x86_optimization_suite.adb:Float_Constant_Pool
+x86 opt/float registers	landin-tests-x86_optimization_suite.adb:Float_Registers
+x86 opt/float slots below XMM8	landin-tests-x86_optimization_suite.adb:Low_Float_Slots
+x86 opt/float sources	landin-tests-x86_optimization_suite.adb:Float_Sources
+x86 opt/floats stored from their XMM registers	landin-tests-x86_optimization_suite.adb:Floats_Stored_From_XMM
+x86 opt/fused products and bits	landin-tests-x86_optimization_suite.adb:Fused_Products_And_Bits
+x86 opt/high products	landin-tests-x86_optimization_suite.adb:High_Products
+x86 opt/known atoms	landin-tests-x86_optimization_suite.adb:Known_Atoms
+x86 opt/loop allocation	landin-tests-x86_optimization_suite.adb:Loop_Allocation
+x86 opt/loop nesting	landin-tests-x86_optimization_suite.adb:Loop_Nesting
+x86 opt/operands in place	landin-tests-x86_optimization_suite.adb:Operands_In_Place
+x86 opt/pressure and C scalars	landin-tests-x86_optimization_suite.adb:Pressure_And_C_Scalars
+x86 opt/private naked bodies	landin-tests-x86_optimization_suite.adb:Naked_Bodies
+x86 opt/reciprocals divide exactly	landin-tests-x86_optimization_suite.adb:Reciprocals_Divide_Exactly
+x86 opt/selected instructions	landin-tests-x86_optimization_suite.adb:Selected_Instructions
+x86 opt/shifts that rotate	landin-tests-x86_optimization_suite.adb:Shifts_Rotate
+x86 opt/single-block spans	landin-tests-x86_optimization_suite.adb:Single_Block_Spans
+x86 opt/slice elements check once	landin-tests-x86_optimization_suite.adb:Slice_Elements_Check_Once
+x86 opt/slot intervals	landin-tests-x86_optimization_suite.adb:Slot_Intervals
+x86 opt/small array bounds	landin-tests-x86_optimization_suite.adb:Small_Array_Bounds
+x86 opt/small routines	landin-tests-x86_optimization_suite.adb:Small_Routines
+x86 opt/speed multiplies by known divisors	landin-tests-x86_optimization_suite.adb:Speed_Multiplies_Known_Divisors
+x86 opt/speed places code	landin-tests-x86_optimization_suite.adb:Speed_Places_Code
+x86 opt/speed unrolls small transfers	landin-tests-x86_optimization_suite.adb:Speed_Unrolls_Transfers
+x86 opt/steps divide together	landin-tests-x86_optimization_suite.adb:Steps_Divide_Together
+x86 opt/straight loop paths	landin-tests-x86_optimization_suite.adb:Straight_Loop_Paths
+x86 opt/values kept out of the frame	landin-tests-x86_optimization_suite.adb:Values_Out_Of_Frame
+x86 opt/vector copies, VEX forms and broadcasts	landin-tests-x86_optimization_suite.adb:Vector_Copies_And_VEX_Forms
+x86 opt/vector memory sources	landin-tests-x86_optimization_suite.adb:Vector_Memory_Sources
+xml/elements are read	landin-tests-xml_suite.adb:Elements_Are_Read
+xml/every refusal is placed	landin-tests-xml_suite.adb:Every_Refusal_Is_Placed
+xml/hostile bytes never raise	landin-tests-xml_suite.adb:Hostile_Bytes_Never_Raise
+xml/references are decoded	landin-tests-xml_suite.adb:References_Are_Decoded
+xtensa backend/a branch falls through to the next block	landin-tests-xtensa_backend_suite.adb:Branches_Fall_Through
+xtensa backend/a call's status is tested in its register	landin-tests-xtensa_backend_suite.adb:Status_In_Register
+xtensa backend/a comparison's value takes no branch	landin-tests-xtensa_backend_suite.adb:Values_Without_Branches
+xtensa backend/a homeless word with no register is spilled	landin-tests-xtensa_backend_suite.adb:Homeless_Web_Spilled
+xtensa backend/a placed frame holds only what it spills	landin-tests-xtensa_backend_suite.adb:Placed_Frame
+xtensa backend/a placement's alignment is emitted	landin-tests-xtensa_backend_suite.adb:Placement_Alignment
+xtensa backend/a prepared stack's check counts the area	landin-tests-xtensa_backend_suite.adb:Prepared_Stack_Area
+xtensa backend/a word across a call keeps a2-a6	landin-tests-xtensa_backend_suite.adb:Placed_Across_Call
+xtensa backend/an outgoing area is part of the frame	landin-tests-xtensa_backend_suite.adb:Outgoing_Area_In_Frame
+xtensa backend/assembly captures scratch register outputs	landin-tests-xtensa_backend_suite.adb:Assembly_Snapshots
+xtensa backend/compact homes preserve native boundaries	landin-tests-xtensa_backend_suite.adb:Compact_Homes
+xtensa backend/fixed frame offsets retain range fallback	landin-tests-xtensa_backend_suite.adb:Frame_Offsets
+xtensa backend/local jumps retain arbitrary range fallback	landin-tests-xtensa_backend_suite.adb:Jump_Ranges
+xtensa backend/native word traffic and calls are counted	landin-tests-xtensa_backend_suite.adb:Native_Word_Accounting
+xtensa backend/opaque assembly retains range and homes	landin-tests-xtensa_backend_suite.adb:Assembly_Ranges
+xtensa backend/placed words keep a loop in registers	landin-tests-xtensa_backend_suite.adb:Placed_Loop
+xtensa backend/scratch survives a helper window	landin-tests-xtensa_backend_suite.adb:Register_Homes
+xtensa backend/the stack switch masks before its context	landin-tests-xtensa_backend_suite.adb:Switch_Masks_First
+xtensa backend/windowed routines carry paired scalars	landin-tests-xtensa_backend_suite.adb:Windowed_Pairs

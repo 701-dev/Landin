@@ -771,6 +771,29 @@ class FixtureMetadata(unittest.TestCase):
 class Inventories(unittest.TestCase):
     """The suite, package, status, witness and notice inventories."""
 
+    def test_internal_oracles_follow_the_registered_procedure(self):
+        check = checker.check_internal_oracles
+        table = checker.INTERNAL_ORACLES
+        self.assertEqual(checked(check, copied=[table, "compiler/ada/tests/src"]), [])
+        source = "compiler/ada/tests/src/landin-tests-mini_suite.adb"
+        body = """Landin.Testing.Register (Scratch, "sample", "one", A'Access);
+            Landin.Testing.Register
+              (Into, "mini", "split" & " name", B'Access, Divided => True);
+        """
+        row = "mini/split name\tlandin-tests-mini_suite.adb:B\n"
+
+        def said(rows):
+            return checked(check, written={source: body, table: rows})
+
+        self.assertEqual(said(row), [])
+        self.assertIn("missing case: mini/split name", said("")[0])
+        self.assertIn("repeated case: mini/split name", said(row * 2)[0])
+        self.assertIn("must name landin-tests-mini_suite.adb:B",
+                      said(row.replace(":B", ":A"))[0])
+        self.assertIn("stale", said(row.replace("split name", "split"))[0])
+        body += """Landin.Testing.Register (Into, "mini", Dynamic, C'Access);"""
+        self.assertIn("unreadable registration", said(row)[0])
+
     def test_the_suite_inventory_and_its_disagreements(self):
         inputs = ["compiler/ada/tests/src"]
         main = "compiler/ada/tests/src/landin_tests.adb"

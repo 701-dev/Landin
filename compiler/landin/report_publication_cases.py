@@ -50,6 +50,7 @@ def snapshot(path):
 def compare(oracle, programs, out):
     def case(mode, changed, status, *, fault='', alias=None, target='main.ldn',
              missing=False, unreadable=False, trial_only=False):
+        published = {}
         for exe in (programs if trial_only else [oracle, *programs]):
             with tempfile.TemporaryDirectory(dir=out) as name:
                 work = Path(name)
@@ -88,8 +89,11 @@ def compare(oracle, programs, out):
                     require(not source.exists() and snapshot(work / 'stage') == original, label)
                 else:
                     require(snapshot(source) == original, (label, 'input changed'))
+                published[exe] = set()
                 for n in OUTPUTS:
                     after = snapshot(work / n)
+                    if after != before[n]:
+                        published[exe].add(n)
                     if n in changed:
                         require(after and after != before[n] and after[2], (label, n, r))
                         if exe != oracle:
@@ -104,7 +108,9 @@ def compare(oracle, programs, out):
                 else:
                     require(not debris, (label, debris, r))
 
-    case('x', ALL, 0)
+        return published
+
+    success = case('x', ALL, 0)
     case('n', ALL - STAGE, 0)
     case('o', {'out.s', 'build', 'stage'}, 0)
     case('c', {'build', 'stage'}, 0)
@@ -124,7 +130,9 @@ def compare(oracle, programs, out):
     print('21 paired output, failed build and alias cases passed', flush=True)
     for phase in ('f5', 'write', 'f0', 'f1', 'f2'):
         for index in range(2, 6):
-            case('x', STAGE if index < 5 else set(), 1, fault=f'{phase}.{index}')
+            result = case('x', STAGE if index < 5 else set(), 1, fault=f'{phase}.{index}')
+            if phase == 'f2' and index == 5:
+                rollback = result
     for index in range(1, 6):
         case('x', ALL, 1, fault=f'f4.{index}')
     print('25 paired preparation, write, transaction and cleanup refusals passed', flush=True)
@@ -134,6 +142,7 @@ def compare(oracle, programs, out):
     for mode in 'bdsp':
         case(mode, set(), 0, trial_only=True)
     print('read identity and four suppression controls passed', flush=True)
+    return success, rollback
 
 
 def main():

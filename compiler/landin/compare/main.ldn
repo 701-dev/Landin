@@ -28,6 +28,7 @@
 --  Subtract 248 from an allocation tag to use a single hash chain.
 --  Tags 64822..64802 select hosted debugging in ABI order, each at
 --  none, size and speed. Hosted assembly requests end at the last source.
+--  Tags 64081 and 64080 test block membership on x86-64 and RV32.
 --  Tags 64087..64085 and 64084..64082 select Xtensa assembly
 --  without and with lines, followed by directory and description paths.
 --  Tags 64120..64106 and 64105..64097 add firmware lines to Thumb
@@ -141,7 +142,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     mut slots: [257]sources.record = zeroed
     mut name: [65535]u8 = zeroed
     mut count: usize = header
-    if header >= 65531 or header >= 64082 and header <= 65529 then
+    if header >= 65531 or header >= 64080 and header <= 65529 then
         count = try size()
     end if
     mut used: usize = 0
@@ -152,7 +153,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
     end while
     fail bad_input when (header < 64082 or header >= 64121 and header < 64166 or header >= 64196) and not input_complete()
     --  All input buffers have been reused before the first lookup.
-    if (header >= 65532 and header <= 65534) or header >= 64082 and header <= 65529 then
+    if (header >= 65532 and header <= 65534) or header >= 64080 and header <= 65529 then
         --  These frames have at most 4,096 nodes and 8,192 tokens
         --  per source. Leave room for deeply nested production calls.
         mut small: [8192]scanning.entry = zeroed
@@ -174,7 +175,7 @@ read_batch: (header: usize, data: []mut u8, lines: []mut usize, text: []mut u8, 
         else
             try compare_preludes(slots, data, lines, used, name_table(small, spellings, index), header)
         end if
-        fail bad_input when header < 64298 and getchar() >= 0
+        fail bad_input when header >= 64082 and header < 64298 and getchar() >= 0
         result = 0
     else
         result = try full_batch(slots, data, lines, used, spellings, header)
