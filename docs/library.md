@@ -3276,10 +3276,14 @@ in storage the caller gives, and an optional projection into
 - When `xml.next` returns `data.refused`, `xml.fault(addr p)` gives the
   reason in `why` and the diagnostic position in `at`. For an unsupported
   encoding this points at `encoding` while the cursor is past the quoted
-  value. The `detail` field borrows the offending name or encoding
-  when available. For `xml.wrong_close`,
-  `detail` names the end tag and `element` and `opening` identify the
-  start tag.
+  value. The `detail` field borrows the offending name or declaration
+  value when available. For `xml.invalid_name_start` and
+  `xml.invalid_name_char`, `scalar` identifies the offending code point.
+  For `xml.wrong_close`, `detail` names the end tag and `element` and
+  `opening` identify the start tag.
+- With `xml.parse_raw_utf8`, the first call to `xml.next` checks the whole
+  input for UTF-8 and XML character errors before checking the structure.
+  The namespace-aware `xml.parse` checks characters as it reads events.
 - The data cursor caps attribute keys at 64 bytes including `@`. It
   refuses non-whitespace text alongside child elements. The data writer
   caps every key at 64 bytes. It can write both `#text` and child

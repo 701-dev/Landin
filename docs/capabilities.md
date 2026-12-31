@@ -1450,8 +1450,10 @@ module, and no `core` module is in an import cycle or reaches half of
   an optional projection into `core/data`'s `data.reader` and
   `data.writer` concepts (`xml.data_cursor`, `xml.data_writer`) for
   data-oriented XML. `xml.fault` identifies the reason and position of
-  a parser refusal. `xml.parse_raw_utf8` reads names without namespace
-  processing. `runtime/data-xml` exercises W3C well-formedness
+  a parser refusal, including individual XML declaration errors and
+  invalid name characters. `xml.parse_raw_utf8` checks all characters
+  before reading names without namespace processing.
+  `runtime/data-xml` exercises W3C well-formedness
   and refusal cases, streaming and DOM round-trips, CMSIS-SVD parsing
   and `core/data` projection; `runtime/library-shared-xml` exercises
   immediate streaming and refusal reporting on Cortex-M0.

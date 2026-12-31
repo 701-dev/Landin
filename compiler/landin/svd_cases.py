@@ -111,6 +111,17 @@ def compare(refine, prefix, out):
                               b'\xf4\x90\x80\x80', b'\x00', b'\x01', b']]>', b'a < b', b'<1v>',
                               b'&#1x;', b'&#;', b'&1;', b'<!--', b'<!--a--b-->', b'<?xml?>')):
         variant(f'bad-content-{i}', b'Example', data, 1)
+    for i, markup in enumerate((b'<vend\xffor>', b'<vendor \xff="1">', b'<vendor\x01>',
+                                b'<vendor>Example</vend\xc3(or>', b'<?p\xff?>',
+                                b'<1v/><x>\xff</x>', b'<vendor a=1>\x00</vendor>',
+                                b'<?a', b'<?a>', b'<?a?')):
+        variant(f'bad-markup-{i}', b'<vendor>Example</vendor>', markup, 1)
+    for i, decl in enumerate((b'<?xml?>', b'<?xml version="2.0"?>', b'<?xml version="1.0" x?>',
+                              b'<?xml version="1.0" standalone="maybe"?>', b'<?xml encoding="utf-8"?>',
+                              b'<?xml version="1.0" standalone="yes" encoding="utf-8"?>',
+                              b'<?xml version="1.0" encoding=""?>', b'<?xml version="1.0">',
+                              b'<?xml version="1.0" \xff?>')):
+        variant(f'bad-declaration-{i}', source.splitlines()[0], decl, 1)
     variant('bad-empty-tag', b'<vendor>', b'<vendor / >', 1)
     variant('bad-encoding', b'utf-8', b'latin-1', 1)
     variant('cut-end-tag', b'</device>', b'</devi', 1)

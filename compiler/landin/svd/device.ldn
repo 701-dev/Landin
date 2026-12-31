@@ -116,7 +116,20 @@ malformed: (f: xml.failure) -> none ! failure =
     elsif f.why == xml.pi_target then why = "a processing instruction's target was expected"
     elsif f.why == xml.unclosed_pi then why = "the processing instruction is not closed by ?>"
     elsif f.why == xml.misplaced_declaration then why = "an XML declaration belongs only at the document's start"
-    elsif f.why == xml.bad_declaration then why = "malformed XML declaration"
+    elsif f.why == xml.pi_space then why = "space was expected between the processing instruction's target and its data"
+    elsif f.why == xml.invalid_name_start then why = try cat(["the character ", try hexadecimal(usize(f.scalar), false), " cannot start an XML name"])
+    elsif f.why == xml.invalid_name_char then why = try cat(["the character ", try hexadecimal(usize(f.scalar), false), " cannot occur in an XML name"])
+    elsif f.why == xml.unclosed_declaration then why = "the XML declaration is not closed by ?>"
+    elsif f.why == xml.declaration_name then why = "a declaration's name was expected"
+    elsif f.why == xml.unknown_pseudo then why = try cat(["the XML declaration says ", f.detail, ", which is not version, encoding or standalone"])
+    elsif f.why == xml.declaration_order then why = try cat(["the XML declaration's ", f.detail, " is out of order: version, encoding, then standalone"])
+    elsif f.why == xml.version_first then why = "the XML declaration names its version first"
+    elsif f.why == xml.missing_version then why = "the XML declaration names no version"
+    elsif f.why == xml.declaration_equals then why = try cat(["= was expected after ", f.detail])
+    elsif f.why == xml.declaration_quote then why = try cat(["a quoted value was expected after ", f.detail, "="])
+    elsif f.why == xml.declaration_value then why = try cat(["the value of ", f.detail, " is not closed"])
+    elsif f.why == xml.invalid_version then why = try cat(["the XML declaration's version is ", f.detail, ", not 1.0"])
+    elsif f.why == xml.invalid_standalone then why = try cat(["standalone is yes or no, not ", f.detail])
     elsif f.why == xml.unsupported_encoding then why = try cat(["the XML declaration names the encoding ", f.detail, "; only UTF-8 is read"])
     elsif f.why == xml.bad_digit then why = "a character reference holds something other than its digits; write &amp; for an ampersand"
     elsif f.why == xml.decimal_hex then why = "a decimal character reference holds a hexadecimal digit; write &amp; for an ampersand"
