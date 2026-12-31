@@ -6758,12 +6758,14 @@ fresh and cached builds, conflicting versions, cancellation and failed
 fetch, lock and publication operations.
 
 Done: The [independent driver](roadmap/inputs/backends.md#projects-and-package-resolution)
-runs all five project commands. Its 58 pairs with Ada include lock and
-publication failures, cancellation and nine matching program runs.
-Eight executables matched byte for byte. The port fixed two stale
-implicit discards and a compiler crash when a short-circuit condition
-called through an erased table with no provider. It also caught a
-dependency crossing vendor/ through a link. Ada remains in production.
+runs all five project commands. Review caught an undeclared import
+through a mapped root, rejection of an older vendor marker, cache
+directories left by failed fetches and differences in reports and
+status. After the fixes, 89 project pairs and 1,434 review steps agreed
+with Ada. All nine executions matched. Only the starter executable
+differed in bytes. The port also fixed two stale implicit discards,
+an erased call that crashed lowering and a dependency crossing vendor/
+through a link. Ada remains in production.
 
 ### R37.373 — Module and project tests
 

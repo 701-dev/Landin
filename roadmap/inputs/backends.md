@@ -3239,13 +3239,37 @@ different reports, recovered trees and edits to closing names.
 
 ### Projects and package resolution
 
-At `058dda2fd` the [project comparison](../../compiler/landin/project_cases.py)
-ran 58 command pairs on Linux x86-64. The commands agreed on exit
+At `62cbaa336` the [project comparison](../../compiler/landin/project_cases.py)
+ran 89 command pairs on Linux x86-64. The commands agreed on exit
 status, standard output and standard error. All nine program runs
 matched, including the greeting printed by the program that `init`
 wrote. Eight executables matched byte for byte. In the greeting
-program, the code for `misused` has a different length. Both images
-define the same global symbols with the same kinds.
+program, `nm -S` gives a different size for one symbol, `misused`.
+It occupies 268 bytes in Ada's build and 256 in the independent
+driver's. Both images define the same global symbols with the same
+kinds.
+
+A separate review compared 1,434 steps in 310 cases against Ada.
+At `581ad8df1`, 143 cases differed. After repair the same probes
+matched on exit status, both streams and the filesystem snapshots.
+These results cover the inputs compared. The starter image difference
+above remains open.
+
+The checked-in comparison now includes a mapped root whose package
+the importer never declared. Both drivers refuse it with L0704 and
+write no executable. Offline, the marker identifies a vendor directory
+that refine wrote. The current lock supplies the tree sums. An older
+marker and a changed commit with the same tree both work. A wrong sum
+fails, and `fetch --check` also detects a lock outside the canonical
+form. A failed lookup of a repository or tag creates no cache
+directories. A missing commit gets a report after Git tries the branches
+and tags.
+
+The manifest cases check several faults together. Human reports
+follow source order. Short and JSON reports follow discovery order,
+so a missing program discovered at the end follows the error in a bad
+program line. Other cases check an unknown option, a missing entry
+point and the usage error for a firmware layout on a hosted target.
 
 Use the [driver build](#installed-and-contributed-commands) above,
 then run this in the same pinned shell with Git, nm and strace.
