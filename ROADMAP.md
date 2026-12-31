@@ -6867,7 +6867,7 @@ the four outputs intact. Ada still supplies the installed command.
 
 ### R37.377 — Site lookup
 
-Status: planned
+Status: complete
 Depends on: R37.376
 
 Port the site executable for panic sites and caller coordinates.
@@ -6877,9 +6877,16 @@ Exit evidence: compare CLI output, locations and failures with the Ada
 command for assembly, firmware, hosted and stripped products, including
 missing, corrupt and mismatched maps and debug files.
 
+Done: The [independent site command](roadmap/inputs/backends.md#site-lookup)
+resolves panic sites and caller coordinates against the matching build and
+checks any dSYM UUID. All 154 comparisons matched Ada. Both readers reject
+incomplete section tables and Mach-O command areas, report missing identity
+for zero-section PE files and give L0003 for unreadable long paths. Ada now
+preserves full u32 coordinates without exiting 70. Ada remains in production.
+
 ### R37.378 — Debug adapter
 
-Status: planned
+Status: complete
 Depends on: R37.377
 
 Port dap, including debugger selection, launch, attach, stops, panic
@@ -6889,6 +6896,12 @@ Exit evidence: compare session transcripts and debugger results with the
 Ada adapter over GDB and LLDB. Exercise remote sessions, pause while
 running, failed launch, debugger loss and cleanup through both the
 installed dispatcher and the direct executable.
+
+Done: The [independent adapter](roadmap/inputs/backends.md#debug-adapter)
+matched Ada over GDB and LLDB directly and through the installed dispatcher.
+It shares framing with the language server and checks panic maps against the
+executable. The comparison handles LLDB events racing their replies. Ada still
+supplies the installed command.
 
 ### R37.379 — SVD generation and installed command parity
 
