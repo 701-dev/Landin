@@ -30,14 +30,6 @@ refill: (inout w: wire, ended: []u8) -> none ! failure =
     if w.limit == 0 then try broken_frame(w, ended) end if
 end refill
 
-trim_header: (line: []u8) -> (value: []u8 from line) =
-    mut i: usize = 0
-    mut n := lenof line
-    while i < n and (line[i] == 32 or line[i] == 9) do inc i end while
-    while n > i and (line[n - 1] == 32 or line[n - 1] == 9) do dec n end while
-    value = line[i..<n]
-end trim_header
-
 header_length: (inout w: wire) -> (size: usize) ! failure =
     mut bytes: [4100]u8 = zeroed
     mut count: usize = 0
@@ -45,10 +37,15 @@ header_length: (inout w: wire) -> (size: usize) ! failure =
     mut seen := false
     size = 0
     loop do
+        if count > 4096 and w.first == w.limit then
+            try broken_frame(w, "refine lsp: a header block is longer than 4096 bytes")
+        end if
         try refill(w, if count == 0 then "refine lsp: the input ended" else "refine lsp: the input ended inside a header" end if)
         c := w.buffer[w.first]
         inc w.first
-        bytes[count] = if c >= 65 and c <= 90 then c + 32 else c end if
+        --  Header tests only match ASCII. Keep opaque extension bytes
+        --  outside those matches without requiring a UTF-8 header.
+        bytes[count] = if c >= 128 then 127 else text.ascii_folded(c) end if
         inc count
         break when count >= 4 and bytes[count - 4] == 13 and bytes[count - 3] == 10 and bytes[count - 2] == 13 and c == 10
         if count == lenof bytes then try broken_frame(w, "refine lsp: a header block is longer than 4096 bytes") end if
@@ -60,21 +57,20 @@ header_length: (inout w: wire) -> (size: usize) ! failure =
         start = stop + 2
         colon := mem.find(line, 58)
         if colon == lenof line then try broken_frame(w, "refine lsp: a header line has no ':'") end if
-        name := trim_header(line[0..<colon])
-        value := trim_header(line[colon + 1..<lenof line])
-        if modules.same(name, "content-length") then
+        name := text.trim_scalar((text.from_bytes(line[0..<colon]) else begin fail invalid end), 32)
+        value := text.trim_scalar((text.from_bytes(line[colon + 1..<lenof line]) else begin fail invalid end), 32)
+        if modules.same(text.bytes(name), "content-length") then
             if seen then try broken_frame(w, "refine lsp: Content-Length is given twice") end if
-            if lenof value == 0 or lenof value > 10 then try broken_frame(w, "refine lsp: Content-Length is not a decimal length") end if
             seen = true
-            for b in value do
-                if b < 48 or b > 57 then try broken_frame(w, "refine lsp: Content-Length is not a decimal length") end if
-                size = size * 10 + usize(b - 48)
-                if size > 2147483647 then try broken_frame(w, "refine lsp: Content-Length is not a decimal length") end if
-            end for
-        elsif modules.same(name, "content-type") then
-            if not begins(value, "application/vscode-jsonrpc") then try broken_frame(w, "refine lsp: Content-Type is not JSON-RPC in UTF-8") end if
-            mime := (text.from_bytes(value) else begin fail invalid end)
-            if text.contains(mime, "charset") and not text.contains(mime, "utf-8") and not text.contains(mime, "utf8") then try broken_frame(w, "refine lsp: Content-Type is not JSON-RPC in UTF-8") end if
+            size = (text.parse_usize(text.bytes(value)) else 2147483648)
+            if lenof value > 10 or size > 2147483647 then
+                try broken_frame(w, "refine lsp: Content-Length is not a decimal length")
+            end if
+        elsif modules.same(text.bytes(name), "content-type") then
+            if not text.starts_with(value, "application/vscode-jsonrpc") or
+              (text.contains(value, "charset") and not text.contains(value, "utf-8") and not text.contains(value, "utf8")) then
+                try broken_frame(w, "refine lsp: Content-Type is not JSON-RPC in UTF-8")
+            end if
         end if
     end while
     if not seen then try broken_frame(w, "refine lsp: a message has no Content-Length") end if
@@ -120,7 +116,7 @@ end has_kind
 
 word_at: (m: ptr data.tree, at: usize) -> (s: []u8 from m) =
     s = ""
-    if at <> data.unknown then s = (data.text_of(m, at) else "") end if
+    if has_kind(m, at, data.text) then s = (data.text_of(m, at) else "") end if
 end word_at
 
 property: (m: ptr data.tree, at: usize, key: []u8) -> (s: []u8 from m) =
@@ -129,7 +125,9 @@ end property
 
 number_at: (m: ptr data.tree, at: usize) -> (n: i64) =
     n = 0
-    if at <> data.unknown then n = (data.integer_of(m, at) else 0) end if
+    return when at == data.unknown
+    if data.kind_of(m, at) == data.bytes then n = (json.safe_integer(m, at) else 0)
+    else n = (data.integer_of(m, at) else 0) end if
 end number_at
 
 integer_json: (o: hosted.output, n: i64) -> none ! failure =
@@ -139,11 +137,18 @@ integer_json: (o: hosted.output, n: i64) -> none ! failure =
     else try hosted.decimal(o, u128(n)) end if
 end integer_json
 
+integer_id: (m: ptr data.tree, id: usize) -> (yes: bool) =
+    yes = false
+    return when id == data.unknown
+    _ = json.safe_integer(m, id) else begin return end
+    yes = true
+end integer_id
+
 response_start: (o: hosted.output, m: ptr data.tree, id: usize) -> none ! failure =
     try hosted.append(o, "{\"jsonrpc\":\"2.0\",\"id\":")
     if has_kind(m, id, data.text) then try json_text(o, word_at(m, id))
-    elsif has_kind(m, id, data.integer) or has_kind(m, id, data.unsigned) then
-        try integer_json(o, number_at(m, id))
+    elsif integer_id(m, id) then
+        try hosted.append(o, (data.text_of(m, id) else begin fail invalid end))
     else try hosted.append(o, "null") end if
 end response_start
 
@@ -178,33 +183,39 @@ tell_editor: (host: context, warning: bool, message: []u8) -> none ! failure =
     try send_frame(host)
 end tell_editor
 
---  JSON-RPC accepts exact integers only within the interoperable range.
-read_message: (m: ptr mut data.tree, bytes: []u8, scratch: []mut u8) -> (problem: []u8 from scratch) =
-    data.clear(m)
-    mut reader := json.read(bytes, scratch)
+--  Grow on demand, retaining only the high-water mark for this session.
+--  A frame has room for at most one node per input byte. Its decoded
+--  strings, keys and number tokens together cannot exceed its byte count.
+read_message: (memory: any mem.allocator, inout nodes: mem.storage(data.node), strings: []mut u8,
+               bytes: []u8, scratch: []mut u8)
+              -> (problem: []u8 from scratch, tree: data.tree from nodes, strings) ! failure =
     problem = ""
-    _ = data.read(addr reader, m) else begin
-        fault := json.fault(addr reader)
-        reason := fault.reason
-        problem = "message storage exhausted"
-        return when lenof reason == 0 or lenof reason > lenof scratch
-        mem.copy(scratch, reason) else (err) _ = err return end
-        problem = scratch[0..<lenof reason]
-        return
-    end
-    json.finish(addr reader) else begin problem = "text follows the value" return end
-    mut ends: [64]usize = zeroed
-    mut depth: usize = 0
-    for i in usize(0)..<data.nodes_used(m) do
-        while depth > 0 and ends[depth - 1] <= i do dec depth end while
-        kind := data.kind_of(m, i)
-        if kind == data.list or kind == data.record then
-            if depth == lenof ends then problem = "too deeply nested" return end if
-            ends[depth] = data.after(m, i)
-            inc depth
-        elsif kind == data.integer or kind == data.unsigned then
-            n := (data.integer_of(m, i) else begin problem = "integer out of range" return end)
-            if n > 9007199254740991 or n < -9007199254740991 then problem = "integer out of range" return end if
+    mut want := mem.length(nodes)
+    if want == 0 then want = 256 end if
+    loop do
+        if want > mem.length(nodes) then
+            mem.reserve_storage(nodes, memory, want) else (err) _ = err fail syntax.no_room end
+            empty: data.node = zeroed
+            mem.admit_copies(nodes, empty, want - mem.length(nodes)) else (err) _ = err fail syntax.no_room end
         end if
-    end for
+        tree = data.over(mem.used(nodes), strings)
+        mut reader := json.read(bytes, scratch)
+        _ = json.read_document(addr reader, addr tree, 64) else (err)
+            if err == data.full then
+                fail syntax.no_room when want >= lenof bytes
+                want *= 2
+                continue
+            end if
+            fault := json.fault(addr reader)
+            reason := fault.reason
+            if modules.same(reason, "nesting limit exceeded") then
+                problem = "nested deeper than 64"
+                return
+            end if
+            mem.copy(scratch, reason) else (e) _ = e fail syntax.no_room end
+            problem = scratch[0..<lenof reason]
+            return
+        end
+        return
+    end loop
 end read_message

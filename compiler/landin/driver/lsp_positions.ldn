@@ -2,8 +2,11 @@ import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/sources
 import core/data
+import core/json
+import core/text
 import core/text/locations
 import core/text/scanning
+import strings/encoding
 
 cursor_place: type = struct
     line: usize
@@ -13,9 +16,11 @@ end cursor_place
 read_place: (m: ptr data.tree, at: usize) -> (p: cursor_place) ! invalid =
     line := member(m, at, "line")
     col := member(m, at, "character")
-    fail invalid when not has_kind(m, line, data.unsigned) or not has_kind(m, col, data.unsigned)
-    fail invalid when number_at(m, line) > 2147483647 or number_at(m, col) > 2147483647
-    p = (line: usize(number_at(m, line)), column: usize(number_at(m, col)))
+    fail invalid when line == data.unknown or col == data.unknown
+    row := (json.safe_integer(m, line) else begin fail invalid end)
+    column := (json.safe_integer(m, col) else begin fail invalid end)
+    fail invalid when row < 0 or row > 2147483647 or column < 0 or column > 2147483647
+    p = (line: usize(row), column: usize(column))
 end read_place
 
 --  Walk whole scalars in both directions. A cursor in a surrogate
@@ -30,7 +35,11 @@ advance_place: (s: []u8, inout at: usize, inout p: cursor_place, bytes: bool) ->
     else
         mut width := scanning.width(s, at)
         if width == 0 then width = 1 end if
-        p.column += if bytes then width elsif width == 4 then 2 else 1 end if
+        if bytes or width == 1 then p.column += width
+        else
+            scalar := (text.from_bytes(s[at..<at + width]) else "")
+            p.column += encoding.utf16_length(scalar)
+        end if
         at += width
     end if
 end advance_place

@@ -3427,12 +3427,20 @@ pages. Ada builds the independent driver and supplies the installed
 
 ### Language server
 
-At `4c5a60c6f412` both drivers matched the 59 recorded sessions.
-They also agreed on status and both output streams in 15 further
-comparisons. These include an open document over 1 MiB, shared and
-valid concept return sources, malformed frames, JSON recovery and
-channel failures. End of input between or within messages returns 1.
-Reading from a directory or writing to `/dev/full` returns 71.
+Both drivers matched the 59 recorded sessions. They also agreed on
+status and both output streams in 29 further comparisons, including
+an open document over 1 MiB, shared and valid concept return sources,
+untitled document order, malformed headers, invalid code action ranges
+and channel failures. End of input between or within messages returns
+1. Reading from a directory or writing to `/dev/full` returns 71.
+
+The [JSON document reader](../../docs/library.md#corejson) rejects
+repeated member names and enforces the server's 64-container limit.
+It keeps number spellings, including `-0`, without rounding. A large
+number in an ignored field is valid. In a request ID the same number
+can make the request invalid. A separate probe keeps input open after
+shutdown and waits for diagnostics on both an open and a change before
+sending the exit notification.
 
 The [native comparison](../../compiler/landin/server_cases.py) runs every
 [recorded session](../../compiler/tests/server/) through both executables
@@ -3463,8 +3471,9 @@ The original byte offsets and line breaks still locate subsequent errors.
 
 The independent server keeps up to 256 open documents in 64 MiB shared
 by their URIs, paths and text. It reserves three more 64 MiB buffers for
-the incoming frame, JSON scratch space and decoded strings. A message
-can hold up to 131,072 JSON nodes. A compilation holds up to 257 sources
+the incoming frame, JSON scratch space and decoded strings and numbers.
+The JSON node table grows with the largest message seen in a session.
+A compilation holds up to 257 sources
 and 8 MiB of paths and text. The server packs live documents together
 and rechecks a module for semantic queries. The comparison measures
 neither edit cost nor the benefit of Ada's retained checked modules and

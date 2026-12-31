@@ -1,0 +1,71 @@
+--  Retained JSON for protocols that distinguish a number's spelling
+--  from its machine value. JSON has no binary strings, so data.bytes
+--  can carry the original token without colliding with a JSON string.
+import core/data
+import core/text as words
+
+document_value: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize)
+                -> none ! data.refused | data.full =
+    what := try peek(self)
+    if what == data.record or what == data.list then
+        if self.val.depth >= maximum then
+            self.val.issue = (reason: "nesting limit exceeded", offset: self.val.at)
+            fail data.refused
+        end if
+        at := data.nodes_used(target)
+        object := what == data.record
+        mut frame := if object then try begin_record(self) else try begin_list(self) end if
+        if object then try data.tree.begin_record(target, data.unknown)
+        else try data.tree.begin_list(target, data.unknown) end if
+        while try more(self, frame) do
+            if object then
+                start := self.val.at
+                name := try text(self)
+                --  Only complete siblings precede this key. Compare the
+                --  decoded bytes before reading the colon or the value.
+                previous := (data.member(target, at, name) else data.unknown)
+                if previous <> data.unknown then
+                    self.val.issue = (reason: "a member is named twice", offset: start)
+                    fail data.refused
+                end if
+                try data.tree.key(target, name)
+                try expect(self, u8(':'))
+            end if
+            try document_value(self, target, maximum)
+        end while
+        if object then
+            try end_record(self, frame)
+            try data.tree.end_record(target)
+        else
+            try end_list(self, frame)
+            try data.tree.end_list(target)
+        end if
+    elsif what == data.integer or what == data.unsigned or what == data.float then
+        start := self.val.at
+        _ = try number(self)
+        try data.tree.bytes(target, self.val.source[start..<self.val.at])
+    else
+        try data.copy(self, target)
+    end if
+end document_value
+
+--- Append one complete JSON document to a tree and return its root.
+--- Reject repeated decoded names within an object and more than maximum
+--- open containers (at most 128). Check trailing input. Each number is a
+--- data.bytes node holding its original decimal spelling, even when it
+--- exceeds machine range. On failure discard the partial tree.
+public read_document: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize)
+                      -> (root: usize) ! data.refused | data.full =
+    root = data.nodes_used(target)
+    try document_value(self, target, maximum)
+    try finish(self)
+end read_document
+
+--- Read a number retained by read_document as an interoperable integer.
+--- Fractions, exponents and magnitudes above 2^53 - 1 are refused.
+public safe_integer: (source: ptr data.tree, at: usize) -> (value: i64) ! data.refused =
+    fail data.refused when data.kind_of(source, at) <> data.bytes
+    token := try data.text_of(source, at)
+    value = words.parse_i64(token) else begin fail data.refused end
+    fail data.refused when value < -9007199254740991 or value > 9007199254740991
+end safe_integer

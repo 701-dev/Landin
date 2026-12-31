@@ -6832,12 +6832,15 @@ Compare transcripts, edits and locations, including malformed messages,
 unsaved changes, cancellations, shutdown and channel failures.
 
 Done: The [independent server](roadmap/inputs/backends.md#language-server)
-matched Ada on 59 sessions and 15 additional comparisons. Heap buffers
+matched Ada on 59 sessions and 29 additional comparisons. Heap buffers
 leave stack space for handler analysis. Discovery reuses snapshot space
 for large documents. Checks now report invalid concept return sources
 once and flag reserved vector slots. Hover keeps known types after an
 unresolved call and omits untyped bindings. Refused channel reads and
-writes return 71. Ada still supplies the installed server.
+writes return 71. The JSON reader now rejects duplicate names, bounds
+nesting and keeps numeric IDs exact. Invalid action ranges yield an
+empty list and edits after shutdown still publish when idle. Ada still
+supplies the installed server.
 
 ### R37.376 — C bindings command
 

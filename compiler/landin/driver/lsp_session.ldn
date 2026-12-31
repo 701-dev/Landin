@@ -188,7 +188,9 @@ handle_request: (host: context, r: request, inout e: editor, m: ptr data.tree,
             try publish_stale(host, r, e)
             try editor_query(host, r, e, index, m, method, params)
         end if
-        if o.used[0] == 0 then try hosted.append(o, "null") end if
+        if o.used[0] == 0 then
+            try hosted.append(o, if modules.same(method, "textDocument/codeAction") then "[]" else "null" end if)
+        end if
         try send_result(host, m, id, o.bytes[0..<o.used[0]])
     end if
 end handle_request
@@ -205,9 +207,8 @@ serve: (host: context, r: request) -> (status: i32) ! failure =
     scratch := workspace[body_limit..<2 * body_limit]
     strings := workspace[2 * body_limit..<3 * body_limit]
     held := workspace[3 * body_limit..<4 * body_limit]
-    mut nodes: [131072]data.node = zeroed
-    mut tree := data.over(nodes, strings)
-    m := addr tree
+    mut nodes := mem.empty_storage(item: data.node)
+    defer mem.release_storage(nodes, host.memory)
     mut docs: [256]document = zeroed
     mut groups: [256]publication_set = zeroed
     mut config: [1048576]u8 = zeroed
@@ -221,7 +222,7 @@ serve: (host: context, r: request) -> (status: i32) ! failure =
         bytes: false, registered: false, started: false, stopping: false)
     status = 1
     loop do
-        if w.first == w.limit and not e.stopping then
+        if w.first == w.limit then
             pending := (host.channel.pending() else begin fail channel_failure end)
             if not pending then try publish_stale(host, r, e) end if
         end if
@@ -230,46 +231,56 @@ serve: (host: context, r: request) -> (status: i32) ! failure =
             host.channel.log("refine lsp: a message longer than 67108864 bytes was skipped") else (err) _ = err fail channel_failure end
             continue
         end if
-        host.errors.used[0] = 0
-        host.trace.used[0] = 0
-        problem := read_message(m, body[0..<n], scratch)
-        if lenof problem > 0 then
-            try rpc_error(host, m, data.unknown, 32700, problem)
-            continue
-        elsif data.kind_of(m, 0) <> data.record then
-            try rpc_error(host, m, data.unknown, 32600, "a message is an object")
-            continue
-        end if
-        id := member(m, 0, "id")
-        key := member(m, 0, "method")
-        method := word_at(m, key)
-        params := member(m, 0, "params")
-        if not modules.same(property(m, 0, "jsonrpc"), "2.0") or (id <> data.unknown and
-          not has_kind(m, id, data.text) and not has_kind(m, id, data.unsigned) and not has_kind(m, id, data.integer)) then
-            try rpc_error(host, m, id, 32600, "not a JSON-RPC 2.0 message")
-        elsif not has_kind(m, key, data.text) then
-            if id == data.unknown then try rpc_error(host, m, id, 32600, "a message has no method") end if
-        elsif id <> data.unknown then
-            handle_request(host, r, e, m, id, method, params) else (reason)
-                if reason == channel_failure then
-                    host.errors.used[0] = 0
-                    try hosted.append(host.errors, "refine lsp: internal compiler defect answering ")
-                    try hosted.append(host.errors, method)
-                    try hosted.append(host.errors, ": the host refused a write")
-                    host.channel.log(host.errors.bytes[0..<host.errors.used[0]]) else (err) _ = err end
-                    fail reason
-                end if
-                try rpc_error(host, m, id, 32603, "refine: internal compiler defect")
-            end
-        elsif modules.same(method, "exit") then
+        if try handle_frame(host, r, e, nodes, strings, body[0..<n], scratch) then
             if e.stopping then status = 0 end if
             return
-        elsif e.started then
-            notify_editor(host, e, m, method, params, scratch) else (reason)
-                fail reason when reason == channel_failure
-                host.output.used[0] = 0
-                try tell_editor(host, false, "refine: the editor workspace is full; close a document and retry")
-            end
         end if
     end loop
 end serve
+
+handle_frame: (host: context, r: request, inout e: editor, inout nodes: mem.storage(data.node),
+               strings: []mut u8, body: []u8, scratch: []mut u8) -> (done: bool) ! failure =
+    done = false
+    host.errors.used[0] = 0
+    host.trace.used[0] = 0
+    (problem, tree) := try read_message(host.memory, nodes, strings, body, scratch)
+    m := addr tree
+    if lenof problem > 0 then
+        try rpc_error(host, m, data.unknown, 32700, problem)
+        return
+    elsif data.kind_of(m, 0) <> data.record then
+        try rpc_error(host, m, data.unknown, 32600, "a message is an object")
+        return
+    end if
+    id := member(m, 0, "id")
+    key := member(m, 0, "method")
+    method := word_at(m, key)
+    params := member(m, 0, "params")
+    if not modules.same(property(m, 0, "jsonrpc"), "2.0") or (id <> data.unknown and
+      not has_kind(m, id, data.text) and not integer_id(m, id)) then
+        try rpc_error(host, m, id, 32600, "not a JSON-RPC 2.0 message")
+    elsif not has_kind(m, key, data.text) then
+        if id == data.unknown then try rpc_error(host, m, id, 32600, "a message has no method") end if
+    elsif id <> data.unknown then
+        handle_request(host, r, e, m, id, method, params) else (reason)
+            if reason == channel_failure then
+                host.errors.used[0] = 0
+                try hosted.append(host.errors, "refine lsp: internal compiler defect answering ")
+                try hosted.append(host.errors, method)
+                try hosted.append(host.errors, ": the host refused a write")
+                host.channel.log(host.errors.bytes[0..<host.errors.used[0]]) else (err) _ = err end
+                fail reason
+            end if
+            try rpc_error(host, m, id, 32603, "refine: internal compiler defect")
+        end
+    elsif modules.same(method, "exit") then
+        done = true
+        return
+    elsif e.started then
+        notify_editor(host, e, m, method, params, scratch) else (reason)
+            fail reason when reason == channel_failure
+            host.output.used[0] = 0
+            try tell_editor(host, false, "refine: the editor workspace is full; close a document and retry")
+        end
+    end if
+end handle_frame

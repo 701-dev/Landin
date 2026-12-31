@@ -195,8 +195,17 @@ open_document: (e: editor, uri: []u8, s: []u8, version: i64) -> (id: usize) ! fa
     d.standalone = e.folders == 0 or n == 0
     if n == 0 then
         try hosted.append(e.held, "/.landin-untitled/")
-        size := (url.encode(uri, e.held.bytes[e.held.used[0]..<lenof e.held.bytes]) else begin fail syntax.no_room end)
-        e.held.used[0] += size
+        --  This private name also orders publications. Match the
+        --  bootstrap's byte spelling, including literal underscores.
+        hex: []u8 = "0123456789ABCDEF"
+        for c, i in uri do
+            if (letter(c) and c <> 95) or (c >= 48 and c <= 57) or c == 45 then
+                try hosted.append(e.held, uri[i..<i + 1])
+            else
+                escaped: [3]u8 = [95, hex[usize(c) / 16], hex[usize(c) % 16]]
+                try hosted.append(e.held, escaped)
+            end if
+        end for
         try hosted.append(e.held, ".ldn")
     else e.held.used[0] += n end if
     d.path = (first: start, limit: e.held.used[0])

@@ -4,16 +4,43 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'compiler/tests/server'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 import lane_refine  # noqa: E402
 import native_session as sessions  # noqa: E402
+
+
+def idle(exe, chunks):
+    """Keep stdin open until each post-shutdown edit has been published."""
+    output = b''
+    with subprocess.Popen([exe, 'lsp', '--stdio'], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        try:
+            for index, chunk in enumerate(chunks[:-1], 1):
+                process.stdin.write(chunk)
+                process.stdin.flush()
+                deadline = time.monotonic() + sessions.SECONDS
+                while output.count(b'"method":"textDocument/publishDiagnostics"') < index:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([process.stdout], [], [], remaining)[0]:
+                        raise TimeoutError(f'{exe} did not publish edit {index} while idle')
+                    part = os.read(process.stdout.fileno(), 65536)
+                    if not part:
+                        raise EOFError(f'{exe} exited before publication {index}')
+                    output += part
+            rest, errors = process.communicate(chunks[-1], timeout=sessions.SECONDS)
+            return process.returncode, output + rest, errors
+        finally:
+            if process.poll() is None:
+                process.kill()
 
 
 def channels(refine, driver):
@@ -23,13 +50,53 @@ def channels(refine, driver):
     leave = sessions.framed('{"jsonrpc":"2.0","method":"exit"}')
     malformed = b''.join(map(sessions.framed, ['', 'xxx', '{"a":]', '[]', '{} {}']))
 
-    def document(source):
-        item = dict(uri='untitled:test', version=1, text=source)
-        notification = dict(jsonrpc='2.0', method='textDocument/didOpen',
-                            params=dict(textDocument=item))
-        return hello + sessions.framed(json.dumps(notification)) + shutdown + leave
+    def frame(method, params, **fields):
+        return sessions.framed(json.dumps(dict(jsonrpc='2.0', method=method, params=params, **fields)))
 
+    def opened(source, version=1, uri='untitled:test'):
+        return frame('textDocument/didOpen', dict(textDocument=dict(uri=uri, version=version, text=source)))
+
+    def document(source):
+        return hello + opened(source) + shutdown + leave
+
+    def request(number, value):
+        return sessions.framed('{"jsonrpc":"2.0","id":%s,"method":"nope","params":{"a":%s}}'
+                               % (number, value))
+
+    numbers = ['9007199254740991', '-9007199254740991', '9007199254740992',
+               '-9007199254740993', '123456789012345678901234567890', '1e400', '1.0', '-0']
+    end = shutdown + leave
+    uri = 'untitled:test'
+    bad = 'x: u8 = y\n'
+    change = frame('textDocument/didChange', dict(textDocument=dict(uri=uri, version=2),
+                                                  contentChanges=[dict(text='x: u8 = z\n')]))
+    start = dict(line=0, character=1)
+    ranges = [{}, dict(range=dict(start=start)),
+              dict(range=dict(start=start, end=dict(line=0, character=0)))]
+    actions = b''.join(frame('textDocument/codeAction', dict(textDocument=dict(uri=uri), **params),
+                             id=i) for i, params in enumerate(ranges, 2))
+    root = 'file:///workspace'
+    directory = root + '/app/'
     probes = [
+        ('duplicate method and id', sessions.framed('{"jsonrpc":"2.0","id":1,"id":2,'
+                                                    '"method":"a","method":"b"}') + hello + end, 0),
+        ('duplicate decoded key', hello + sessions.framed(
+            '{"jsonrpc":"2.0","id":2,"method":"nope","params":{"a":1,"\\u0061":2}}') + end, 0),
+        ('number tokens', hello + b''.join(request(i, v) for i, v in enumerate(numbers, 2)) + end, 0),
+        ('numeric ids', hello + b''.join(request(v, 0) for v in numbers) + end, 0),
+        ('large version', hello + opened(bad, 2**53) + end, 0),
+        ('depth boundary', hello + b''.join(sessions.framed('[' * n + ']' * n)
+                                            for n in (64, 65, 128, 300, 5000)) + end, 0),
+        ('many nodes', hello + request(2, '[' + '0,' * 140000 + '0]') + end, 0),
+        ('invalid code action ranges', hello + opened(bad) + actions + end, 0),
+        ('idle after shutdown', (hello + shutdown + opened(bad), change, leave), 0),
+        ('untitled publication order', frame('initialize', dict(rootUri=root), id=0)
+         + opened('x', uri=directory) + opened(bad, uri=directory + '../app/main.ldn') + end, 0),
+        ('header tab', b'Content-Length:\t2\r\n\r\n{}', 1),
+        ('unterminated long header', b'x' * 4097, 1),
+        ('invalid charset', b'Content-Type: application/vscode-jsonrpc; charset=\xff\r\n' + hello, 1),
+        ('opaque extension', b'Content-Type: application/vscode-jsonrpc; charset=utf-8; x=\xff\r\n'
+         + hello + end, 0),
         ('large snapshot', document(' ' * 1_100_000), 0),
         ('shared return source', document('borrow: type = concept (t: type) '
                                           'get: (source: ptr t) -> (a, b: ptr t from missing) '
@@ -58,6 +125,9 @@ def channels(refine, driver):
             for name, payload, expected in probes:
                 answers = []
                 for exe in (refine, driver):
+                    if isinstance(payload, tuple):
+                        answers.append(idle(exe, payload))
+                        continue
                     reply = subprocess.run(
                         [exe, 'lsp', '--stdio'], input=payload,
                         stdin=directory if payload is None else None,
