@@ -138,6 +138,13 @@ def compare(refine, prefix, out):
             [sys.executable, HERE / f'{name}_cases.py', '--refine', refine, '--driver', driver,
              '--installed', work / 'pairs'], cwd=ROOT, check=True))
     run('bindings', lambda work: bindings_cases.compare(refine, tools / 'refine-bindings', work))
+    # The generator's own checks need the matching compiler, including
+    # the feature assertions in the base and hard-float Cortex-M peers.
+    for label, exe in [('ada', refine), ('landin', driver)]:
+        run('calling-convention-' + label, lambda work: subprocess.run(
+            [sys.executable, ROOT / 'bindings/test.py', '--refine', exe,
+             'GeneratorTests.test_cortex_bindings_refuse_a_program_of_the_other_convention'],
+            cwd=ROOT, check=True))
     run('site', lambda work: site_cases.compare(refine, driver, tools / 'refine-site', work))
     run('server', lambda work: require(server_cases.compare(refine, driver, prefix / LIB) == 0,
                                        'language server'))

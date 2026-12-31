@@ -117,7 +117,9 @@ select_unit: (fs: host, names: scanning.table, g: graph, source: usize, item: sy
         end if
         prior: usize = g.used[0].units
         id = try enqueue(g, path, chosen)
-        if id > prior and shadow then
+        -- Only a written import can be shadowed. The implicit startup
+        -- request has no source or label to which a warning could attach.
+        if id > prior and shadow and source <> 0 then
             try complain(g, 16, source, item)
         end if
     end if
