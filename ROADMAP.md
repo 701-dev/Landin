@@ -6821,7 +6821,7 @@ Ada remains in production. Gate 52928141104 passed.
 
 ### R37.375 — Language server
 
-Status: planned
+Status: active
 Depends on: R37.374
 
 Port lsp, including transport, editor snapshots, project loading,
