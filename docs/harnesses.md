@@ -63,7 +63,7 @@ ROADMAP_MANAGER=1 claude
 
 The Claude Code hook does not print the manager's brief. Run
 `python3 scripts/manager.py brief` after a restart or compaction.
-For handover under Paseo use `manager.py handoff FILE --launch`.
+For handover follow the [Paseo instructions](#paseo).
 
 ## Codex
 
@@ -157,20 +157,27 @@ Then call `subscribe_agent ID`. Check `paseo inspect ID` for placement
 and status. Read the last activity and saved report of any agent already
 settled when you subscribed. End the turn for notifications, or use
 `paseo wait ID --timeout S` within a turn. Without notifications use
-`manager.py wait`. After an in-place reset, repeat the subscription and
-status checks.
+`manager.py wait`. After a reset that loses subscriptions, repeat
+the subscription and status checks.
 
 Run one managed clone per daemon because archive commands select by label
 across the daemon. Start the first manager detached in the main checkout
 with `--env ROADMAP_MANAGER=1 --label landin-role=manager
 --label landin-manager-generation=1`. Run `python3 scripts/manager.py begin`
-there and follow the `roadmap-manager` skill. Each generation uses
-`create_heartbeat` to check `manager.py status`. After 15 minutes pending,
-the outgoing holder can retry or cancel the handover.
+there and follow the `roadmap-manager` skill. Use `create_heartbeat` once per
+manager agent to check `manager.py status`.
 
-Set `[manager] launch` as in `process.local.toml.example`.
+Prefer `paseo-respawn`'s `respawn` tool when available. It rotates the
+provider session under the same agent ID, keeping subscriptions, pending
+work, heartbeats and question ownership. Follow the
+[skill's handover rule](../.agents/skills/roadmap-manager/SKILL.md#handing-over)
+for the handoff and the event count across rotations.
+
+Without session rotation, set `[manager] launch` as in
+`process.local.toml.example`.
 `manager.py handoff FILE --launch` starts a successor. End the outgoing
-turn immediately. The successor follows the brief and claims with
+turn immediately. After 15 minutes pending, the outgoing holder can retry
+or cancel the handover. The successor follows the brief and claims with
 `manager.py started --token TOKEN`. A retry shares that token. Cancellation
 invalidates it and force-archives the cancelled generation's agents.
 If listing or archiving fails, repeat `handoff --cancel`. The claim
