@@ -3675,7 +3675,53 @@ out=$(mktemp -d)
 python3 compiler/landin/installed_cases.py --refine "$refine" "$out/pairs"
 python3 devices/test.py --refine "$out/pairs/relocated installation/bin/refine" \
     --offline ToyGoldens PublicationSafety Regeneration
+python3 bindings/test.py --refine "$out/pairs/relocated installation/bin/refine"
 ```
+
+At `c6a242676` the installed comparison verified all 495 files on
+Linux x86-64. The build recorded a pending register note. Both
+compilers reported the same revision and source digest. The following
+pairs passed with the relocated tools.
+
+| comparison | pairs |
+|---|---:|
+| driver, including emitted products and execution | 161 |
+| installed and contributed commands | 229 |
+| formatting and repairs | 743 |
+| project commands | 89 |
+| tests | 66 |
+| documentation | 75 |
+| bindings | 65 |
+| SVD | 82 |
+| site lookup | 154 |
+| editor sessions and additional channel checks | 59 and 29 |
+| debugger CLI and channels, then session transcripts | 27 and 26 |
+
+A clean build at `c5ddfa7ca` had the same Landin and bootstrap source
+digests. It passed the 495 file checks and all 229 installed and
+contributed command pairs. Packaging that build twice gave identical
+archives with SHA-256
+`997f5144b1166e1ff321f4f688c355a456bd631b078e73cbd76c8d7c65aa09f5`.
+
+The project comparison checks all nine executions and the global
+definitions of the images. Eight images matched byte for byte. The
+[starter](#projects-and-package-resolution) still differs. Among the
+sized symbols only `misused` changes size, from 268 bytes to 256.
+The comparison now checks those sizes and rejects any further change
+in symbol names, kinds or sizes.
+
+The installed library and a checkout supplied as a project root can
+both contain a module. Only written imports receive L0016. The driver
+keeps warnings on dependencies until after entry diagnostics, including
+when checking fails. For a misspelt import directly below a root,
+the directory lookup keeps the separator before the suggested name.
+
+The installed commands also passed 8 device tests and 79 bindings
+tests. The generated Cortex-M bindings check their calling convention
+with `compiler.assert`. The driver now reads the imported description's
+float unit before evaluating those assertions. Both compilers accepted
+the base bindings without a float unit and the hardware floating-point
+bindings with the AN500 description. Each refused the other pairing.
 
 The SVD process serves one invocation. Its fixed workspaces include
 256 MiB for retained input and generated text, 524,287 XML elements,

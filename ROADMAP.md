@@ -6907,7 +6907,7 @@ supplies the installed command. Gate 52987318807 passed.
 
 ### R37.379 — SVD generation and installed command parity
 
-Status: active
+Status: complete
 Depends on: R37.378
 
 Port the SVD command, then package the independent compiler, library,
@@ -6919,6 +6919,15 @@ policy failures, cancellation and rollback with Ada. Verify the packaged
 contents and identities, installed library lookup and contributed commands
 after relocation. Require passing CLI, artifact, editor and debugger
 session comparisons for all command ports before R37.38.
+
+Done: The [relocated installation](roadmap/inputs/backends.md#svd-generation-and-installed-commands)
+contains the Landin driver and all four Landin tools. All command
+comparisons passed on Linux x86-64, including 82 SVD pairs. New output
+directories pass separation checks and cancellation retains its report
+through rollback. Import suggestions retain the root separator.
+Dependency warnings follow entry diagnostics and skip implicit startup. Binding
+guards now see the device's float unit. The known starter image
+difference remains. Ada still supplies the distributed commands.
 
 ### R37.38 — Internal test and oracle parity
 
