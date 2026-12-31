@@ -21,7 +21,7 @@ follow: (inout s: search, logical: []u8, library: bool) -> none ! failure =
     if library and s.library <> 0 then
         index := try candidate(s, s.library, logical)
         return when index == 0 or s.entries[index - 1].kind == modules.denied
-        _ = try collect(s, index, false)
+        _ = try collect(s, index, false, modules.same(logical, s.tests_of))
         for i in usize(0)..<lenof s.roots do
             break when s.roots[i] == s.library
             _ = try candidate(s, s.roots[i], logical)
@@ -35,7 +35,7 @@ follow: (inout s: search, logical: []u8, library: bool) -> none ! failure =
                     return when not rival
                     continue
                 end if
-                return when try collect(s, index, rival)
+                return when try collect(s, index, rival, modules.same(logical, s.tests_of))
                 rival = true
             end if
         end for

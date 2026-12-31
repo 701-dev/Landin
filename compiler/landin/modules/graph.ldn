@@ -8,6 +8,13 @@ public directory: usize = 1
 public denied: usize = 2
 public regular: usize = 3
 public unreadable: usize = 4
+--  Only the driver collecting the selected module may admit a test file.
+public test_file: usize = 5
+
+public test_source: (leaf: []u8) -> (yes: bool) =
+    n := lenof leaf
+    yes = n > 9 and same(leaf[n - 9..<n], "_test.ldn")
+end test_source
 
 public entry: type = struct
     kind: usize
@@ -136,7 +143,7 @@ end lookup
 
 --  The prefix comparison includes the separator, and only direct
 --  children count. A subdirectory named like a source is still a directory.
-child: (parent: []u8, path: []u8) -> (yes: bool) =
+child: (parent: []u8, path: []u8, tests: bool) -> (yes: bool) =
     yes = false
     mut i: usize = lenof parent
     return when i == 0 or i >= lenof path
@@ -151,11 +158,7 @@ child: (parent: []u8, path: []u8) -> (yes: bool) =
     ext: []u8 = path[suffix..<n]
     valid: bool = same(ext, ".ldn")
     return when not valid
-    if i + 9 < n then
-        test_at: usize = n - 9
-        ending: []u8 = path[test_at..<n]
-        return when same(ending, "_test.ldn")
-    end if
+    return when not tests and test_source(path[i..<n])
     while i < suffix do
         return when path[i] == 47
         inc i
@@ -169,14 +172,14 @@ holds_source: (fs: host, names: scanning.table, path: usize) -> (yes: bool) ! sc
     yes = true
     while i < lenof fs.entries do
         e: entry = fs.entries[i]
-        return when e.kind >= regular and try child_path(names, parent, e.path)
+        return when e.kind >= regular and try child_path(names, parent, e)
         inc i
     end while
     yes = false
 end holds_source
 
-child_path: (names: scanning.table, parent: []u8, path: usize) -> (yes: bool) ! scanning.absent =
-    yes = child(parent, try scanning.spelling(names, path))
+child_path: (names: scanning.table, parent: []u8, e: entry) -> (yes: bool) ! scanning.absent =
+    yes = child(parent, try scanning.spelling(names, e.path), e.kind == test_file)
 end child_path
 
 enqueue: (g: graph, logical: usize, folder: entry) -> (id: usize) ! syntax.no_room =
@@ -225,7 +228,7 @@ list_sources: (fs: host, names: scanning.table, g: graph, owner: usize) -> none 
     while i < lenof fs.entries do
         e: entry = fs.entries[i]
         if e.kind >= regular and (if explicit then e.snapshot > 0 and e.snapshot <= folder.snapshot
-                                  else try child_path(names, parent, e.path) end if) then
+                                  else try child_path(names, parent, e) end if) then
             if e.kind == unreadable then
                 try complain(g, 3, 0, missing)
             else

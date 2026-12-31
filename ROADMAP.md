@@ -6770,7 +6770,7 @@ Gate 52895868074 passed.
 
 ### R37.373 — Module and project tests
 
-Status: planned
+Status: complete
 Depends on: R37.372
 
 Port test, including discovery, generated entry points, filters, profiles,
@@ -6779,6 +6779,18 @@ cross runners and private program directories.
 Exit evidence: compare listed tests and their order, results, diagnostics,
 status, runner arguments and cleanup against Ada for standalone modules
 and projects, including no matches, failed tests and cancellation.
+
+Done: The [independent driver](roadmap/inputs/backends.md#module-and-project-tests)
+lists and runs standalone and project tests. It keeps generated sources
+in memory, excludes virtual paths from native publication checks and
+resolves test operands before checking compiler roots. Compilation
+reports keep their labels and edits. Unreadable sources no longer
+discard other diagnostics or their status. Runner failures follow
+compilation reports. The driver uses tested `core/text/paths` operations
+and matches Ada's parent selection. All 66 pairs matched Ada, including
+profiles, filters, failures, runner arguments and cleanup after
+cancellation. Linux Arm64 ran under QEMU.
+The Cortex-M0 runner was scripted. Ada remains in production.
 
 ### R37.374 — Project documentation
 

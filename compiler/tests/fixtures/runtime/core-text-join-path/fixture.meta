@@ -1,6 +1,6 @@
 class: runtime
 profiles: standard
-summary: paths.join reduces slash-separated paths lexically, preserves relative parents, stops at the root and refuses a short buffer
+summary: paths joins and splits slash-separated paths, preserves spelling on request and refuses short buffers
 program: main.ldn
 root: ../../../../..
 status: 42

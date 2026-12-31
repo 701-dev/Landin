@@ -417,6 +417,9 @@ into, that conforms to `reader`, `writer`, `files`, `directories` and
 For slash-separated byte paths, import `core/text/paths`. Pass a base,
 a child and a separate output buffer to `paths.join`. It reduces dot
 segments without consulting the filesystem and returns the byte count.
+Use `paths.child` with the same arguments to preserve dot segments.
+`paths.parent` takes the directory part and `paths.trimmed` strips
+leading `./` pairs and trailing slashes.
 
 For repeated byte offsets, import `core/text/locations`. Pass the bytes
 and a mutable slice of `usize` to `locations.index_lines`. Keep the bytes

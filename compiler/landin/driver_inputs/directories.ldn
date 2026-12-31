@@ -7,7 +7,7 @@ import core/text/scanning
 source_name: (name: []u8) -> (yes: bool) =
     n := lenof name
     yes = n > 4 and modules.same(name[n - 4..<n], ".ldn")
-      and (n <= 9 or not modules.same(name[n - 9..<n], "_test.ldn"))
+      and not modules.test_source(name)
 end source_name
 
 joined: (names: scanning.table, parent: usize, leaf: []u8) -> (id: usize) ! failure =
@@ -105,7 +105,7 @@ end candidate
 
 --  For an empty first match the loader needs evidence of a source
 --  under a later root (L0532), but never its bytes or its imports.
-collect: (inout s: search, index: usize, rival: bool) -> (found: bool) ! failure =
+collect: (inout s: search, index: usize, rival: bool, tests: bool) -> (found: bool) ! failure =
     item := s.entries[index - 1]
     found = false
     for i in usize(0)..<s.count do
@@ -129,7 +129,8 @@ collect: (inout s: search, index: usize, rival: bool) -> (found: bool) ! failure
         fail syntax.no_room when stop == r.size
         leaf := s.listing[i..<stop]
         i = stop + 1
-        continue when not source_name(leaf)
+        test := tests and modules.test_source(leaf)
+        continue when not test and not source_name(leaf)
         key := try joined(s.names, item.path, leaf)
         name := try scanning.spelling(s.names, key)
         dir := files.ask(s.fs, files.directory, name)
@@ -143,6 +144,7 @@ collect: (inout s: search, index: usize, rival: bool) -> (found: bool) ! failure
             return
         end if
         try read_source(s, key)
+        if test then s.entries[s.count - 1].kind = modules.test_file end if
     end while
     s.folders[index - 1].populated = found
 end collect

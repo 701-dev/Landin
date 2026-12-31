@@ -1573,10 +1573,21 @@ slash on the child leaves the base in place. The join skips empty and
 leading parents on a relative path, stops at the root on an absolute
 path and writes `.` for an empty result. It never follows links.
 
+To keep the spelling, call `n := try paths.child(base, name, buffer)`.
+It inserts a slash unless the base ends in one and copies the name as
+given. For example, `a/` and `../b` give `a/../b`. This preserves the
+route through a symbolic link. Use a separate buffer as for `join`.
+
+`paths.parent(path)` returns the part before the last slash, `/` for a
+name directly under the root and `.` for a bare name. A final slash ends
+an empty name, so the parent of `a/b/` is `a/b`. For display,
+`paths.trimmed(path)` removes trailing slashes and then leading `./`
+pairs. It leaves `/` and `.` intact. Neither operation needs a buffer.
+
 [Executable example](../compiler/tests/fixtures/runtime/core-text-join-path/main.ldn)
 
-The example checks relative and absolute paths, exact fits and a buffer
-one byte short.
+The example checks relative and absolute paths, spelling, directory
+parts, exact fits and short buffers.
 
 ## core/text/scanning
 

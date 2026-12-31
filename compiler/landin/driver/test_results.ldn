@@ -1,0 +1,237 @@
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/projects
+import compiler/landin/syntax
+import core/mem
+import core/text
+import core/text/paths
+import strings/hex
+
+--  Only the caller rows may be present. Their file ids need not be
+--  consecutive or in source order. Decode the byte spelling, even when
+--  it is not UTF-8.
+test_paths: (host: projects.host, program: []u8, library: []u8, names: []mut []u8) -> none ! failure =
+    mut bytes: [1048576]u8 = zeroed
+    mut path: [8192]u8 = zeroed
+    r := host.fs.request(files.snapshot, try projects.cat([program, ".sources.json"]), "", 0, bytes)
+    fail syntax.no_room when r.status == files.exhausted
+    return when r.status <> files.ok
+    mut at: usize = 0
+    prefix: []u8 = "/landin-library/"
+    while at < r.size do
+        stop := line_end(bytes[0..<r.size], at)
+        line := bytes[at..<stop]
+        at = stop + 1
+        key := text.find_bytes(line, "\"file_id\": ") else begin continue end
+        first := text.offset(key) + 11
+        id := text.parse_usize(line[first..<first + mem.find(line[first..<lenof line], 44)]) else begin continue end
+        continue when id == 0
+        fail syntax.no_room when id > lenof names
+        start := text.find_bytes(line, "\"path_hex\":\"") else begin continue end
+        i := text.offset(start) + 12
+        n := hex.decode(line[i..<i + mem.find(line[i..<lenof line], 34)], path) else begin continue end
+        raw := path[0..<n]
+        if lenof library > 0 and begins(raw, prefix) then
+            names[id - 1] = try projects.child_path(library, raw[lenof prefix..<n])
+        else
+            names[id - 1] = try projects.cat([paths.trimmed(raw)])
+        end if
+    end while
+end test_paths
+
+test_number: (s: []u8) -> (n: usize) =
+    n = 1000000000
+    return when lenof s == 0 or lenof s > 9
+    n = text.parse_usize(s) else 1000000000
+end test_number
+
+test_field: (s: []u8, inout at: usize) -> (word: []u8 from s) =
+    word = ""
+    return when at >= lenof s
+    stop := at + mem.find(s[at..<lenof s], 32)
+    return when stop == lenof s
+    word = s[at..<stop]
+    at = stop + 1
+end test_field
+
+test_prefix: []u8 = "@landin-test "
+
+--  A marker may immediately follow ordinary output with no newline.
+--  Treat it as data unless the whole suffix is a valid record.
+record_start: (line: []u8, current: usize, total: usize) -> (at: usize) =
+    at = 0
+    while at < lenof line do
+        pos := text.find_bytes(line[at..<lenof line], test_prefix) else begin at = lenof line return end
+        at += text.offset(pos)
+        s := line[at + lenof test_prefix..<lenof line]
+        return when modules.same(s, "end")
+        return when begins(s, "run ") and test_number(s[4..<lenof s]) < total
+        return when begins(s, "done ") and current > 0 and test_number(s[5..<lenof s]) == current - 1
+        if begins(s, "fail ") then
+            mut i: usize = 5
+            return when test_number(test_field(s, i)) < 1000000000 and test_number(test_field(s, i)) < 1000000000
+                and test_number(test_field(s, i)) < 1000000000
+        end if
+        inc at
+    end while
+end record_start
+
+--  Each test has two lists of spans in the captured output. Render
+--  failures first, then the test's own output when requested.
+test_message: type = struct
+    first: usize
+    limit: usize
+    next: usize
+end test_message
+
+message_list: type = struct
+    first: usize
+    last: usize
+end message_list
+
+test_record: type = struct
+    verdict: usize
+    failures: message_list
+    output: message_list
+end test_record
+
+keep_message: (inout list: message_list, rows: []mut test_message, inout n: usize,
+               first: usize, limit: usize) -> none ! failure =
+    fail syntax.no_room when n == lenof rows
+    rows[n] = (first: first, limit: limit, next: 0)
+    inc n
+    if list.first == 0 then list.first = n else rows[list.last - 1].next = n end if
+    list.last = n
+end keep_message
+
+test_messages: (o: hosted.output, list: message_list, rows: []test_message, data: []u8, paths: [][]u8, failures: bool) -> none ! failure =
+    mut id := list.first
+    while id > 0 do
+        row := rows[id - 1]
+        id = row.next
+        s := data[row.first..<row.limit]
+        if failures then
+            mut at: usize = 5
+            file := test_number(test_field(s, at))
+            line := test_field(s, at)
+            column := test_field(s, at)
+            try hosted.append(o, "    ")
+            if file > 0 then
+                if file <= lenof paths and lenof paths[file - 1] > 0 then try hosted.append(o, paths[file - 1])
+                else try projects.say(o, ["file ", try projects.number(file)]) end if
+                try projects.say(o, [":", line, ":", column, ": "])
+            end if
+            try projects.say(o, [s[at..<lenof s], "\n"])
+        else try projects.say(o, ["    | ", s, "\n"]) end if
+    end while
+end test_messages
+
+hosted_results: (o: hosted.output, logical: []u8, tests: []test_case, paths: [][]u8, data: []u8,
+                 ran: processes.result, verbose: bool) -> (status: i32) ! failure =
+    mut records: [32769]test_record = zeroed
+    mut rows: [131072]test_message = zeroed
+    mut used: usize = 0
+    mut current: usize = 0
+    mut ended := false
+    mut reason: []u8 = ""
+    if ran.ended == processes.signaled then reason = "a signal ended it"
+    elsif ran.ended == processes.timed_out then reason = "it ran past the time limit and was stopped"
+    elsif ran.code > 1 then reason = try projects.cat(["it exited with status ", try projects.number(usize(ran.code))]) end if
+    mut at: usize = 0
+    while at < lenof data do
+        stop := line_end(data, at)
+        marker := at + record_start(data[at..<stop], current, lenof tests)
+        if marker > at or (at == stop and current > 0) then
+            try keep_message(records[current].output, rows, used, at, marker)
+        end if
+        at = stop + 1
+        continue when marker == stop
+        first := marker + lenof test_prefix
+        s := data[first..<stop]
+        if begins(s, "run ") then
+            current = test_number(s[4..<lenof s]) + 1
+            records[current].verdict = 3
+        elsif begins(s, "fail ") and current > 0 then
+            try keep_message(records[current].failures, rows, used, first, stop)
+        elsif begins(s, "done ") then
+            records[current].verdict = if records[current].failures.first == 0 then 1 else 2 end if
+            current = 0
+        elsif modules.same(s, "end") then ended = true end if
+    end while
+    labels: [4][]u8 = ["not run", "ok", "FAILED", "STOPPED"]
+    mut count: [4]usize = zeroed
+    for i in usize(0)..<lenof tests do
+        rec := records[i + 1]
+        inc count[rec.verdict]
+        try projects.say(o, [logical, ": ", tests[i].name, ": ", labels[rec.verdict], "\n"])
+        try test_messages(o, rec.failures, rows, data, paths, true)
+        if rec.verdict == 3 then try projects.say(o, ["    the program stopped in this test: ", reason, "\n"]) end if
+        if verbose or rec.verdict >= 2 then try test_messages(o, rec.output, rows, data, paths, false) end if
+    end for
+    if records[0].output.first > 0 and (verbose or not ended or lenof reason > 0) then
+        try projects.say(o, [logical, ": written outside any test:\n"])
+        try test_messages(o, records[0].output, rows, data, paths, false)
+    end if
+    if not ended and count[3] == 0 then
+        try projects.say(o, [logical, ": the program ended before its tests did: ", if lenof reason == 0 then "it exited" else reason end if, "\n"])
+    end if
+    try projects.say(o, [logical, ": ", try projects.number(count[1]), " passed"])
+    if count[2] > 0 then try projects.say(o, [", ", try projects.number(count[2]), " failed"]) end if
+    if count[3] > 0 then try projects.say(o, [", ", try projects.number(count[3]), " stopped"]) end if
+    if count[0] > 0 then try projects.say(o, [", ", try projects.number(count[0]), " not run"]) end if
+    try hosted.append(o, "\n")
+    status = 1
+    return when not ended or lenof reason > 0 or count[1] <> lenof tests
+    if ran.code == 1 then
+        try projects.say(o, [logical, ": the program exited with status 1, a failed test, which its report lines do not show\n"])
+    else status = 0 end if
+end hosted_results
+
+run_tests: (host: projects.host, logical: []u8, tests: []test_case, opts: test_options, program: []u8) -> (status: i32) ! failure =
+    mut paths: [source_capacity][]u8 = [of ""]
+    if not opts.firmware then try test_paths(host, program, opts.library, paths) end if
+    mut words: [8192][]u8 = [of ""]
+    mut count: usize = 0
+    runner := opts.runner
+    mut at: usize = 0
+    while at < lenof runner do
+        stop := at + mem.find(runner[at..<lenof runner], 32)
+        if stop > at then
+            fail syntax.no_room when count + 1 == lenof words
+            words[count] = runner[at..<stop]
+            inc count
+        end if
+        at = stop + 1
+    end while
+    words[count] = program
+    mut output: [4194304]u8 = zeroed
+    ran := host.tools.run(processes.tool(words[0], words[1..<count + 1]), output, [])
+    data := output[0..<ran.size]
+    status = 1
+    if ran.status <> processes.ok then
+        try projects.say(host.errors, ["error[L0002]: the test program could not be run: ", data, "\n"])
+        return
+    end if
+    o := host.output
+    if not opts.firmware then
+        status = try hosted_results(o, logical, tests, paths, data, ran, opts.verbose)
+        return
+    end if
+    try projects.say(o, [logical, ": ", try test_count(lenof tests), " ran under ", runner, ", which "])
+    if ran.ended == processes.signaled then try hosted.append(o, "a signal ended")
+    elsif ran.ended == processes.timed_out then try hosted.append(o, "ran past the time limit")
+    else
+        try projects.say(o, ["exited with status ", try projects.number(usize(ran.code))])
+        if ran.code == 0 then status = 0 end if
+    end if
+    if status == 0 then try hosted.append(o, ": every check held\n")
+    else try hosted.append(o, ": a check failed, which stops firmware at its call site, or the program stopped\n") end if
+    at = 0
+    while (opts.verbose or status <> 0) and at < lenof data do
+        stop := line_end(data, at)
+        try projects.say(o, ["    | ", data[at..<stop], "\n"])
+        at = stop + 1
+    end while
+end run_tests

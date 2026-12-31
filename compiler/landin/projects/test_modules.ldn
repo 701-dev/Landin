@@ -1,0 +1,123 @@
+import compiler/landin/files
+import compiler/landin/modules
+import core/mem
+import core/text/paths
+
+public tested: type = struct
+    dir: []u8
+    logical: []u8
+    root: []u8
+end tested
+
+below_root: (dir: []u8, base: []u8) -> (path: []u8 from dir) =
+    path = "/"
+    if modules.same(dir, base) then path = ""
+    elsif lenof dir > lenof base and starts(dir, base) and dir[lenof base] == 47 then path = dir[lenof base + 1..<lenof dir]
+    elsif modules.same(base, ".") and lenof dir > 0 and dir[0] <> 47 and not starts(dir, "..") then path = dir end if
+end below_root
+
+same_directory: (h: host, a: []u8, b: []u8) -> (yes: bool) =
+    r := h.fs.request(files.same_file, a, b, 0, [])
+    yes = r.flag
+end same_directory
+
+--  Ask every mapping before falling back to an ordinary root. A path
+--  through a symlink can bypass the package directory altogether.
+package_module: (h: host, dir: []u8, roots: [][]u8) -> (logical: []u8) ! failure =
+    logical = ""
+    for pass in usize(0)..<3 do
+        for root in roots do
+            m := modules.mapped(root, "")
+            continue when m.directory == 0
+            name := root[0..<m.directory - 1]
+            base := paths.trimmed(root[m.directory..<lenof root])
+            if pass == 0 then
+                below := below_root(dir, base)
+                if lenof below == 0 then logical = try cat([name]) return end if
+                if modules.import_path(below) then logical = try cat([name, "/", below]) return end if
+            elsif pass == 1 then
+                whole := try joined(if starts(dir, "/") then "/" else "." end if, dir)
+                continue when not modules.same(whole, dir) and not same_directory(h, whole, dir)
+                mut here := whole
+                for step in usize(0)..<64 do
+                    if predicate(h, files.directory, here) and same_directory(h, here, base) then
+                        below := below_root(whole, here)
+                        if lenof below == 0 then logical = try cat([name]) return end if
+                        if modules.import_path(below) then logical = try cat([name, "/", below]) return end if
+                        break
+                    end if
+                    break when modules.among(here, "/ .")
+                    here = paths.parent(here)
+                end for
+            else
+                continue when lenof base == 0
+                for kind in usize(0)..<2 do
+                    items := try modules_in(h, base, name, kind == 0, true)
+                    for item in items do
+                        if same_directory(h, item.entry, dir) then logical = item.name return end if
+                    end for
+                end for
+            end if
+        end for
+    end for
+end package_module
+
+public resolve_test: (h: host, operand: []u8, roots: [][]u8, lib: []u8) -> (item: tested) ! failure =
+    raw := paths.trimmed(operand)
+    named := if starts(raw, "/") then try cat([raw]) else try joined(".", raw) end if
+    n := lenof named
+    source := n > 4 and modules.same(named[n - 4..<n], ".ldn") and not predicate(h, files.directory, named)
+    dir := if source then paths.parent(named) else named end if
+    item = (dir: dir, logical: "", root: "")
+    if not (lenof operand > 2 and starts(operand, "./")) and modules.import_path(dir) and modules.library_root(dir[0..<mem.find(dir, 47)]) then
+        if lenof lib == 0 then try bad(h, ["test of ", dir, " needs the library, and none was found beside refine; name it with --library=DIR"]) end if
+        item.dir = try child_path(lib, dir)
+        if not predicate(h, files.directory, item.dir) then try bad(h, ["the library at ", lib, " has no module ", dir]) end if
+        if source and not predicate(h, files.exists, try child_path(lib, named)) then
+            try bad(h, ["no file ", operand, ": the library's module ", dir, " holds no such file"])
+        end if
+        item.logical = dir
+        return
+    end if
+    if source and not predicate(h, files.exists, named) then
+        try bad(h, ["no file ", operand, ": name a module's directory, one of its files, or a library module such as core/vec"])
+    end if
+    if not predicate(h, files.directory, dir) then
+        if modules.import_path(dir) then
+            for root in roots do
+                m := modules.mapped(root, dir)
+                continue when not m.serves
+                base := paths.trimmed(root[m.directory..<lenof root])
+                under := if m.consumed == lenof dir then try cat([base]) else try child_path(base, dir[m.consumed..<lenof dir]) end if
+                continue when not predicate(h, files.directory, under)
+                item.dir = under
+                if m.directory == 0 then item.logical = try package_module(h, under, roots) end if
+                if lenof item.logical == 0 then item.logical = dir end if
+                return
+            end for
+        end if
+        try bad(h, ["no module at ", operand, ": name a module's directory, one of its files, an import path under a --root, or a library module such as core/vec"])
+    end if
+    item.logical = try package_module(h, dir, roots)
+    return when lenof item.logical > 0
+    for root in roots do
+        m := modules.mapped(root, "")
+        continue when m.directory > 0
+        below := below_root(dir, paths.trimmed(root))
+        if modules.import_path(below) then item.logical = below return end if
+    end for
+    last := dir[files.split(dir)..<lenof dir]
+    if modules.among(last, ". ..") then
+        cwd := try read(h, files.working_directory, "")
+        --  Match test's parent selection on the full spelling, even
+        --  when several leading .. segments survived the lexical join.
+        spelled := try child_path(cwd, dir)
+        item.dir = if modules.same(last, ".") then paths.parent(spelled)
+            else paths.parent(paths.parent(paths.parent(spelled))) end if
+    end if
+    item.logical = item.dir[files.split(item.dir)..<lenof item.dir]
+    if not modules.import_path(item.logical) then
+        try bad(h, ["the module directory ", operand, " is named ", item.logical, ", which no import can name; a module's directory is named as an import segment is, a lower-case letter followed by letters, digits and _ [1420]"])
+    end if
+    item.root = paths.parent(item.dir)
+end resolve_test

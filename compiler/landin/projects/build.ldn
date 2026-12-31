@@ -17,15 +17,38 @@ protect: (h: host, inout inputs: publication.inputs, path: []u8) -> none ! failu
     publication.protect(inputs, path, r.object) else begin fail syntax.no_room end
 end protect
 
-walk: (h: host, inout inputs: publication.inputs, owner: usize, dir: []u8, logical: []u8, depth: usize) -> none ! failure =
+--  A build protects all package inputs. Test discovery and the alias
+--  lookup for explicit operands need only the directory inventory.
+inventory: type = struct
+    base: []u8
+    building: bool
+    schedule: bool
+    tests: bool
+    aliases: bool
+end inventory
+
+walk_fault: (h: host, scan: inventory, parts: [][]u8) -> none ! failure =
+    if scan.aliases then
+        try say(h.errors, ["error[L0703]: "])
+        try say(h.errors, parts)
+        try say(h.errors, ["\n"])
+        fail reported
+    end if
+    try fault(h, "L0703", 0, 1, parts)
+end walk_fault
+
+walk: (h: host, inout inputs: publication.inputs, scan: inventory, dir: []u8, logical: []u8, depth: usize) -> none ! failure =
     inc visited
     if visited > 10000 or depth > 32 then
-        try fault(h, "L0703", 0, 1, ["the package in ", packages[owner].dir, " exceeds the directory limit at ", dir])
+        why := if depth > 32 then try cat([" has a module directory more than 32 levels deep, ", dir]) else " holds more than 10000 directories" end if
+        try walk_fault(h, scan, ["the package in ", scan.base, why, ", and a build reads no part of a package it cannot read whole; move what lies beyond into a package of its own, which this one needs"])
     end if
     mut listing: [131072]u8 = zeroed
     listed := h.fs.request(files.list, dir, "", 0, listing)
     if listed.status <> files.ok then
-        try fault(h, "L0703", 0, 1, ["the package in ", packages[owner].dir, " has a directory it cannot list, ", dir, " (its contents cannot be read), and a build reads no part of a package it cannot read whole; let the build list it, or move it out of the package"])
+        why: []u8 = if listed.status == files.missing then "it is not there"
+            elsif listed.status == files.not_directory then "it is not a directory" else "its contents cannot be read" end if
+        try walk_fault(h, scan, ["the package in ", scan.base, " has a directory it cannot list, ", dir, " (", why, "), and a build reads no part of a package it cannot read whole; let the build list it, or move it out of the package"])
     end if
     return when depth > 0 and predicate(h, files.exists, try joined(dir, "landin.package"))
     mut holds := false
@@ -39,10 +62,11 @@ walk: (h: host, inout inputs: publication.inputs, owner: usize, dir: []u8, logic
         continue when n <= 4 or not modules.same(leaf[n - 4..<n], ".ldn")
         path := try joined(dir, leaf)
         continue when predicate(h, files.directory, path)
-        try protect(h, inputs, path)
-        if n <= 9 or not modules.same(leaf[n - 9..<n], "_test.ldn") then holds = true end if
+        if scan.building then try protect(h, inputs, path) end if
+        if modules.test_source(leaf) == scan.tests then holds = true end if
     end while
-    if owner == 0 and packages[0].library and holds then
+    if scan.schedule and holds then
+        fail syntax.no_room when scheduled == lenof jobs
         jobs[scheduled] = (name: try cat([logical]), entry: try cat([dir]))
         inc scheduled
     end if
@@ -54,10 +78,31 @@ walk: (h: host, inout inputs: publication.inputs, owner: usize, dir: []u8, logic
         continue when not modules.import_path(leaf)
         child := try joined(dir, leaf)
         if predicate(h, files.directory, child) then
-            try walk(h, inputs, owner, child, try cat([logical, "/", leaf]), depth + 1)
+            try walk(h, inputs, scan, child, try cat([logical, "/", leaf]), depth + 1)
         end if
     end while
 end walk
+
+public modules_in: (h: host, base: []u8, name: []u8, tests: bool, aliases: bool) -> (items: []product) ! failure =
+    scheduled = 0
+    visited = 0
+    scan: inventory = (base: base, building: false, schedule: true, tests: tests, aliases: aliases)
+    mut unused: publication.inputs = (bytes: [], used: 0, starts: [], count: 0, identities: [], pairs: 0)
+    try walk(h, unused, scan, base, name, 0)
+    items = jobs[0..<scheduled]
+end modules_in
+
+public profile_runner: (profile: []u8) -> (command: []u8) ! syntax.no_room =
+    command = ""
+    return when count == 0 or lenof profile == 0
+    for i in packages[0].first..<packages[0].limit do
+        continue when not modules.same(word(i, 0), "runner") or not modules.same(word(rows[i].profile, 1), profile)
+        for k in usize(1)..<rows[i].count do
+            command = try cat([command, if k == 1 then "" else " " end if, word(i, k)])
+        end for
+        return
+    end for
+end profile_runner
 
 public plan: (h: host, inout inputs: publication.inputs) -> (items: []product) ! failure =
     scheduled = 0
@@ -81,7 +126,8 @@ public plan: (h: host, inout inputs: publication.inputs) -> (items: []product) !
     for i in usize(0)..<count do
         visited = 0
         try protect(h, inputs, packages[i].path)
-        try walk(h, inputs, i, packages[i].dir, packages[i].name, 0)
+        scan: inventory = (base: packages[i].dir, building: true, schedule: i == 0 and root.library, tests: false, aliases: false)
+        try walk(h, inputs, scan, packages[i].dir, packages[i].name, 0)
     end for
     try protect(h, inputs, lock_path)
     if scheduled == 0 then try bad(h, [root.name, " has no module to check: no directory of ", root.dir, " holds a .ldn source"]) end if

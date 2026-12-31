@@ -13,7 +13,7 @@ import core/text/scanning
 --  Enter the regular compiler after assembling one program's arguments.
 --  They are already expanded: do not reopen response files or reinterpret
 --  a literal @ in an operand. Keep the byte spans for attached -L paths.
-compile_product: (host: context, args: [][]u8, protected: publication.inputs) -> (status: i32) ! failure =
+compile_product: (host: context, args: [][]u8, protected: publication.inputs, tests_of: []u8) -> (status: i32) ! failure =
     mut bytes: [2097152]u8 = zeroed
     mut spans: [8192]sources.span = zeroed
     mut used: [1]usize = zeroed
@@ -25,7 +25,7 @@ compile_product: (host: context, args: [][]u8, protected: publication.inputs) ->
     end for
     mut no_inputs: [1]responses.input = zeroed
     expanded: responses.expansion = (bytes: o.bytes, arguments: spans[0..<lenof args], inputs: no_inputs[0..<0], count: lenof args, consumed: 0, problem: "", subject: zeroed)
-    status = try parse(host, args, args, expanded, protected, true)
+    status = try parse(host, args, args, expanded, protected, projects.size() > 0, tests_of)
 end compile_product
 
 project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, values: [][]u8,
@@ -52,10 +52,11 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
         fail bad_use when e == projects.misuse
         fail e
     end
-    return when not modules.same(cmd, "build")
+    testing := modules.same(cmd, "test")
+    return when not testing and not modules.same(cmd, "build")
     mut args: [8192][]u8 = [of ""]
     mut n: usize = 1
-    library := projects.library()
+    library := not testing and projects.library()
     args[0] = if library then "check" else "compile" end if
     for i in usize(0)..<lenof keys do
         continue when not modules.same(keys[i], "--root")
@@ -68,10 +69,13 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
         inc n
     end for
     mut defaults: [256][]u8 = [of ""]
-    settings := projects.settings(h, profile, keys, values, defaults) else (e)
-        fail bad_use when e == projects.misuse
-        fail e
-    end
+    mut settings: usize = 0
+    if projects.size() > 0 then
+        settings = projects.settings(h, profile, keys, values, defaults) else (e)
+            fail bad_use when e == projects.misuse
+            fail e
+        end
+    end if
     for arg in defaults[0..<settings] do
         continue when library and not accepts("check", arg[0..<mem.find(arg, 61)])
         fail syntax.no_room when n == lenof args
@@ -80,11 +84,15 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
     end for
     for i in usize(0)..<lenof keys do
         key := keys[i]
-        continue when modules.among(key, "--root --profile") or (library and not accepts("check", key))
+        continue when modules.among(key, "--root --profile --filter --list --runner") or (library and not accepts("check", key))
         fail syntax.no_room when n == lenof args
         args[n] = if lenof values[i] == 0 then key else try projects.cat([key, "=", values[i]]) end if
         inc n
     end for
+    if testing then
+        status = try test_command(host, h, operands, keys, values, args[1..<n], protected, verbose)
+        return
+    end if
     fail syntax.no_room when n + 4 > lenof args
     mut inputs := protected
     jobs := projects.plan(h, inputs) else (e)
@@ -118,7 +126,7 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
         end if
         args[stop] = "--"
         args[stop + 1] = job.entry
-        code := compile_product(host, args[0..<stop + 2], inputs) else (e)
+        code := compile_product(host, args[0..<stop + 2], inputs, "") else (e)
             if e == bad_use then 2 else 1 end if
         end
         if code > 0 then
@@ -147,7 +155,7 @@ package_imports: (host: context, cfg: modules.request, fs: modules.host, r: requ
     end for
     return when not mapped
     for j in usize(0)..<cfg.g.used[0].files do
-        owner := if r.project then try owner_of(cfg, cfg.g.files[j].owner) else projects.size() end if
+        owner := if r.project and (lenof r.tests_of == 0 or cfg.g.files[j].owner <> 1) then try owner_of(cfg, cfg.g.files[j].owner) else projects.size() end if
         t := cfg.store.trees[j]
         for k in usize(1)..t.imports do
             id := try syntax.slot(cfg.store, t, t.nodes, k)

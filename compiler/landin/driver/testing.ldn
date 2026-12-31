@@ -1,0 +1,205 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/projects
+import compiler/landin/publication
+import compiler/landin/syntax
+
+test_header: []u8 = "--  Written by refine test for one run, and never on disk.\n"
+
+test_entry: (logical: []u8, firmware: bool) -> (source: []u8) ! failure =
+    source = try projects.cat([test_header, if firmware then "" else "import core/io\n" end if,
+        "import core/test as refine_test_support\n", if firmware then "" else "import hosted/blocking\n" end if,
+        "import ", logical, " as refine_tests_under\n\nrefine_test_write: (line: []u8) -> none =\n",
+        if firmware then "    _ = line\nend refine_test_write\n\nrefine_test_main: () -> none =\n"
+        else "    host := blocking.new()\n    io.write(host, io.out(host), line) else none\nend refine_test_write\n\npublic main: () -> (code: i32) =\n" end if,
+        "    mut each := refine_test_support.start(refine_test_write, ", if firmware then "true" else "false" end if,
+        ")\n    refine_tests_under.refine_test_run(each)\n    ", if firmware then "_" else "code" end if,
+        " = refine_test_support.close(each)\nend ", if firmware then "refine_test_main" else "main" end if, "\n"])
+end test_entry
+
+test_hook: (tests: []test_case, o: hosted.output) -> none ! failure =
+    try projects.say(o, [test_header, "import core/test as refine_test_support\n\npublic refine_test_run: (inout each: refine_test_support.case) -> none =\n"])
+    if lenof tests == 0 then try hosted.append(o, "    _ = each\n") end if
+    for i in usize(0)..<lenof tests do
+        try projects.say(o, ["    refine_test_support.begin_test(each, ", try projects.number(i), ")\n    ", tests[i].name, "(each)"])
+        if tests[i].fallible then
+            try hosted.append(o, " else (problem)\n        _ = problem\n        refine_test_support.returned(each)\n    end")
+        end if
+        try hosted.append(o, "\n    refine_test_support.end_test(each)\n")
+    end for
+    try hosted.append(o, "end refine_test_run\n")
+end test_hook
+
+test_options: type = struct
+    labels: []mut diagnostics.site
+    recorded: []mut usize
+    args: [][]u8
+    roots: [][]u8
+    runner: []u8
+    target: []u8
+    library: []u8
+    verbose: bool
+    list: bool
+    firmware: bool
+end test_options
+
+test_count: (n: usize) -> (s: []u8) ! failure =
+    s = try projects.cat([try projects.number(n), if n == 1 then " test" else " tests" end if])
+end test_count
+
+test_program: (host: context, h: projects.host, item: projects.tested, chosen: []test_case, opts: test_options,
+               protected: publication.inputs, base: []u8) -> (status: i32) ! failure =
+    entry := try projects.cat([base, "/entry/main.ldn"])
+    program := try projects.cat([base, "/tests"])
+    mut hook := try projects.child_path(item.dir, "refine-test-harness.ldn")
+    mut serial: usize = 1
+    loop do
+        present := files.ask(host.fs, files.exists, hook)
+        break when not present.flag
+        inc serial
+        hook = try projects.child_path(item.dir, try projects.cat(["refine-test-harness-", try projects.number(serial), ".ldn"]))
+    end loop
+    mut used: [1]usize = zeroed
+    o: hosted.output = (bytes: laid_out[0..<lenof laid_out], used: used[0..<1])
+    try test_hook(chosen, o)
+    buffers: [2]files.buffer = [(path: hook, content: o.bytes[0..<used[0]]),
+        (path: entry, content: try test_entry(item.logical, opts.firmware))]
+    overlay: files.overlay = (under: host.fs, held: buffers[0..<2], writes_through: true)
+    mut compiler_host := host
+    writes: publication.overlay = (view: overlay, under: host.adapter)
+    compiler_host.fs = any(addr overlay)
+    compiler_host.adapter = any(addr writes)
+    mut args: [8192][]u8 = [of ""]
+    fail syntax.no_room when lenof opts.args + 6 > lenof args
+    args[0] = "compile"
+    mut n: usize = 1
+    if lenof item.root > 0 then args[n] = try projects.cat(["--root=", item.root]) inc n end if
+    for arg in opts.args do args[n] = arg inc n end for
+    if opts.firmware then args[n] = "--firmware-entry=refine_test_main" inc n end if
+    args[n] = try projects.cat(["-o=", program])
+    args[n + 1] = "--"
+    args[n + 2] = entry
+    --  Each compile starts with its own warning and diagnostic state.
+    --  Keep earlier modules' reports even when syntax recovery rewrites
+    --  the current report from its first byte.
+    mut length: [1]usize = zeroed
+    errors := host.errors
+    compiler_host.errors = (bytes: errors.bytes[errors.used[0]..<lenof errors.bytes], used: length[0..<1])
+    diagnostics.rewind(diagnostics.checkpoint(), false)
+    status = compile_product(compiler_host, args[0..<n + 3], protected, item.logical) else (e)
+        fail e when e == syntax.no_room
+        if e == bad_use then 2 else 1 end if
+    end
+    opts.recorded[0] += try diagnostics.detach(opts.labels[opts.recorded[0]..<lenof opts.labels], errors.used[0])
+    errors.used[0] += length[0]
+    return when status <> 0 or host.tools.cancellation() <> 0
+    if not modules.same(opts.target, native) and lenof opts.runner == 0 then
+        try projects.say(host.output, [item.logical, ": built ", try test_count(lenof chosen), " for ", opts.target,
+            ", not run: this compiler runs programs for ", native, "; --runner=COMMAND runs the image as COMMAND IMAGE\n"])
+        return
+    end if
+    status = try run_tests(h, item.logical, chosen, opts, program)
+end test_program
+
+cleanup_tests: (host: context, base: []u8) -> none =
+    removed := files.ask(host.fs, files.remove_tree, base)
+    return when removed.status == files.ok or removed.status == files.missing
+    mut bytes: [16384]u8 = zeroed
+    why := host.fs.request(files.removal_reason, "", "", 0, bytes)
+    projects.say(host.errors, ["refine: cannot remove ", base, ": ", bytes[0..<why.size], "\n"]) else none
+end cleanup_tests
+
+test_one: (host: context, h: projects.host, operand: []u8, opts: test_options, keys: [][]u8,
+           values: [][]u8, protected: publication.inputs, inout selected: bool) -> (status: i32) ! failure =
+    item := try projects.resolve_test(h, operand, opts.roots, opts.library)
+    mut tests: [32768]test_case = [of (name: "", fallible: false)]
+    group := try discover_tests(h, item, keys, values, tests, opts.list)
+    chosen := tests[0..<if group.malformed then usize(0) else group.chosen end if]
+    if group.malformed or lenof chosen > 0 then selected = true end if
+    status = 0
+    if opts.list then
+        for t in chosen do try projects.say(h.output, [item.logical, ": ", t.name, "\n"]) end for
+        return
+    elsif not group.malformed and lenof chosen == 0 then
+        try projects.say(h.output, [item.logical, ": no test matches --filter\n"])
+        return
+    end if
+    mut path: [4096]u8 = zeroed
+    made := host.fs.request(files.private_directory, "refine-test-", "", 0, path)
+    if made.status <> files.ok or made.size == 0 then
+        try hosted.append(h.errors, "error[L0005]: cannot make a private directory for the test program under TMPDIR or /tmp\n")
+        fail refused
+    end if
+    base := path[0..<made.size]
+    defer cleanup_tests(host, base)
+    status = try test_program(host, h, item, chosen, opts, protected, base)
+end test_one
+
+test_command: (host: context, h: projects.host, operands: [][]u8, keys: [][]u8, values: [][]u8,
+               args: [][]u8, protected: publication.inputs, verbose: bool) -> (status: i32) ! failure =
+    mut roots: [256][]u8 = [of ""]
+    mut count: usize = 0
+    mut target := native
+    mut lib := projects.argument(keys, values, "--library")
+    mut path: [8192]u8 = zeroed
+    if lenof lib == 0 then
+        used := try locate(host.fs, path)
+        lib = path[0..<used]
+    end if
+    for arg in args do
+        if begins(arg, "--root=") then
+            fail syntax.no_room when count == lenof roots
+            roots[count] = arg[7..<lenof arg]
+            inc count
+        elsif begins(arg, "--target=") then target = arg[9..<lenof arg] end if
+    end for
+    mut runner := projects.argument(keys, values, "--runner")
+    if lenof runner == 0 then runner = try projects.profile_runner(projects.argument(keys, values, "--profile")) end if
+    mut labels: [16384]diagnostics.site = zeroed
+    mut recorded: [1]usize = zeroed
+    opts: test_options = (labels: labels[0..<lenof labels], recorded: recorded[0..<1], args: args, roots: roots[0..<count], runner: runner, target: target, library: lib, verbose: verbose,
+        list: projects.has(keys, "--list"), firmware: modules.among(target, "cortex-m0 rv32 xtensa"))
+    mut discovered: [10000][]u8 = [of ""]
+    mut inputs := operands
+    if lenof inputs == 0 then
+        if projects.size() == 0 then
+            try usage(h.errors, "test needs a module to test: refine test DIR, a library module such as refine test core/fault, ", "or no operand in a project's directory, which holds its landin.package")
+        end if
+        items := try projects.modules_in(h, ".", projects.name(0), true, false)
+        if lenof items == 0 then
+            try usage(h.errors, "test needs a module to test, and no directory of ", try projects.cat([projects.name(0), " holds a *_test.ldn file (D6362)"]))
+        end if
+        for i in usize(0)..<lenof items do
+            dir := items[i].entry
+            discovered[i] = if modules.same(dir, ".") then "." else try projects.cat(["./", dir]) end if
+        end for
+        inputs = discovered[0..<lenof items]
+    end if
+    --  Ada prints compilation reports first, followed by discovery
+    --  and runner errors sorted together. Structured diagnostics keep
+    --  their order within each group.
+    mut pending: [4194304]u8 = zeroed
+    mut used: [1]usize = zeroed
+    mut discovery_host := h
+    discovery_host.errors = (bytes: pending[0..<lenof pending], used: used[0..<1])
+    status = 0
+    mut selected := false
+    for operand in inputs do
+        break when host.tools.cancellation() <> 0
+        code := test_one(host, discovery_host, operand, opts, keys, values, protected, selected) else (e)
+            fail e when e == syntax.no_room
+            if e == bad_use or e == projects.misuse then 2 else 1 end if
+        end
+        if code > status then status = code end if
+    end for
+    try diagnostics.prepend_sites(labels[0..<recorded[0]], h.errors.used[0])
+    if used[0] > 0 then
+        if not diagnostics.collecting() then try sort_answers(discovery_host.errors) end if
+        try hosted.append(h.errors, pending[0..<used[0]])
+    end if
+    if status == 0 and not selected and projects.has(keys, "--filter") then
+        try usage(h.errors, if lenof inputs == 1 then "no test matches --filter in the module" else "no test matches --filter in any of the modules" end if, "; refine test --list names them (D6366)")
+    end if
+end test_command
