@@ -3222,6 +3222,15 @@ A tree is itself a `data.writer`, so the code that writes a format writes
 into one. It copies each key and text, so it outlives the reader that
 filled it, and it fails `data.full` when its nodes or bytes run out.
 
+To require distinct keys as you write a record, call
+`mut names := data.begin_names(addr tree)` just after `begin_record`.
+Before each key, call `data.index_name(addr tree, names, key)`. If it
+returns false, the key has already appeared in this record. Call
+`data.finish_names(addr tree, names)` before `end_record`. Each open
+record needs its own index. The index borrows fields of completed
+members, so only append to the tree until you finish the index. Discard
+the partial tree on a duplicate or a write failure.
+
 ### What generic code costs
 
 Because a format conforms with its own functions, a function written against the
@@ -3340,9 +3349,11 @@ For a protocol that requires unique names and exact number spellings,
 use `root := try json.read_document(addr source, addr tree, maximum)`.
 It checks trailing input itself and refuses a repeated name in the same
 object after decoding escapes. The last argument limits open containers
-to the smaller of `maximum` and 2,000, counting any already open.
-Zero permits a scalar root only. Each level uses a recursive call, so
-choose a limit that fits the available stack.
+to the smaller of `maximum` and 2,000, counting containers already open
+at the reader's current depth. For example, with one array open, a
+`maximum` of 2 allows one more container. Zero permits a scalar root
+only. Each level uses a recursive call, so choose a limit that fits the
+available stack.
 On failure discard the partial tree.
 
 In this mode every number occupies a `data.bytes` node, a kind JSON

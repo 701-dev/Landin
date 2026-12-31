@@ -12,7 +12,6 @@ document_value: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize
             self.val.issue = (reason: "nesting limit exceeded", offset: self.val.at)
             fail data.refused
         end if
-        at := data.nodes_used(target)
         object := what == data.record
         --  peek left us at the opening byte. Each recursive call holds
         --  its own frame, independent of the streaming reader's limit.
@@ -22,14 +21,12 @@ document_value: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize
         self.val.fresh = true
         if object then try data.tree.begin_record(target, data.unknown)
         else try data.tree.begin_list(target, data.unknown) end if
+        mut names := data.begin_names(target)
         while try more(self, frame) do
             if object then
                 start := self.val.at
                 name := try text(self)
-                --  Only complete siblings precede this key. Compare the
-                --  decoded bytes before reading the colon or the value.
-                previous := (data.member(target, at, name) else data.unknown)
-                if previous <> data.unknown then
+                if not data.index_name(target, names, name) then
                     self.val.issue = (reason: "a member is named twice", offset: start)
                     fail data.refused
                 end if
@@ -39,6 +36,7 @@ document_value: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize
             try document_value(self, target, maximum)
         end while
         if object then
+            data.finish_names(target, names)
             try end_record(self, frame)
             try data.tree.end_record(target)
         else

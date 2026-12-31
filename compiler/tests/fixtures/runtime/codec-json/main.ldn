@@ -214,6 +214,8 @@ documents: () -> (ok: bool) ! data.full | data.refused | data.missing =
     ok = false
     return when not document_fault("{\"a\":0,\"\\u0061\":2}", 1, "a member is named twice", 7)
     return when not document_fault("[{\"\":0,\"\":1}]", 2, "a member is named twice", 7)
+    return when not document_fault("{\"x\":{\"x\":1},\"x\":2}", 2, "a member is named twice", 13)
+    return when not document_fault("{\"a\":0,\"b\":1,\"c\":2,\"d\":3,\"\\u0063\"}", 1, "a member is named twice", 25)
     return when not document_fault("[{}]", 1, "nesting limit exceeded", 1)
     return when not document_fault("[]", 0, "nesting limit exceeded", 0)
     return when not document_fault("0 1", 0, "text follows the value", 2)
@@ -224,6 +226,15 @@ documents: () -> (ok: bool) ! data.full | data.refused | data.missing =
     mut source := json.read("[{\"x\":-0},{\"x\":\"1\"},9007199254740991,-9007199254740991,9007199254740992,-9007199254740992,1.0,1e400,123456789012345678901234567890]", scratch)
     mut target := data.over(nodes, store)
     t := addr target
+    mut nested := json.read("{\"x\":{\"x\":1,\"y\":true},\"y\":[null],\"z\":false}", scratch)
+    outer := try json.read_document(addr nested, t, 2)
+    inner := try data.member(t, outer, "x")
+    return when data.count_of(t, inner) <> 2
+    return when try json.safe_integer(t, try data.member(t, inner, "x")) <> 1
+    return when not (try data.boolean_of(t, try data.member(t, inner, "y")))
+    return when data.kind_of(t, try data.item(t, try data.member(t, outer, "y"), 0)) <> data.nothing
+    return when try data.boolean_of(t, try data.member(t, outer, "z"))
+    data.clear(t)
     root := try json.read_document(addr source, t, 2)
     zero := try data.member(t, try data.item(t, root, 0), "x")
     return when try json.safe_integer(t, zero) <> 0 or not data.named(try data.text_of(t, zero), "-0")

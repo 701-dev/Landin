@@ -1414,7 +1414,9 @@ module, and no `core` module is in an import cycle or reaches half of
   retained mode reads into a `data.tree` over node and byte slices the
   caller gives, found by key in any order, read back through a
   `data.cursor` and written to any writer (D6506); `data.copy` converts
-  format to format. A refusing reader says where, by byte and, for a
+  format to format. A record writer can check for repeated keys with
+  `data.begin_names`, `index_name` and `finish_names` in the same storage.
+  A refusing reader says where, by byte and, for a
   format with lines, line and column (D6507). `runtime/data-serdes` runs
   both modes over a JSON and a MessagePack of its own on hosted targets,
   and `runtime/library-shared-data` and `runtime/library-shared-data-tree`
