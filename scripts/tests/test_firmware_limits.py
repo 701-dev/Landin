@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+import threading
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -32,6 +34,45 @@ ROWS = {
 
 def verdict(name, place, state, optimize="none", what=""):
     return (name, place, "armv6-m", optimize, "off", state, what)
+
+
+class ImageBuilds(unittest.TestCase):
+
+    def test_large_xtensa_profiles_run_alone_without_reordering_verdicts(self):
+        large = "runtime/r450-review-backend-large-routine"
+        work = [(large, "xtensa-esp32"), (large, "reference"),
+                (large, "xtensa-esp32s3"), ("runtime/plain", "xtensa-esp32")]
+        caller = threading.current_thread()
+        built = []
+
+        def build(image):
+            built.append((image, threading.current_thread() is caller))
+            return image
+
+        self.assertEqual(firmware_limits.build_images(build, work, 12), work)
+        self.assertEqual(built[-2:], [(work[0], True), (work[2], True)])
+        self.assertCountEqual(built[:2], [(work[1], False), (work[3], False)])
+
+    def test_signal_reports_the_scope_without_assuming_oom(self):
+        figures = {"memory_max": 24 << 30, "oom_kills": 1}
+        with mock.patch("run_logged.scope_figures", return_value=figures):
+            text = firmware_limits.failure(RuntimeError("assemble exited -9"))
+            self.assertIn("SIGKILL", text)
+            self.assertIn("memory cap %d" % (24 << 30), text)
+            self.assertIn("OOM", text)
+            figures.clear()
+            self.assertNotIn("OOM", firmware_limits.failure(RuntimeError("assemble exited -9")))
+            self.assertEqual(firmware_limits.failure(RuntimeError("bad input")), "bad input")
+
+    def test_confirmation_keeps_the_corpus_library(self):
+        judge = object.__new__(firmware_limits.Judge)
+        judge.tools, judge.refine, judge.library = "tools", "refine", "library"
+        judge.corpus = mock.Mock()
+        judge.corpus.execute.side_effect = RuntimeError("image limits no profile met")
+        with tempfile.TemporaryDirectory() as output:
+            judge.output = Path(output)
+            self.assertFalse(judge.confirm("runtime/plain", "reference"))
+            self.assertEqual(judge.corpus.execute.call_args.kwargs["library"], "library")
 
 
 class WhichFixtures(unittest.TestCase):

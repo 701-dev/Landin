@@ -605,7 +605,10 @@ corpus's recorded image limits from images built at every profile on
 every Cortex-M, RV32 and Xtensa place, without running the corpus: a
 stale limit and an image past its map with no limit, which the gate's
 firmware lanes fail, and the `cortex-m-programs` job's programs and
-board ports. Its `--help` says how a build host's run stands in.
+board ports. The large routine stress fixture's Xtensa images build one
+at a time after the other images finish, even on a retry. Several of
+those assemblies together exhausted a 24 GiB run. The tool's `--help`
+says how a build host's run stands in.
 
 Slots belong to the host running the command. The worker sets
 `LANDIN_HEAVY_JOBS_DIR` separately for `try` and `full`, so a quick check
@@ -1767,8 +1770,15 @@ its target); the session that runs the roadmap forms it and names its
 integrator, whom `ROADMAP.md`'s Mechanics give the authority.
 `item.py batch add NAME MEMBER ...` merges each member's local branch
 after the target, in order, with no member gated first: an item this clone
-runs, complete in its own `ROADMAP.md`, or a branch that is no item's. A
-conflict confined to the files `check.py --generate` writes is resolved by
+runs, complete in its own `ROADMAP.md`, or a branch that is no item's.
+Parallel items started with `--no-commit` can leave their status planned
+when the integrator will close them together. Each needs a clean worktree
+at its branch head, a change the batch lacks and a passing `item.py review`
+on that commit, even for paths that usually need no review. Before pushing,
+the integrator marks those items complete in the batch, writes their
+`Done:` paragraphs and advances the pointers.
+
+A conflict confined to the files `check.py --generate` writes is resolved by
 regenerating them; any other conflict, or a reserved number the batch took
 from it, leaves that member out: the integrator resolves no member's
 source: its agent merges the batch's branch into its own, resolves and
