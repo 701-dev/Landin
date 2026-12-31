@@ -1,0 +1,228 @@
+import core/mem
+
+nullable: (note: usize) -> (yes: bool) =
+    yes = eq(str(note, "nullability"), "nullable")
+end nullable
+
+retaining: (note: usize) -> (yes: bool) =
+    yes = among(str(note, "retention"), "stored returned static")
+end retaining
+
+void: (t: usize) -> (yes: bool) =
+    yes = types[resolve(t)].k == builtin and eq(types[resolve(t)].s, "void")
+end void
+
+element: (t: usize) -> (r: usize) =
+    r = resolve(t)
+    while types[r].k == array_type do r = resolve(types[r].child) end while
+end element
+
+references: (t: usize) -> (yes: bool) =
+    r := element(t)
+    yes = types[r].reference or types[r].k == pointer_type or types[r].k == callback_type
+end references
+
+opaque: (t: usize) -> (yes: bool) =
+    r := resolve(t)
+    yes = types[r].k == record_type and not types[r].native
+end opaque
+
+indirect: (t: usize) -> (yes: bool) =
+    yes = opaque(t) or types[element(t)].indirect
+end indirect
+
+field_note: (t: usize, n: usize) -> (note: usize) =
+    note = get(get(policy_of(t), "fields"), name(n))
+end field_note
+
+callback_references: (t: usize, ctx: []u8) -> none ! failure =
+    return when types[t].k == alias_type
+    mut refs := references(types[t].child)
+    for p in parameters(t) do refs = refs or references(p) end for
+    if refs then try unsupported([ctx, ": anonymous callback with reference positions requires an explicitly annotated named callback typedef"]) end if
+end callback_references
+
+support: (t: usize, ctx: []u8, allow_void: bool) -> none ! failure =
+    r := resolve(t)
+    x := types[r]
+    if x.k == unknown_type then try unsupported([ctx, ": unsupported ", x.why, ": ", x.s])
+    elsif x.k == builtin then
+        if void(r) and not allow_void then try unsupported([ctx, ": void is not a value type"]) end if
+    elsif x.k == pointer_type then
+        child := types[resolve(x.child)]
+        if child.k == unknown_type then try unsupported([ctx, ": unsupported pointer pointee ", child.why, ": ", child.s])
+        elsif child.k == function_type then try unsupported([ctx, ": unsupported unprototyped or unnamed function pointer"])
+        elsif child.k == callback_type and types[x.child].k <> alias_type then try unsupported([ctx, ": pointer to an unnamed function-pointer cell is unsupported"]) end if
+    elsif x.k == callback_type then
+        if x.old then try unsupported([ctx, ": old-style function type is unsupported"]) end if
+        if x.variadic and x.size == 0 then try unsupported([ctx, ": variadic callback needs at least one fixed parameter"]) end if
+        --  Report an anonymous outer callback before its children.
+        try callback_references(t, ctx)
+        try support(x.child, try cat([ctx, " result"]), true)
+        for p, i in parameters(r) do
+            try support(p, try cat([ctx, " parameter ", try num(i + 1)]), false)
+        end for
+        --  A by-value record may have acquired a reference during classification.
+        try callback_references(t, ctx)
+    elsif x.k == array_type then
+        if x.extent == 0 then try unsupported([ctx, ": flexible or zero-size array is unsupported"]) end if
+        try support(x.child, try cat([ctx, " element"]), false)
+    elsif x.k == record_type then
+        if not truth(x.node, "completeDefinition") then try unsupported([ctx, ": incomplete record is not a by-value type"]) end if
+        try classify(r)
+        if types[r].flexible then try unsupported([ctx, ": record ", try repr(display(r)), " ends in a flexible array member, whose elements are not part of its value; C reaches it only through a pointer (D413, D414)"]) end if
+    elsif x.k == enum_type then
+        if lenof first_constant(r) == 0 then try unsupported([ctx, ": empty enum is unsupported"]) end if
+    else try unsupported([ctx, ": unsupported type ", x.s]) end if
+end support
+
+byte_aligned: (t: usize) -> (yes: bool) =
+    x := types[element(t)]
+    yes = (x.k == builtin and (x.first < 3 or x.first == 13)) or (x.k == record_type and x.native and x.packed)
+end byte_aligned
+
+classify: (t: usize) -> none ! failure =
+    return when types[t].classified
+    if types[t].busy then try unsupported(["recursive by-value record layout"]) end if
+    types[t].busy = true
+    n := types[t].node
+    policy := policy_of(t)
+    requested := str(policy, "representation")
+    fields := get(policy, "fields")
+    ctx := try cat(["record ", try repr(display(t))])
+    for alias in types[1..<type_count] do
+        if alias.k == alias_type and alias.tag == t then
+            try unattributed(alias.node, if policy == 0 then try cat(["record dependency ", try repr(display(t))]) else contexts[types[t].choice - 1] end if)
+        end if
+    end for
+    if not truth(n, "completeDefinition") then
+        if eq(requested, "native") then try unsupported([ctx, ": incomplete record cannot have native representation"]) end if
+        if count(fields) > 0 then try unsupported([ctx, ": incomplete record has no fields; policy is stale"]) end if
+        types[t].classified = true
+        types[t].busy = false
+        return
+    end if
+    union := eq(str(n, "tagUsed"), "union")
+    packed := has(n, "PackedAttr")
+    types[t].packed = packed
+    types[t].indirect = packed
+    mut possible := not union
+    mut last: usize = 0
+    mut seen: usize = 0
+    for i in inner(n) do
+        if ends(kind(i), "Attr") and not eq(kind(i), "PackedAttr") then try unsupported([ctx, ": unsupported record attribute ", kind(i)]) end if
+        if eq(kind(i), "FieldDecl") then
+            last = i
+            inc seen
+            if lenof name(i) == 0 or truth(i, "isBitfield") then possible = false end if
+        end if
+    end for
+    if seen == 0 then try unsupported([ctx, ": empty or zero-size record is unsupported"]) end if
+    for j in items(fields) do
+        mut found := false
+        for i in inner(n) do if eq(kind(i), "FieldDecl") and eq(name(i), key(j)) then found = true end if end for
+        if not found then try unsupported([ctx, ": field ", try repr(key(j)), " is absent (stale policy)"]) end if
+    end for
+    mut number: usize = 0
+    for i in inner(n) do
+        continue when not eq(kind(i), "FieldDecl")
+        inc number
+        c := name(i)
+        if lenof c == 0 and not truth(i, "isBitfield") then try unsupported([ctx, " field ", try num(number), ": anonymous aggregate field is unsupported"]) end if
+        if lenof c > 0 then
+            clean := try sanitize(c)
+            for other in inner(n) do
+                break when other == i
+                if eq(kind(other), "FieldDecl") and eq(try sanitize(name(other)), clean) then try unsupported([ctx, ": field names collide after Landin normalization"]) end if
+            end for
+        end if
+        where := try cat([ctx, " field ", if lenof c == 0 then try num(number) else c end if])
+        for a in inner(i) do if ends(kind(a), "Attr") then try unsupported([where, ": unsupported field attribute ", kind(a)]) end if end for
+        id := try type_of(i)
+        r := resolve(id)
+        leaf := element(r)
+        if types[r].k == array_type and types[r].extent == 0 then
+            if union or i <> last or number == 1 then try unsupported([where, ": flexible or zero-size array is unsupported except as a struct's last field after another field (D413)"]) end if
+            try support(types[r].child, try cat([where, " element"]), false)
+            types[t].flexible = true
+            types[t].indirect = true
+        else
+            try support(id, where, false)
+            if packed and (types[r].k == array_type or types[r].k == record_type) and not byte_aligned(r) then possible = false end if
+        end if
+        if opaque(leaf) then possible = false end if
+        if types[leaf].indirect then types[t].indirect = true end if
+        if qualified(id) then try unsupported([where, ": const field unsupported"]) end if
+        note := field_note(t, i)
+        site := try cat([ctx, " field ", try repr(c)])
+        if references(id) then
+            if note == 0 then try unsupported([where, ": missing required pointer policy"]) end if
+            try annotation(note, site)
+            if count(get(note, "from")) > 0 then try unsupported([site, ": from must be empty"]) end if
+            if nullable(note) then possible = false end if
+            types[t].reference = true
+            if retaining(note) or types[leaf].retains then types[t].retains = true end if
+        elsif note <> 0 then try unsupported([site, ": a non-reference field takes no policy; remove ", try repr(c), " from \"fields\""]) end if
+    end for
+    if types[t].flexible and (not possible or eq(requested, "opaque")) then
+        try unsupported([ctx, ": a record with a flexible array member has only a native layout(c) form (D413), and needs no bitfield, unnamed or nullable field and a C element"])
+    end if
+    if eq(requested, "native") and not possible then
+        try unsupported([ctx, ": selected native representation is incompatible with union, bitfield, unnamed, or nullable field", if packed then ", or with a packed record's field of alignment above one (D410)" else "" end if])
+    end if
+    types[t].native = possible and not eq(requested, "opaque")
+    types[t].classified = true
+    types[t].busy = false
+end classify
+
+no_return: []u8 = " __attribute__((noreturn))"
+
+attributes: (n: usize, ctx: []u8, direct: bool) -> none ! failure =
+    k := kind(n)
+    return when eq(k, "CompoundStmt")
+    if ends(k, "Attr") and not among(k, "NoThrowAttr LeafAttr PureAttr ConstAttr NonNullAttr ReturnsNonNullAttr WarnUnusedResultAttr FormatAttr FormatArgAttr SentinelAttr RestrictAttr AllocSizeAttr AllocAlignAttr ColdAttr DeprecatedAttr")
+      and not (direct and among(k, "C11NoReturnAttr CXX11NoReturnAttr"))
+      and not (eq(k, "BuiltinAttr") and (truth(n, "implicit") or (direct and truth(n, "inherited")))) then
+        try unsupported([ctx, ": unsupported calling convention or parameter/function attribute ", k])
+    end if
+    for i in inner(n) do try attributes(i, ctx, eq(k, "FunctionDecl")) end for
+end attributes
+
+argument_name: (t: usize, i: usize) -> (s: []u8) ! mem.out_of_memory =
+    s = name(param_nodes[types[t].first + i])
+    if lenof s == 0 then s = try cat(["argument_", try num(i + 1)]) end if
+end argument_name
+
+signature_type: (i: usize) -> (t: usize) ! failure =
+    n := selected_node[i]
+    ctx := contexts[i]
+    mut s := spelling(n)
+    if lenof s == 0 then try unsupported([ctx, ": Clang function type is missing"]) end if
+    if ends(s, no_return) then s = s[0..<lenof s - lenof no_return] end if
+    if ends(s, "()") and not has(n, "ParmVarDecl") then try unsupported([ctx, ": old-style function declaration is unsupported"]) end if
+    if find(s, "__attribute__") < lenof s then try unsupported([ctx, ": unsupported calling convention or function type attribute: ", s]) end if
+    try attributes(n, ctx, false)
+    opening := mem.find(s, 40)
+    if opening == lenof s or not ends(s, ")") or (opening + 1 < lenof s and s[opening + 1] == 42) then
+        try unsupported([ctx, ": unsupported nested function return declarator ", try repr(spelling(n)), "; use a named callback typedef"])
+    end if
+    t = try make(function_type, s, try parse_type(s[0..<opening]))
+    types[t].variadic = truth(n, "variadic")
+    try support(types[t].child, try cat([ctx, " result"]), true)
+    mut size: usize = 0
+    for j in inner(n) do if eq(kind(j), "ParmVarDecl") then inc size end if end for
+    try params(t, size)
+    size = 0
+    for j in inner(n) do
+        continue when not eq(kind(j), "ParmVarDecl")
+        param_nodes[types[t].first + size] = j
+        clean := try sanitize(try argument_name(t, size))
+        for k in usize(0)..<size do
+            if eq(clean, try sanitize(try argument_name(t, k))) then try unsupported([ctx, ": parameter names collide after Landin normalization"]) end if
+        end for
+        id := try type_of(j)
+        param_types[types[t].first + size] = id
+        inc size
+        try support(id, try cat([ctx, " parameter ", if lenof name(j) == 0 then try num(size) else name(j) end if]), false)
+    end for
+end signature_type

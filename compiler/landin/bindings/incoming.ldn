@@ -1,0 +1,111 @@
+--  A parameter that shadows a typedef is unnamed in the prototype.
+prototype: (t: usize, s: []u8) -> (p: []u8) ! failure =
+    p = strip(try declarator(t, if lookup("TypedefDecl", s) == 0 then s else "" end if))
+end prototype
+
+promoted_type: (s: []u8) -> (c: []u8) =
+    for l, i in l_types do
+        if eq(l[2..<lenof l], s) then c = c_types[i] return end if
+    end for
+    c = "void *"
+end promoted_type
+
+incoming: (i: usize) -> none ! failure =
+    n := entries[i]
+    node := selected_node[i]
+    c := name(n)
+    l := labels[i]
+    ctx := contexts[i]
+    t := selected_type[i]
+    r := types[t].child
+    result_note := get(n, "result")
+    schema := items(get(n, "schema"))
+    if never_returns(node) then try unsupported([ctx, ": incoming_varargs of a function that does not return is unsupported"]) end if
+    if not types[t].variadic then try unsupported([ctx, ": incoming_varargs must name a variadic header declaration"]) end if
+    if eq(str(node, "storageClass"), "static") or truth(node, "inline") or has(node, "CompoundStmt") then try unsupported([ctx, ": incoming_varargs must name an external bodyless declaration"]) end if
+    if types[t].size == 0 then try unsupported([ctx, ": incoming varargs needs at least one fixed parameter"]) end if
+    try validate_notes(t, n, ctx, false)
+    reserved_count = 0
+    for p, j in parameters(t) do
+        a := try argument_name(t, j)
+        if is_callback(p) and nullable(note_for(n, a)) then try unsupported([ctx, " parameter ", try repr(a), ": nullable callback fixed parameter is unsupported for incoming varargs"]) end if
+        try reserve_word(try sanitize(a))
+    end for
+    if is_callback(r) and nullable(result_note) then try unsupported([ctx, " result: nullable callback result is unsupported for incoming varargs"]) end if
+    mut packed := indirect(r)
+    for p in parameters(t) do
+        if opaque(p) then try unsupported([ctx, ": opaque fixed parameter is unsupported for incoming varargs"]) end if
+        if indirect(p) then packed = true end if
+    end for
+    if opaque(r) then try unsupported([ctx, ": opaque result is unsupported for incoming varargs"]) end if
+    if packed then try unsupported([ctx, ": a packed record by value has no extern(c) transport for an incoming varargs handler; C passes it only through a pointer (D414)"]) end if
+    for item in schema do
+        clean := try sanitize(name(item))
+        if reserved_word(clean) then try unsupported([ctx, ": fixed and schema names collide after Landin normalization"]) end if
+        try reserve_word(clean)
+    end for
+    count_name := str(n, "count_parameter")
+    index := try argument_index(t, count_name)
+    if index == types[t].size then try unsupported([ctx, ": count_parameter ", try repr(count_name), " is absent from header (stale policy)"]) end if
+    fixed_types := parameters(t)
+    count_type := types[resolve(fixed_types[index])]
+    if count_type.k <> enum_type and (count_type.k <> builtin or count_type.first >= 11) then
+        try unsupported([ctx, ": count_parameter must have an integer type"])
+    end if
+    mut cp: []u8 = ""
+    mut hp: []u8 = ""
+    mut lp: []u8 = ""
+    mut args: []u8 = ""
+    mut count_local: []u8 = ""
+    mut last: []u8 = ""
+    for p, j in fixed_types do
+        a := try argument_name(t, j)
+        last = try local(try cat(["fixed_", try num(j + 1)]))
+        if j == index then count_local = last end if
+        cp = try comma(cp, try declarator(p, last))
+        args = try comma(args, last)
+        hp = try comma(hp, try prototype(p, a))
+        lp = try comma(lp, try parameter(p, a, note_for(n, a), l, false))
+    end for
+    mut extraction: []u8 = ""
+    schema_meta := try list()
+    va := try local("arguments")
+    for item, j in schema do
+        promoted := str(item, "promoted")
+        spelling := promoted_type(promoted)
+        p := try parse_type(spelling)
+        a := name(item)
+        note := get(item, "policy")
+        v := try local(try cat(["tail_", try num(j + 1)]))
+        if eq(promoted, "pointer") then
+            where := try cat([ctx, " schema item ", try num(j + 1)])
+            try annotation(note, where)
+            if count(get(note, "from")) > 0 then try unsupported([where, ": from must be empty"]) end if
+        end if
+        args = try comma(args, v)
+        hp = try comma(hp, try prototype(p, a))
+        lp = try comma(lp, try parameter(p, a, note, l, false))
+        extraction = try cat([extraction, try declarator(p, v), " = va_arg(", va, ", ", try c_text(p), ");\n    "])
+        entry := try type_meta(p, note, try cat([l, "_", a]))
+        try field(entry, "name", a)
+        try field(entry, "promoted", promoted)
+        try put(schema_meta, "", entry)
+    end for
+    stdarg = true
+    handler := str(n, "handler")
+    cr := try c_text(r)
+    try line(exports, [cr, " ", handler, "(", hp, ");"])
+    body := try cat(["if (", count_local, " != (", try c_text(fixed_types[index]), ")", try num(lenof schema), ") __builtin_trap();\n    va_list ", va, ";\n    va_start(", va, ", ", last, ");\n    ", extraction, "va_end(", va, ");\n    ", if void(r) then "" else "return " end if, handler, "(", args, ");"])
+    try c_function(cr, c, try comma(cp, "..."), body)
+    handler_type := try sanitize(try cat([l, "_handler"]))
+    try claim(handler_type, try cat([ctx, " handler type"]))
+    site := try cat([l, "_handler_result"])
+    try line(blocks, ["public ", handler_type, ": type = extern(c) ", try signature(lp, try returns(r, result_note, site))])
+    m := try declaration("incoming_varargs", c, l)
+    try field(m, "handler", handler)
+    try field(m, "handler_type", handler_type)
+    try field(m, "count_parameter", count_name)
+    try put(m, "fixed_parameters", try parameters_meta(t, n, l, true))
+    try put(m, "schema", schema_meta)
+    try put(m, "result", try type_meta(r, result_note, site))
+end incoming

@@ -1,0 +1,325 @@
+import compiler/landin/files
+import compiler/landin/processes
+import compiler/landin/publication
+import core/mem
+import core/sort
+import core/text
+
+mut arguments: [32768][]u8 = [of ""]
+mut base: usize = 0
+mut captured: [134217728]u8 = zeroed
+mut errors: [4194304]u8 = zeroed
+environment: [8][]u8 = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "SystemRoot", "LC_ALL=C", "TZ=UTC"]
+
+mapping: type = struct
+    path: []u8
+    mapped: []u8
+    diagnostic: []u8
+    order: usize
+end mapping
+mut maps: [16388]mapping = [of (path: "", mapped: "", diagnostic: "", order: 0)]
+mut roots: usize = 0
+mut replacements: usize = 0
+
+prefix_map: (path: []u8, mapped: []u8, diagnostic: []u8) -> none ! mem.out_of_memory =
+    maps[replacements] = (path: try cat([path]), mapped: try cat([mapped]), diagnostic: try cat([diagnostic]), order: replacements)
+    inc replacements
+end prefix_map
+
+shorter: (reverse_order: bool, a: mapping, b: mapping) -> (yes: bool) =
+    if lenof a.path == lenof b.path then yes = a.order < b.order
+    else yes = (lenof a.path < lenof b.path) <> reverse_order end if
+end shorter
+
+arg: (value: []u8) -> none ! mem.out_of_memory =
+    fail mem.out_of_memory when base == lenof arguments
+    arguments[base] = try cat([value])
+    inc base
+end arg
+
+work_path: (part: []u8) -> (s: []u8) ! mem.out_of_memory =
+    s = try cat([work, "/", part])
+end work_path
+
+configure: () -> none ! mem.out_of_memory =
+    try arg(try cat(["--target=", triples[target]]))
+    try arg("--no-default-config")
+    if lenof sysroot > 0 then
+        try arg(try cat(["--sysroot=", sysroot]))
+        try prefix_map(sysroot, "sysroot", "<sysroot>")
+    end if
+    try arg("-std=c11")
+    if target >= 3 then
+        try arg("-ffreestanding")
+        if target == 4 then try arg("-mfpu=fpv5-d16") try arg("-mfloat-abi=hard")
+        else try arg("-mfloat-abi=soft") end if
+    end if
+    try arg("-fno-short-enums")
+    try arg("-nostdinc")
+    try arg("-Wsystem-headers")
+    try arg("-Werror=date-time")
+    try arg("-iquote")
+    try arg(try work_path("headers"))
+    try prefix_map(work, ".", "<work>")
+    for i in usize(0)..<2 do
+        for j in usize(0)..<sizes[i] do
+            n := try num(j + 1)
+            try prefix_map(dirs[i][j], try cat([if i == 0 then "include/" else "system/" end if, n]),
+                           try cat([if i == 0 then "<include-" else "<system-include-" end if, n, ">"]))
+        end for
+    end for
+    roots = replacements
+    sort.sort_by(maps[0..<roots], false, shorter)
+    for m in maps[0..<roots] do try arg(try cat(["-ffile-prefix-map=", m.path, "=", m.mapped])) end for
+    for i in usize(0)..<2 do
+        for path in dirs[i][0..<sizes[i]] do
+            try arg(if i == 0 then "-I" else "-isystem" end if)
+            try arg(path)
+        end for
+    end for
+    for d in defines[0..<defined] do try arg(try cat(["-D", d])) end for
+    try prefix_map(try work_path("headers"), "", "<headers>")
+    for i in usize(0)..<headers do try prefix_map(physical[i], "", logical[i]) end for
+end configure
+
+sanitize_error: (n: usize) -> (s: []u8) ! mem.out_of_memory =
+    sort.sort_by(maps[0..<replacements], true, shorter)
+    s = errors[0..<n]
+    for m in maps[0..<replacements] do
+        continue when lenof m.path == 0 or find(s, m.path) == lenof s
+        start := used
+        mut i: usize = 0
+        while i < lenof s do
+            stop := i + find(s[i..<lenof s], m.path)
+            _ = try cat([s[i..<stop]])
+            if stop < lenof s then _ = try cat([m.diagnostic]) end if
+            i = stop + lenof m.path
+        end while
+        s = pool[start..<used]
+    end for
+    s = strip(s)
+end sanitize_error
+
+run: (h: host, extra: [][]u8, context: []u8) -> (s: []u8) ! failure =
+    first := base
+    for a in extra do try arg(a) end for
+    q: processes.request = (program: clang, arguments: arguments[0..<base], action: processes.exact,
+                            environment: environment[0..<lenof environment], input: "", separate: true, limit_ns: 600000000000)
+    base = first
+    r := h.tools.run(q, captured, errors)
+    fail mem.out_of_memory when r.status == processes.exhausted
+    if r.status <> processes.ok then try refused([captured[0..<r.size], "; cannot execute Clang ", clang]) end if
+    if r.ended <> processes.exited or r.code <> 0 then
+        try refused(["Clang failed while ", context, ":\n", try sanitize_error(r.errors)])
+    end if
+    s = captured[0..<r.size]
+end run
+
+next_line: (s: []u8, inout i: usize) -> (line: []u8 from s) =
+    first := i
+    while i < lenof s and s[i] <> 10 and s[i] <> 13 do inc i end while
+    line = s[first..<i]
+    if i < lenof s and s[i] == 13 then inc i end if
+    if i < lenof s and s[i] == 10 then inc i end if
+end next_line
+
+macro: (s: []u8, k: []u8) -> (v: []u8 from s) =
+    mut i: usize = 0
+    v = ""
+    while i < lenof s do
+        line := next_line(s, i)
+        continue when not starts(line, "#define ")
+        rest := strip(line[8..<lenof line])
+        stop := mem.find(rest, 32)
+        if eq(rest[0..<stop], k) then v = strip(rest[stop..<lenof rest]) end if
+    end while
+end macro
+
+require: (s: []u8, k: []u8, expected: []u8) -> none ! failure =
+    v := macro(s, k)
+    if not eq(v, expected) then
+        try refused(["unsupported Clang target ABI: ", k, " is ", if lenof v == 0 then "None" else try repr(v) end if, ", expected ", try repr(expected)])
+    end if
+end require
+
+check_macros: (s: []u8) -> none ! failure =
+    word: []u8 = if target >= 3 then "4" else "8" end if
+    try require(s, if target >= 3 then "__ILP32__" else "__LP64__" end if, "1")
+    try require(s, "__CHAR_BIT__", "8")
+    try require(s, "__SIZEOF_SHORT__", "2")
+    try require(s, "__SIZEOF_INT__", "4")
+    try require(s, "__SIZEOF_LONG__", word)
+    try require(s, "__SIZEOF_LONG_LONG__", "8")
+    try require(s, "__SIZEOF_POINTER__", word)
+    try require(s, "__SIZEOF_SIZE_T__", word)
+    try require(s, "__SIZEOF_PTRDIFF_T__", word)
+    try require(s, "__SIZEOF_FLOAT__", "4")
+    try require(s, "__SIZEOF_DOUBLE__", "8")
+    try require(s, "__FLT_RADIX__", "2")
+    try require(s, "__FLT_MANT_DIG__", "24")
+    try require(s, "__DBL_MANT_DIG__", "53")
+    if target < 3 then
+        try require(s, if target == 0 then "__x86_64__" else "__aarch64__" end if, "1")
+        try require(s, if target == 1 then "__APPLE__" else "__linux__" end if, "1")
+        try require(s, if target == 1 then "__MACH__" else "__ELF__" end if, "1")
+    else
+        try require(s, "__arm__", "1")
+        try require(s, "__thumb__", "1")
+        try require(s, "__ARM_EABI__", "1")
+        try require(s, "__ARM_ARCH_PROFILE", "'M'")
+        try require(s, "__ELF__", "1")
+        try require(s, "__ARM_PCS", "1")
+        try require(s, "__ARM_SIZEOF_MINIMAL_ENUM", "4")
+        try require(s, "__STDC_HOSTED__", "0")
+        vfp := lenof macro(s, "__ARM_PCS_VFP") > 0
+        if vfp <> (target == 4) then
+            try refused(["unsupported Clang target ABI: __ARM_PCS_VFP", if vfp then " is defined for the base procedure call standard" else " is not defined for the VFP variant" end if])
+        end if
+        if target == 4 then try require(s, "__ARM_FP", "0xe")
+        elsif lenof macro(s, "__ARM_FP") > 0 then
+            try refused(["unsupported Clang target ABI: __ARM_FP is ", try repr(macro(s, "__ARM_FP")), " for the base procedure call standard, which has no float unit"])
+        end if
+    end if
+    unsigned := lenof macro(s, "__CHAR_UNSIGNED__") > 0
+    if unsigned <> (target >= 2) then try refused(["unsupported Clang target ABI: plain char is ", if unsigned then "unsigned" else "signed" end if]) end if
+    order := macro(s, "__BYTE_ORDER__")
+    if not eq(order, "__ORDER_LITTLE_ENDIAN__") and not eq(order, macro(s, "__ORDER_LITTLE_ENDIAN__")) then
+        try refused(["unsupported Clang target ABI: target is not little-endian"])
+    end if
+end check_macros
+
+--  Decode Clang line markers and Make dependencies separately. Paths
+--  relative to the child's pinned directory may never climb out of it.
+dependency: (fs: any files.filesystem, inout p: publication.inputs, path: []u8, marker: bool) -> none ! failure =
+    if not starts(path, "/") then
+        rel := try normal("", path)
+        if eq(rel, ".") or eq(rel, "..") or starts(rel, "../") then
+            try refused(["Clang reported a relative header outside its private workspace: ", try repr(path), "; use an absolute include path, or include the header by a name under --include-dir or --system-include-dir"])
+        end if
+        return
+    end if
+    location := try normal("/", path)
+    if marker then
+        mut accepted := false
+        for m in maps[0..<roots] do
+            if eq(m.path, "/") or eq(m.path, location) or (starts(location, m.path) and location[lenof m.path] == 47) then accepted = true end if
+        end for
+        if not accepted then try refused(["unsupported path-sensitive preprocessing outside explicit roots; add the transitive header's root with --include-dir or --system-include-dir"]) end if
+    end if
+    if not starts(location, try work_path("")) then try protect(fs, p, location) end if
+end dependency
+
+marker_file: (line: []u8) -> (path: []u8) ! mem.out_of_memory =
+    path = ""
+    return when lenof line < 2 or line[0] <> 35 or not white(line[1])
+    mut i: usize = 1
+    while i < lenof line and white(line[i]) do inc i end while
+    return when i == lenof line or not digit(line[i])
+    while i < lenof line and digit(line[i]) do inc i end while
+    return when i == lenof line or not white(line[i])
+    while i < lenof line and white(line[i]) do inc i end while
+    return when i == lenof line or line[i] <> 34
+    inc i
+    start := used
+    while i < lenof line do
+        mut c := line[i]
+        inc i
+        if c == 34 then path = pool[start..<used] return end if
+        if c == 92 and i < lenof line then
+            c = line[i]
+            inc i
+            if c >= 48 and c <= 55 then
+                first := i - 1
+                while i < lenof line and i - first < 3 and line[i] >= 48 and line[i] <= 55 do inc i end while
+                value := (text.parse_radix_usize(line[first..<i], 8) else usize(0))
+                c = u8(value % 256)
+            elsif c == 110 then c = 10 elsif c == 116 then c = 9 elsif c == 114 then c = 13 end if
+        end if
+        fail mem.out_of_memory when used == lenof pool
+        pool[used] = c
+        inc used
+    end while
+end marker_file
+
+preprocess: (fs: any files.filesystem, inout p: publication.inputs, s: []u8) -> (stripped: []u8) ! failure =
+    mut i: usize = 0
+    mut b := text.over(buffer)
+    while i < lenof s do
+        first := i
+        line := next_line(s, i)
+        path := try marker_file(line)
+        if lenof path == 0 then try text.append(b, s[first..<i])
+        elsif path[0] <> 60 then try dependency(fs, p, path, true) end if
+    end while
+    stripped = try cat([text.used(b)])
+end preprocess
+
+dependencies: (fs: any files.filesystem, inout p: publication.inputs, s: []u8) -> none ! failure =
+    mut i := mem.find(s, 58) + 1
+    mut first := used
+    mut found := false
+    mut valid := true
+    while i <= lenof s do
+        mut c: u8 = if i < lenof s then s[i] else 32 end if
+        inc i
+        mut split := white(c)
+        if c == 92 or c == 36 then
+            if i == lenof s or (c == 36 and s[i] <> 36) then valid = false break end if
+            c = s[i]
+            split = c == 10 or c == 13
+            inc i
+        end if
+        if split then
+            if used > first then
+                try dependency(fs, p, pool[first..<used], false)
+                found = true
+                first = used
+            end if
+        else
+            fail mem.out_of_memory when used == lenof pool
+            pool[used] = c
+            inc used
+        end if
+    end while
+    if not valid or not found then try refused(["Clang did not report the generated adapters' header dependencies; use a Clang that supports -MD -MF"]) end if
+end dependencies
+
+bind: (h: host, inout p: publication.inputs) -> none ! failure =
+    fs := h.fs
+    dir := try work_path("headers")
+    try mkdir(fs, dir)
+    mut unit: []u8 = "/* Synthetic translation unit for Landin binding generation. */\n"
+    for i in usize(0)..<headers do
+        path := try cat([dir, "/", logical[i]])
+        for j in lenof dir + 1..<lenof path do
+            if path[j] == 47 and not flag(files.ask(fs, files.directory, path[0..<j])) then try mkdir(fs, path[0..<j]) end if
+        end for
+        try write(fs, path, contents[i])
+        unit = try cat([unit, "#include \"", logical[i], "\"\n"])
+    end for
+    try write(fs, try work_path("translation.c"), unit)
+    try write(fs, try work_path("empty.c"), "")
+    try configure()
+    triple := strip(try run(h, ["-print-target-triple"], "querying the target triple"))
+    if not eq(triple, triples[target]) then try refused(["Clang selected target ", try repr(triple), "; required ", try repr(triples[target])]) end if
+    try check_macros(try run(h, ["-dM", "-E", "-x", "c", try work_path("empty.c")], "probing the target ABI"))
+    pre := try run(h, ["-E", try work_path("translation.c")], "preprocessing selected headers")
+    stripped := try preprocess(fs, p, pre)
+    try write(fs, try work_path("translation.i"), stripped)
+    ast := try parse_json(try run(h, ["-Xclang", "-ast-dump=json", "-fsyntax-only", try work_path("translation.i")], "parsing selected headers"), false)
+    if not eq(kind(ast), "TranslationUnitDecl") then try refused(["Clang JSON AST has no translation unit root"]) end if
+    try declarations(h, ast, stripped)
+    dest := try work_path("output")
+    try mkdir(fs, dest)
+    for i in usize(0)..<4 do
+        for path in physical[0..<headers] do
+            if find(products[i], path) < lenof products[i] then try unsupported(["internal: generated output contains an absolute input path"]) end if
+        end for
+        try write(fs, try cat([dest, "/", filenames[i]]), products[i])
+    end for
+    validation: [12][]u8 = ["-iquote", dest, "-Wall", "-Wextra", "-Werror", "-Wno-error=unused-command-line-argument", "-fsyntax-only", "-MD", "-MF", "-", "-MT", "refine-bindings"]
+    for a in validation do try arg(a) end for
+    if target == 1 then try arg("-Wno-nullability-completeness") end if
+    deps := try run(h, [try work_path("output/adapters.c")], "validating generated adapters")
+    try dependencies(fs, p, deps)
+end bind

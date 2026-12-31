@@ -1,0 +1,281 @@
+import compiler/landin/files
+import compiler/landin/processes
+import compiler/landin/publication
+import core/mem
+import core/text/paths
+
+filenames: [4][]u8 = ["bindings.ldn", "adapters.c", "exports.h", "bindings.json"]
+mut products: [4][]u8 = [of ""]
+mut destinations: [4][]u8 = [of ""]
+mut logical: [8192][]u8 = [of ""]
+mut physical: [8192][]u8 = [of ""]
+mut contents: [8192][]u8 = [of ""]
+mut cwd: []u8 = ""
+mut root: []u8 = ""
+mut work: []u8 = ""
+mut clang: []u8 = ""
+mut sysroot: []u8 = ""
+mut new_root: []u8 = ""
+mut policy_text: []u8 = ""
+mut buffer: [33554432]u8 = zeroed
+
+normal: (base: []u8, path: []u8) -> (s: []u8) ! mem.out_of_memory =
+    n := try paths.join(if starts(path, "/") then "/" else base end if, path, pool[used..<lenof pool])
+    s = pool[used..<used + n]
+    used += n
+end normal
+
+trim_end: (s: []u8) -> (part: []u8 from s) =
+    mut n := lenof s
+    while n > 1 and s[n - 1] == 47 do dec n end while
+    part = s[0..<n]
+end trim_end
+
+safe: (s: []u8) -> (yes: bool) =
+    yes = false
+    for b in s do return when b < 32 or b == 127 end for
+    yes = true
+end safe
+
+protect: (fs: any files.filesystem, inout p: publication.inputs, path: []u8) -> none ! mem.out_of_memory =
+    id := files.ask(fs, files.identity_of, path)
+    publication.protect(p, path, id.object) else begin fail mem.out_of_memory end
+end protect
+
+read: (fs: any files.filesystem, inout p: publication.inputs, path: []u8, what: []u8) -> (s: []u8) ! failure =
+    r := fs.request(files.snapshot, path, "", 0, pool[used..<lenof pool])
+    fail mem.out_of_memory when r.status == files.exhausted
+    if r.status <> files.ok then try reject("L0003", ["cannot read the ", what]) end if
+    publication.protect(p, path, r.object) else begin fail mem.out_of_memory end
+    s = pool[used..<used + r.size]
+    used += r.size
+end read
+
+prepare: (h: host, inout p: publication.inputs, wanted: []u8) -> none ! failure =
+    while target < 4 and not eq(wanted, targets[target]) do inc target end while
+    if target >= 4 then
+        try bad(["refine bindings binds C for linux-x86-64, linux-arm64, darwin-arm64 and cortex-m0",
+                 if lenof wanted == 0 then "; name one with --target" else try cat([", and --target names ", wanted]) end if])
+    end if
+    fs := h.fs
+    dir := fs.request(files.working_directory, "", "", 0, buffer)
+    cwd = try cat([buffer[0..<dir.size]])
+    for i in usize(0)..<headers do
+        s := operands[i]
+        split := mem.find(s, 61)
+        path := if split < lenof s then s[split + 1..<lenof s] else s end if
+        file := trim_end(s)
+        l := if split < lenof s then s[0..<split] else file[files.split(file)..<lenof file] end if
+        mut pos: usize = 0
+        while pos <= lenof l do
+            stop := pos + mem.find(l[pos..<lenof l], 47)
+            if pos == stop or among(l[pos..<stop], ". ..") then
+                try bad(["a header's logical name must be a canonical relative include path, got ", try repr(l)])
+            end if
+            pos = stop + 1
+        end while
+        if not safe(l) or mem.find(l, 92) < lenof l or mem.find(l, 34) < lenof l then
+            try bad(["a header's logical name is not safe for #include: ", try repr(l)])
+        end if
+        for other in logical[0..<i] do if eq(l, other) then try bad(["two headers have the logical name ", try repr(l)]) end if end for
+        actual := try normal(cwd, path)
+        if not flag(files.ask(fs, files.exists, actual)) or flag(files.ask(fs, files.directory, actual)) then
+            try reject("L0003", ["the header ", try repr(path), " is not a regular file"])
+        end if
+        for other in physical[0..<i] do
+            if eq(actual, other) or flag(fs.request(files.same_file, actual, other, 0, buffer)) then
+                try bad(["the header ", actual, " is selected twice"])
+            end if
+        end for
+        logical[i] = l
+        physical[i] = actual
+        contents[i] = try read(fs, p, actual, try cat(["header ", try repr(l)]))
+    end for
+    for i in usize(0)..<defined do
+        v := defines[i]
+        id := v[0..<mem.find(v, 61)]
+        if not identifier(id) or not safe(v) then try bad(["--define is not NAME or NAME=VALUE: ", try repr(v)]) end if
+        for earlier in defines[0..<i] do
+            if eq(id, earlier[0..<mem.find(earlier, 61)]) then try bad(["--define names ", try repr(id), " twice"]) end if
+        end for
+    end for
+    if target >= 3 then
+        if supplied[9] then try bad(["cortex-m0 is freestanding and has no system root; drop --sysroot, and name Clang's own headers and any other with --system-include-dir or --include-dir"]) end if
+    elsif not supplied[9] then
+        try bad(["bindings for ", wanted, " need the target's system root: name it with --sysroot; an empty directory will do when no target system header is needed"])
+    else
+        sysroot = try normal(cwd, values[9])
+        if not flag(files.ask(fs, files.directory, sysroot)) then try refused(["--sysroot ", try repr(values[9]), " is not a directory; an empty one will do when no target system header is needed"]) end if
+    end if
+    for i in usize(0)..<2 do
+        for j in usize(0)..<sizes[i] do
+            path := try normal(cwd, dirs[i][j])
+            if not flag(files.ask(fs, files.directory, path)) then try refused([options[10 + i], " ", try repr(dirs[i][j]), " is not a directory"]) end if
+            dirs[i][j] = path
+        end for
+    end for
+    policy := try normal(cwd, values[6])
+    if not flag(files.ask(fs, files.exists, policy)) or flag(files.ask(fs, files.directory, policy)) then
+        try reject("L0003", ["the policy ", try repr(values[6]), " is not a regular file"])
+    end if
+    policy_text = try read(fs, p, policy, try cat(["policy ", values[6]]))
+    root = trim_end(values[7])
+    if not starts(root, "/") then root = try cat([cwd, "/", root]) end if
+    for i in usize(0)..<4 do destinations[i] = try cat([root, "/", filenames[i]]) end for
+    resolved := h.tools.resolve(values[8], buffer)
+    if resolved.status <> processes.ok then try refused(["cannot execute Clang ", values[8], "; name an available executable with --clang"]) end if
+    clang = try cat([buffer[0..<resolved.size]])
+    try protect(fs, p, clang)
+end prepare
+
+blocked: (parts: [][]u8) -> none ! failure =
+    try reject("L0582", parts)
+end blocked
+
+preflight: (fs: any files.filesystem, p: publication.inputs) -> none ! failure =
+    if flag(files.ask(fs, files.link, root)) then
+        try blocked(["the output directory ", root, " is a symbolic link; name the directory it leads to with --out-dir"])
+    end if
+    if flag(files.ask(fs, files.exists, root)) and not flag(files.ask(fs, files.directory, root)) then
+        try blocked(["the output directory ", root, " is not a directory; remove it, or name another with --out-dir"])
+    end if
+    suffixes: [2][]u8 = [".refine-new", ".refine-old"]
+    for i in usize(0)..<4 do
+        path := destinations[i]
+        if flag(files.ask(fs, files.exists, path)) then
+            for j in usize(0)..<p.count do
+                input := publication.path_at(p, j)
+                r := fs.request(files.overlap, path, input, 0, buffer)
+                if r.flag or r.status <> files.ok then
+                    why := fs.request(files.shortage, path, input, 0, buffer)
+                    if why.size > 0 then try blocked([path, " could not be compared with the inputs: ", buffer[0..<why.size], "; retry when the host can spare more"]) end if
+                    try blocked([path, " overlaps an input; name another output directory with --out-dir"])
+                end if
+            end for
+        end if
+        if flag(files.ask(fs, files.link, path)) or flag(files.ask(fs, files.directory, path)) then
+            try blocked(["cannot publish ", filenames[i], ": existing output is not a regular file"])
+        end if
+        for suffix in suffixes do
+            old := try cat([path, suffix])
+            if flag(files.ask(fs, files.exists, old)) or flag(files.ask(fs, files.link, old)) then
+                try blocked([old, " was left by an interrupted run of refine bindings; compare it with ", path, ", keep the one you want, and remove it"])
+            end if
+        end for
+    end for
+end preflight
+
+mkdir: (fs: any files.filesystem, path: []u8) -> none ! failure =
+    if status(files.ask(fs, files.mkdir, path)) <> files.ok then try reject("L0005", ["cannot make ", path]) end if
+end mkdir
+
+write: (fs: any files.filesystem, path: []u8, s: []u8) -> none ! failure =
+    if status(fs.request(files.write, path, s, 0, buffer)) <> files.ok then try reject("L0005", ["cannot write ", path]) end if
+end write
+
+--  Reserve the first absent ancestor as a single artifact. Otherwise
+--  reserve only the four files and retain every unrelated directory entry.
+reserve: (h: host, p: publication.inputs, inout g: publication.group) -> none ! failure =
+    mut candidate := root
+    loop do
+        r := files.ask(h.fs, files.observe, candidate)
+        break when r.status == files.ok
+        if r.status <> files.missing then try blocked(["cannot establish the output directory ", candidate, "; name an accessible directory with --out-dir"]) end if
+        new_root = candidate
+        break when r.flag
+        candidate = trim_end(paths.parent(candidate))
+        if eq(candidate, new_root) then try blocked(["cannot establish the output directory ", candidate, "; name an accessible directory with --out-dir"]) end if
+    end loop
+    if lenof new_root > 0 then
+        mut i := lenof new_root
+        while i < lenof root do
+            stop := i + mem.find(root[i..<lenof root], 47)
+            if eq(root[i..<stop], "..") then try blocked(["the missing output tree contains ..; name its directory without .. with --out-dir"]) end if
+            i = stop + 1
+        end while
+        publication.prepare(h.adapter, h.fs, g, p, new_root, 2, "") else (e) _ = e try blocked([g.why[0..<g.size]]) end
+    else
+        for path in destinations do
+            publication.prepare(h.adapter, h.fs, g, p, path, 0, root) else (e) _ = e try blocked([g.why[0..<g.size]]) end
+        end for
+    end if
+end reserve
+
+replace: (h: host, p: publication.inputs, inout g: publication.group) -> none ! failure =
+    mut dir: []u8 = ""
+    if lenof new_root > 0 then
+        dir = publication.stage(g, 0)
+        try mkdir(h.fs, dir)
+        mut i := lenof new_root
+        while i < lenof root do
+            stop := i + mem.find(root[i..<lenof root], 47)
+            part := root[i..<stop]
+            if lenof part > 0 and not eq(part, ".") then
+                dir = try cat([dir, "/", part])
+                try mkdir(h.fs, dir)
+            end if
+            i = stop + 1
+        end while
+    end if
+    mut changed: usize = 0
+    for i in usize(0)..<4 do
+        stage := if lenof dir == 0 then publication.stage(g, i) else try cat([dir, "/", filenames[i]]) end if
+        if lenof dir == 0 then
+            prior := h.fs.request(files.snapshot, destinations[i], "", 0, buffer)
+            if prior.status <> files.ok or not eq(buffer[0..<prior.size], products[i]) then inc changed end if
+        else inc changed end if
+        try write(h.fs, stage, products[i])
+        r := h.fs.request(files.snapshot, stage, "", 0, buffer)
+        if r.status <> files.ok or not eq(buffer[0..<r.size], products[i]) then try reject("L0005", ["cannot read back ", stage, "; nothing was replaced"]) end if
+    end for
+    message := try cat(["refine bindings: 4 files under ", root, ", ", try num(changed), " of them written\n"])
+    publication.commit(h.adapter, h.fs, g, p) else (e)
+        _ = e
+        try reject("L0005", [g.why[0..<g.size]])
+    end
+    output = message
+end replace
+
+transaction: (h: host, inout p: publication.inputs, inout g: publication.group) -> none ! failure =
+    try reserve(h, p, g)
+    try load_policy(policy_text, target)
+    made := h.fs.request(files.private_directory, "refine-bindings-", "", 0, pool[used..<lenof pool])
+    if made.status <> files.ok then try reject("L0005", ["cannot make a private directory under TMPDIR or /tmp to run Clang in"]) end if
+    work = pool[used..<used + made.size]
+    used += made.size
+    try bind(h, p)
+    try preflight(h.fs, p)
+    try replace(h, p, g)
+end transaction
+
+generate: (h: host, inout p: publication.inputs, wanted: []u8) -> none ! failure =
+    try prepare(h, p, wanted)
+    try preflight(h.fs, p)
+    mut handles: [4]publication.entry = zeroed
+    mut why: [16384]u8 = zeroed
+    mut cleanup: [16384]u8 = zeroed
+    mut g: publication.group = (entries: handles[0..<4], count: 0, committed: false, state: 0,
+                                why: why[0..<lenof why], size: 0, cleanup: cleanup[0..<lenof cleanup], retained: 0)
+    mut exhausted := false
+    mut failed := false
+    transaction(h, p, g) else (e)
+        exhausted = e == mem.out_of_memory
+        failed = true
+    end
+    publication.finish(h.adapter, g, p)
+    if lenof work > 0 and status(files.ask(h.fs, files.remove_tree, work)) == files.refused then
+        r := h.fs.request(files.removal_reason, "", "", 0, buffer)
+        try reject("L0005", ["cannot remove private bindings work ", work, ": ", buffer[0..<r.size]])
+    end if
+    if g.retained > 0 then try reject("L0005", [cleanup[0..<g.retained]]) end if
+    fail mem.out_of_memory when exhausted
+    fail reported when failed
+end generate
+
+flag: (r: files.reply) -> (yes: bool) =
+    yes = r.flag
+end flag
+
+status: (r: files.reply) -> (value: u8) =
+    value = r.status
+end status

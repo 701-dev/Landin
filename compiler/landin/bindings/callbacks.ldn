@@ -1,0 +1,91 @@
+--  Only the C cell stores nullable code pointers. Its address crosses
+--  the boundary as data and access always returns a non-null function.
+cell_adapters: (t: usize, n: usize, c: []u8, l: []u8) -> (m: usize) ! failure =
+    if target >= 3 then try unsupported(["callback ", try repr(c), ": a nullable callback's cell allocates with calloc, and ", targets[target], " is freestanding, with no C library; on ", targets[target], " select the callback with nullable: false and give its positions nonnullable policy"]) end if
+    stdlib = true
+    m = try obj()
+    stem := try cat([l, "_cell"])
+    base := try cat([c, "_cell"])
+    optional_cell := try optional_for(stem, "ptr mut u8")
+    tag_name := try symbol(c, "cell_type")
+    dec symbol_count
+    try line(definitions, ["struct ", tag_name, " { ", c, " value; };"])
+    cell := try local("cell")
+    v := try local("value")
+    output := try local("result")
+    write := try cat(["((struct ", tag_name, " *)", cell, ")->value"])
+    read := try cat(["((const struct ", tag_name, " *)", cell, ")->value"])
+    cp := try cat(["void *", cell])
+    const_cp := try cat(["const void *", cell])
+    lp: []u8 = "cell: ptr mut u8"
+    const_lp: []u8 = "cell: ptr u8"
+    try adapter(m, base, stem, "allocate", "void *", "", try cat(["return calloc(1, sizeof(struct ", tag_name, "));"]), "", try cat(["(cell: ", optional_cell, ")"]))
+    try adapter(m, base, stem, "release", "void", cp, try cat(["free(", cell, ");"]), lp, "none")
+    try adapter(m, base, stem, "initialize", "void", cp, try cat([write, " = 0;"]), lp, "none")
+    try adapter(m, base, stem, "size", "__SIZE_TYPE__", "", try cat(["return sizeof(struct ", tag_name, ");"]), "", "(size: usize)")
+    try adapter(m, base, stem, "alignment", "__SIZE_TYPE__", "", try cat(["return _Alignof(struct ", tag_name, ");"]), "", "(alignment: usize)")
+    try adapter(m, base, stem, "clear", "void", cp, try cat([write, " = 0;"]), lp, "none")
+    try adapter(m, base, stem, "set", "void", try cat([cp, ", ", c, " ", v]), try cat([write, " = ", v, ";"]), try cat([lp, ", escaping value: ", l]), "none")
+    try adapter(m, base, stem, "present", "_Bool", const_cp, try cat(["return ", read, " != 0;"]), const_lp, "(present: bool)")
+    try adapter(m, base, stem, "access", c, const_cp, try cat([c, " ", v, " = ", read, ";\n    if (", v, " == 0) __builtin_trap();\n    return ", v, ";"]), const_lp, try cat(["(value: ", l, ")"]))
+    mut args: []u8 = ""
+    mut cin := const_cp
+    mut lin := const_lp
+    note := get(n, "result")
+    for p, i in parameters(t) do
+        a := try argument_name(t, i)
+        chosen := try local(a)
+        cin = try comma(cin, try declarator(p, chosen))
+        args = try comma(args, chosen)
+        lin = try comma(lin, try parameter(p, a, note_for(n, a), stem, origin_of(note, a)))
+    end for
+    r := types[t].child
+    mut assign: []u8 = ""
+    if not void(r) then
+        cin = try comma(cin, try declarator(try pointer_to(r, ""), output))
+        lin = try cat([lin, ", result: ptr mut ", try ldn(r, note, try cat([stem, "_invoke_result"]))])
+        assign = try cat(["*", output, " = "])
+    end if
+    code := try cat(["if (", read, " == 0) return 0;\n    ", assign, read, "(", args, ");\n    return 1;"])
+    try adapter(m, base, stem, "invoke", "_Bool", cin, code, lin, "(invoked: bool)")
+end cell_adapters
+
+direct_transport: (t: usize, ctx: []u8) -> none ! failure =
+    if opaque(t) then try unsupported([ctx, ": C-owned opaque by-value type is unsupported"]) end if
+    if indirect(t) then try unsupported([ctx, ": a packed record by value has no extern(c) transport; C passes it only through a pointer (D414)"]) end if
+end direct_transport
+
+callback: (alias: usize) -> none ! failure =
+    c := types[alias].s
+    l := try label(alias)
+    t := resolve(alias)
+    n := policy_of(alias)
+    ctx := try cat(["callback ", try repr(c)])
+    try unattributed(types[alias].node, ctx)
+    try support(alias, ctx, false)
+    for p, i in parameters(t) do try direct_transport(p, try cat([ctx, " parameter ", try num(i + 1)])) end for
+    r := types[t].child
+    try direct_transport(r, try cat([ctx, " result"]))
+    try validate_notes(t, n, ctx, true)
+    mut lp: []u8 = ""
+    for p, i in parameters(t) do
+        a := try argument_name(t, i)
+        lp = try comma(lp, try parameter(p, a, note_for(n, a), l, false))
+    end for
+    if types[t].variadic then lp = try comma(lp, "...") end if
+    site := try cat([l, "_result"])
+    note := get(n, "result")
+    try line(blocks, ["public ", l, ": type = extern(c) ", try signature(lp, try returns(r, note, site))])
+    m := try declaration("callback", c, l)
+    cell := truth(n, "nullable")
+    try boolean(m, "nullable_cell", cell)
+    try boolean(m, "variadic", types[t].variadic)
+    try put(m, "parameters", try parameters_meta(t, n, l, true))
+    try put(m, "result", try type_meta(r, note, site))
+    try boolean(m, "selected", n <> 0)
+    if cell then
+        if types[t].variadic then try unsupported([ctx, ": nullable variadic callback cell would require unsupported va_list forwarding"]) end if
+        try put(m, "cell", try cell_adapters(t, n, c, l))
+        try put(m, "adapter_output_escaping_sources", try sources_of(note))
+    end if
+end callback

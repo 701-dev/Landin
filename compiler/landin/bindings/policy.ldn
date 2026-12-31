@@ -1,0 +1,246 @@
+import core/data
+import core/mem
+
+targets: [5][]u8 = ["linux-x86-64", "darwin-arm64", "linux-arm64", "cortex-m0", "cortex-m0"]
+triples: [5][]u8 = ["x86_64-pc-linux-gnu", "arm64-apple-macos26.0.0", "aarch64-unknown-linux-gnu", "thumbv6m-unknown-none-eabi", "thumbv7em-unknown-none-eabihf"]
+facts: [5][]u8 = ["c_sysv_lp64", "c_darwin_lp64", "c_aapcs64_lp64", "c_aapcs32", "c_aapcs32"]
+conventions: [5][]u8 = ["sysv-amd64", "darwin-aapcs64", "aapcs64", "aapcs", "aapcs-vfp"]
+mut target: usize = 0
+mut namespace: []u8 = ""
+mut policy_hash: []u8 = ""
+mut selected: usize = 0
+mut entries: [8192]usize = zeroed
+mut contexts: [8192][]u8 = [of ""]
+mut labels: [8192][]u8 = [of ""]
+mut abi: usize = 0
+
+model: () -> (s: []u8) =
+    s = if target >= 3 then "ilp32" else "lp64" end if
+end model
+
+sign: () -> (s: []u8) =
+    s = if target >= 2 then "unsigned" else "signed" end if
+end sign
+
+show: (n: usize) -> (s: []u8) ! mem.out_of_memory =
+    k := data.kind_of(addr docs[0], n)
+    if k == data.text then s = try repr(raw(n))
+    elsif k == data.bytes then s = raw(n)
+    elsif k == data.boolean then s = if data.boolean_of(addr docs[0], n) else false then "True" else "False" end if
+    elsif k == data.list or k == data.record then
+        obj := k == data.record
+        s = if obj then "{" else "[" end if
+        for i in items(n) do
+            prefix := if obj then try cat([try repr(key(i)), ": "]) else "" end if
+            s = try cat([s, if i == n + 1 then "" else ", " end if, prefix, try show(i)])
+        end for
+        s = try cat([s, if obj then "}" else "]" end if])
+    else s = "None" end if
+end show
+
+keys: (n: usize, ctx: []u8, required: []u8, optional: []u8, pointer: bool) -> none ! failure =
+    mut unknown: usize = 0
+    for i in items(n) do
+        k := key(i)
+        if not among(k, required) and not among(k, optional) and (unknown == 0 or before(k, key(unknown))) then unknown = i end if
+    end for
+    if unknown <> 0 then
+        if pointer then try unsupported([ctx, ": unknown pointer-policy key ", try repr(key(unknown))]) end if
+        try invalid([ctx, ": unknown key ", try repr(key(unknown))])
+    end if
+    mut missing: []u8 = ""
+    mut pos: usize = 0
+    while pos < lenof required do
+        stop := pos + mem.find(required[pos..<lenof required], 32)
+        word := required[pos..<stop]
+        if get(n, word) == 0 and (lenof missing == 0 or before(word, missing)) then missing = word end if
+        pos = stop + 1
+    end while
+    if lenof missing > 0 then
+        if pointer then try unsupported([ctx, ": missing pointer-policy key ", try repr(missing)]) end if
+        try invalid([ctx, ": missing required key ", try repr(missing)])
+    end if
+end keys
+
+object: (n: usize) -> (yes: bool) =
+    yes = data.kind_of(addr docs[0], n) == data.record
+end object
+
+array: (n: usize) -> (yes: bool) =
+    yes = data.kind_of(addr docs[0], n) == data.list
+end array
+
+annotation: (n: usize, ctx: []u8) -> none ! failure =
+    if not object(n) then try unsupported([ctx, ": pointer policy must be an object"]) end if
+    try keys(n, ctx, "ownership nullability from retention", "", true)
+    if not among(str(n, "ownership"), "borrowed caller_owned c_owned static transferred") then
+        try unsupported([ctx, ": unsupported ownership ", try show(get(n, "ownership"))])
+    end if
+    if not among(str(n, "nullability"), "nullable nonnullable") then
+        try unsupported([ctx, ": nullability must be nonnullable or nullable"])
+    end if
+    if not among(str(n, "retention"), "call returned static stored") then
+        try unsupported([ctx, ": unsupported retention ", try show(get(n, "retention"))])
+    end if
+    origins := get(n, "from")
+    mut valid := array(origins)
+    for i in items(origins) do
+        if data.kind_of(addr docs[0], i) <> data.text or not identifier(raw(i)) then valid = false end if
+    end for
+    if not valid then try unsupported([ctx, ": from must be an array of parameter names"]) end if
+    for i in items(origins) do
+        for j in items(origins) do
+            break when j == i
+            if eq(raw(i), raw(j)) then try unsupported([ctx, ": from names must be unique"]) end if
+        end for
+    end for
+end annotation
+
+schema: (n: usize, ctx: []u8) -> none ! failure =
+    if not identifier(str(n, "handler")) then try invalid([ctx, ": handler must be a C identifier"]) end if
+    if eq(str(n, "handler"), name(n)) then try invalid([ctx, ": handler must differ from the variadic entry name"]) end if
+    if data.kind_of(addr docs[0], get(n, "count_parameter")) <> data.text then try invalid([ctx, ": count_parameter must be a parameter name"]) end if
+    try parameter_map(n, ctx)
+    list := get(n, "schema")
+    if not array(list) or count(list) == 0 then try invalid([ctx, ": schema must be a nonempty array"]) end if
+    mut index: usize = 0
+    for i in items(list) do
+        inc index
+        here := try cat([ctx, " schema item ", try num(index)])
+        if not object(i) then try invalid([here, ": must be an object"]) end if
+        token := str(i, "promoted")
+        try keys(i, here, if eq(token, "pointer") then "name promoted policy" else "name promoted" end if, "", false)
+        if not identifier(name(i)) then try invalid([here, ": name must be a C identifier"]) end if
+        for j in items(list) do
+            break when i == j
+            if eq(name(i), name(j)) then try invalid([here, ": duplicate name ", try repr(name(i))]) end if
+        end for
+        if not among(token, "c_int c_uint c_long c_ulong c_longlong c_ulonglong c_double pointer") then
+            try invalid([here, ": unsupported promoted type ", try show(get(i, "promoted"))])
+        end if
+    end for
+end schema
+
+parameter_map: (n: usize, ctx: []u8) -> none ! failure =
+    if not object(get(n, "parameters")) then
+        try invalid([ctx, ": parameters must be an object, one key per reference parameter's policy; write \"parameters\": {} when none has one"])
+    end if
+end parameter_map
+
+entry: (n: usize) -> none ! failure =
+    fail mem.out_of_memory when selected == lenof entries
+    i := selected
+    entries[i] = n
+    inc selected
+    prefix := try cat(["policy declaration ", try num(selected)])
+    if not object(n) then try invalid([prefix, ": must be an object"]) end if
+    k := kind(n)
+    if not among(k, "alias callback enum function incoming_varargs record variable") then try invalid([prefix, ": unknown kind ", try show(get(n, "kind"))]) end if
+    c := name(n)
+    if lenof c == 0 then try invalid([prefix, ": name must be a nonempty string"]) end if
+    ctx := try cat([prefix, " (", k, " ", try repr(c), ")"])
+    contexts[i] = ctx
+    mut valid := false
+    for b in c do if not white(b) and b <> 64 then valid = true end if end for
+    if not valid then try invalid([ctx, ": name must contain a non-whitespace, non-@ character"]) end if
+    for old in entries[0..<i] do
+        if eq(kind(old), k) and eq(name(old), c) then try invalid([prefix, ": duplicate selection ", k, " ", try repr(c)]) end if
+    end for
+    if get(n, "landin_name") <> 0 then
+        l := str(n, "landin_name")
+        valid = identifier(l) and l[0] >= 97
+        for b in l do if b >= 65 and b <= 90 then valid = false end if end for
+        if not valid then try invalid([ctx, ": landin_name must be an identifier"]) end if
+        if avoided(l) then try invalid([ctx, ": landin_name ", try repr(l), " is reserved"]) end if
+        labels[i] = l
+    else
+        mut first: usize = 0
+        while c[first] == 64 do inc first end while
+        part := strip(c[first..<lenof c])
+        first = lenof part
+        while first > 0 and not white(part[first - 1]) do dec first end while
+        labels[i] = try sanitize(part[first..<lenof part])
+    end if
+    common: []u8 = "kind name landin_name"
+    mut required: []u8 = ""
+    mut optional := common
+    if eq(k, "record") then
+        if not among(str(n, "representation"), "auto native opaque") then try invalid([ctx, ": representation must be auto, native, or opaque"]) end if
+        if not object(get(n, "fields")) then try invalid([ctx, ": fields must be an object"]) end if
+        required = "representation fields"
+    elsif eq(k, "variable") then
+        if not among(str(n, "storage"), "import define") then try invalid([ctx, ": storage must be import or define"]) end if
+        if data.kind_of(addr docs[0], get(n, "writable")) <> data.boolean then try invalid([ctx, ": writable must be Boolean"]) end if
+        required = "storage writable"
+        optional = "kind name landin_name value"
+    elsif among(k, "function callback incoming_varargs") then
+        optional = "kind name landin_name result"
+        if eq(k, "incoming_varargs") then
+            try schema(n, ctx)
+            required = "handler count_parameter schema parameters"
+        elsif eq(k, "callback") then
+            if data.kind_of(addr docs[0], get(n, "nullable")) <> data.boolean then try invalid([ctx, ": nullable must be Boolean"]) end if
+            required = "nullable parameters"
+        else
+            if not among(str(n, "direction"), "import export") then try invalid([ctx, ": direction must be import or export"]) end if
+            required = "direction parameters"
+        end if
+        try parameter_map(n, ctx)
+    end if
+    try keys(n, ctx, required, optional, false)
+end entry
+
+expect: (k: []u8, wanted: []u8) -> none ! failure =
+    if not eq(str(abi, k), wanted) then
+        try invalid(["policy abi: ", k, " must be ", try repr(wanted), ", got ", try show(get(abi, k))])
+    end if
+end expect
+
+version_one: (n: usize) -> (yes: bool) =
+    yes = data.boolean_of(addr docs[0], n) else false
+    return when data.kind_of(addr docs[0], n) <> data.bytes
+    s := raw(n)
+    return when not starts(s, "1")
+    mut i: usize = 1
+    if i < lenof s and s[i] == 46 then
+        inc i
+        while i < lenof s and s[i] == 48 do inc i end while
+    end if
+    if i < lenof s and (s[i] == 101 or s[i] == 69) then
+        inc i
+        if i < lenof s and (s[i] == 43 or s[i] == 45) then inc i end if
+        while i < lenof s and s[i] == 48 do inc i end while
+    end if
+    yes = i == lenof s
+end version_one
+
+load_policy: (bytes: []u8, chosen: usize) -> none ! failure =
+    root := try parse_json(bytes, true)
+    if not object(root) then try invalid(["policy: top level must be an object"]) end if
+    try keys(root, "policy", "schema_version namespace abi declarations", "", false)
+    if not version_one(get(root, "schema_version")) then try invalid(["policy: schema_version must be 1"]) end if
+    namespace = str(root, "namespace")
+    if not identifier(namespace) then try invalid(["policy: namespace must be a C identifier"]) end if
+    abi = get(root, "abi")
+    if not object(abi) then try invalid(["policy: abi must be an object"]) end if
+    try keys(abi, "policy abi", "target data_model plain_char enum_policy", "calling_convention", false)
+    target = 0
+    while target < lenof triples and not eq(triples[target], str(abi, "target")) do inc target end while
+    if target == lenof triples then
+        try invalid(["policy abi: unsupported target ", try show(get(abi, "target")), "; name one of the triples Clang prints for refine's targets: '", triples[0], "', '", triples[1], "', '", triples[2], "', '", triples[3], "' or '", triples[4], "'"])
+    end if
+    if get(abi, "calling_convention") <> 0 then try expect("calling_convention", conventions[target])
+    elsif target >= 3 then
+        try invalid(["policy abi: missing required key 'calling_convention', which says which of cortex-m0's conventions the policy binds for: '", conventions[target], "' for '", triples[target], "'"])
+    end if
+    try expect("data_model", model())
+    try expect("plain_char", sign())
+    try expect("enum_policy", "clang-default")
+    decls := get(root, "declarations")
+    if not array(decls) or count(decls) == 0 then try invalid(["policy: declarations must be a nonempty array"]) end if
+    for n in items(decls) do try entry(n) end for
+    policy_hash = try digest(bytes)
+    if not eq(targets[target], targets[chosen]) then
+        try invalid(["the policy binds for ", triples[target], ", and --target names ", targets[chosen], ", which is ", triples[chosen], if chosen == 3 then try cat([" or ", triples[4]]) else "" end if])
+    end if
+end load_policy

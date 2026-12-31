@@ -1,0 +1,297 @@
+import core/mem
+import core/text
+
+builtin: usize = 1
+alias_type: usize = 2
+record_type: usize = 3
+enum_type: usize = 4
+pointer_type: usize = 5
+array_type: usize = 6
+callback_type: usize = 7
+function_type: usize = 8
+unknown_type: usize = 9
+
+c_types: [15][]u8 = ["char", "signed char", "unsigned char", "short", "unsigned short", "int", "unsigned int", "long", "unsigned long", "long long", "unsigned long long", "float", "double", "_Bool", "void"]
+l_types: [15][]u8 = ["c.c_char", "c.c_schar", "c.c_uchar", "c.c_short", "c.c_ushort", "c.c_int", "c.c_uint", "c.c_long", "c.c_ulong", "c.c_longlong", "c.c_ulonglong", "c.c_float", "c.c_double", "c.c_bool", "none"]
+
+c_type: type = struct
+    k: usize
+    s: []u8
+    order: []u8
+    why: []u8
+    node: usize
+    child: usize
+    tag: usize
+    alias: usize
+    choice: usize
+    first: usize
+    size: usize
+    extent: usize
+    alignment: usize
+    const: bool
+    variadic: bool
+    old: bool
+    needed: bool
+    busy: bool
+    classified: bool
+    native: bool
+    packed: bool
+    flexible: bool
+    indirect: bool
+    reference: bool
+    retains: bool
+    emitted: bool
+end c_type
+empty: c_type = (k: 0, s: "", order: "", why: "", node: 0, child: 0, tag: 0, alias: 0, choice: 0, first: 0, size: 0, extent: 0, alignment: 0,
+                 const: false, variadic: false, old: false, needed: false, busy: false, classified: false, native: false, packed: false,
+                 flexible: false, indirect: false, reference: false, retains: false, emitted: false)
+mut types: [32768]c_type = [of empty]
+mut type_count: usize = 1
+mut param_types: [65536]usize = zeroed
+mut param_nodes: [65536]usize = zeroed
+mut params_used: usize = 0
+
+make: (k: usize, s: []u8, child: usize) -> (t: usize) ! mem.out_of_memory =
+    fail mem.out_of_memory when type_count == lenof types
+    t = type_count
+    inc type_count
+    types[t].k = k
+    types[t].s = try cat([s])
+    types[t].child = child
+end make
+
+params: (t: usize, size: usize) -> none ! mem.out_of_memory =
+    fail mem.out_of_memory when size > lenof param_types - params_used
+    types[t].first = params_used
+    types[t].size = size
+    params_used += size
+end params
+
+parameters: (t: usize) -> (seq: []usize) =
+    seq = param_types[types[t].first..<types[t].first + types[t].size]
+end parameters
+
+resolve: (t: usize) -> (r: usize) =
+    r = t
+    while types[r].k == alias_type do r = types[r].child end while
+    --  Qualified spellings share the declaration's layout and policy.
+    if types[r].k == record_type or types[r].k == enum_type then r = node_type[types[r].node] end if
+end resolve
+
+qualified: (t: usize) -> (yes: bool) =
+    mut i := t
+    yes = true
+    loop do
+        return when types[i].const
+        break when types[i].k <> alias_type
+        i = types[i].child
+    end loop
+    yes = false
+end qualified
+
+qualify: (t: usize, constant: bool) -> (r: usize) ! mem.out_of_memory =
+    r = t
+    return when constant == types[t].const
+    r = try make(alias_type, "", t)
+    types[r] = types[t]
+    types[r].const = constant
+end qualify
+
+pointer_to: (child: usize, s: []u8) -> (t: usize) ! mem.out_of_memory =
+    t = try make(pointer_type, s, child)
+    r := resolve(child)
+    if types[r].k == function_type then
+        types[t].k = callback_type
+        types[t].first = types[r].first
+        types[t].size = types[r].size
+        types[t].child = types[r].child
+        types[t].variadic = types[r].variadic
+        types[t].old = types[r].old
+    end if
+end pointer_to
+
+spelling: (node: usize) -> (s: []u8) =
+    s = str(get(node, "type"), "qualType")
+end spelling
+
+alias_of: (n: usize) -> (t: usize) ! failure =
+    t = node_type[n]
+    if t == 0 then try unsupported(["unsupported unavailable typedef ", try repr(name(n))]) end if
+    return when types[t].child <> 0
+    if types[t].busy then try unsupported(["unsupported recursive typedef ", try repr(name(n))]) end if
+    types[t].busy = true
+    for i in inner(n) do
+        if ends(kind(i), "Type") then types[t].child = try from_node(i) break end if
+    end for
+    if types[t].child == 0 then types[t].child = try parse_type(spelling(n)) end if
+    types[t].busy = false
+end alias_of
+
+from_node: (n: usize) -> (t: usize) ! failure =
+    k := kind(n)
+    s := spelling(n)
+    seq := inner(n)
+    if among(k, "ElaboratedType ParenType") and lenof seq > 0 then t = try from_node(seq[0])
+    elsif among(k, "RecordType EnumType TypedefType") then
+        d := get(n, "decl")
+        t = by_id(str(d, "id"))
+        if t == 0 then try unsupported(["unsupported unavailable typedef ", try repr(name(d))]) end if
+        if eq(k, "TypedefType") then t = try alias_of(types[t].node) end if
+    elsif among(k, "FunctionProtoType FunctionNoProtoType") then
+        if get(n, "cc") <> 0 and not eq(str(n, "cc"), "cdecl") then try unsupported(["unsupported calling convention ", try repr(str(n, "cc")), ": ", s]) end if
+        if lenof seq == 0 then try unsupported(["Clang function type has no result: ", s]) end if
+        t = try make(function_type, s, try from_node(seq[0]))
+        try params(t, lenof seq - 1)
+        for i in usize(1)..<lenof seq do param_types[types[t].first + i - 1] = try from_node(seq[i]) end for
+        types[t].variadic = truth(n, "variadic")
+        types[t].old = eq(k, "FunctionNoProtoType")
+    elsif eq(k, "PointerType") and lenof seq > 0 then t = try pointer_to(try from_node(seq[0]), s)
+    elsif eq(k, "ConstantArrayType") and lenof seq > 0 then
+        t = try make(array_type, s, try from_node(seq[0]))
+        types[t].extent = (text.parse_usize(raw(get(n, "size"))) else usize(0))
+    elsif eq(k, "AttributedType") then t = try unknown(s, "calling-convention or type attribute")
+    elsif eq(k, "QualType") and lenof seq > 0 and not among("volatile", str(n, "qualifiers")) then
+        t = try qualify(try from_node(seq[0]), among("const", str(n, "qualifiers")))
+    else t = try parse_type(s) end if
+end from_node
+
+type_of: (n: usize) -> (t: usize) ! failure =
+    t = node_type[n]
+    return when t <> 0
+    if get(get(n, "type"), "qualType") == 0 then try refused(["Clang AST type is missing qualType"]) end if
+    t = try parse_type(spelling(n))
+    node_type[n] = t
+end type_of
+
+word_char: (b: u8) -> (yes: bool) =
+    yes = digit(b) or letter(b) or b == 36 or b >= 128
+end word_char
+
+unsupported_word: (s: []u8) -> (why: []u8) =
+    why = ""
+    mut i: usize = 0
+    mut tagged := false
+    while i < lenof s do
+        if not word_char(s[i]) then inc i continue end if
+        start := i
+        while i < lenof s and word_char(s[i]) do inc i end while
+        w := s[start..<i]
+        if among(w, "__attribute__ __attribute __vector __vector_size__") then why = "vector or calling-convention attribute"
+        elsif among(w, "_Complex __complex__ __complex") then why = "complex type"
+        elsif among(w, "__int128 __int128_t __uint128_t") then why = "128-bit integer type"
+        elsif among(w, "__builtin_va_list __va_list_tag __va_list") then why = "va_list forwarding"
+        elsif among(w, "volatile _Atomic __volatile __volatile__") then why = "atomic or volatile qualified type"
+        elsif not tagged and among(w, "vector_size complex va_list __gnuc_va_list") and lookup("TypedefDecl", w) == 0 then
+            why = if eq(w, "complex") then "complex type" elsif eq(w, "vector_size") then "vector or calling-convention attribute" else "va_list forwarding" end if
+        end if
+        return when lenof why > 0
+        tagged = among(w, "struct union enum")
+    end while
+    if eq(s, "long double") or among(s, "__float128 _Float16 __fp16") then why = "extended or x87 floating type" end if
+end unsupported_word
+
+unknown: (s: []u8, why: []u8) -> (t: usize) ! mem.out_of_memory =
+    t = try make(unknown_type, s, 0)
+    types[t].why = try cat([why])
+end unknown
+
+--  Clang gives fields and parameters a qualified spelling. Keep
+--  array extents outside-in and split callback parameters at depth zero.
+mut depth: usize = 0
+leave: () -> none =
+    dec depth
+end leave
+
+parse_type: (spelled: []u8) -> (t: usize) ! failure =
+    fail mem.out_of_memory when depth >= 256
+    inc depth
+    defer leave()
+    s := strip(spelled)
+    if lenof s == 0 then try unsupported(["Clang AST supplied an empty type"]) end if
+    why := unsupported_word(s)
+    if lenof why > 0 then t = try unknown(s, why) return end if
+    bracket := mem.find(s, 91)
+    opening := mem.find(s, 40)
+    if bracket < opening then
+        close := mem.find(s, 93)
+        if close <= bracket or close >= lenof s then try unsupported(["unsupported nonconstant array type ", try repr(s)]) end if
+        extent := strip(s[bracket + 1..<close])
+        child := try parse_type(try cat([s[0..<bracket], s[close + 1..<lenof s]]))
+        t = try make(array_type, s, child)
+        if lenof extent > 0 then
+            types[t].extent = text.parse_usize(extent) else (e)
+                _ = e
+                try unsupported(["unsupported nonconstant array type ", try repr(s)])
+                fail reported
+            end
+        end if
+        return
+    end if
+    if find(s, "(anonymous") < lenof s or find(s, "(unnamed") < lenof s then t = try unknown(s, "anonymous unaliased aggregate") return end if
+    if opening < lenof s and ends(s, ")") then
+        mut start := opening + 1
+        cell := starts(strip(s[start..<lenof s]), "*")
+        if cell then
+            close := mem.find(s, 41)
+            inner_pointer := strip(s[start..<close])
+            if close + 1 >= lenof s or s[close + 1] <> 40 or mem.find(inner_pointer[1..<lenof inner_pointer], 42) < lenof inner_pointer - 1 then
+                t = try unknown(s, "pointer to an unnamed function pointer type, which a typedef would name")
+                return
+            end if
+            start = close + 2
+        end if
+        t = try make(if cell then callback_type else function_type end if, s, try parse_type(s[0..<opening]))
+        tail := strip(s[start..<lenof s - 1])
+        types[t].old = lenof tail == 0
+        return when lenof tail == 0 or eq(tail, "void")
+        mut list: [1024]usize = zeroed
+        mut total_args: usize = 0
+        mut pos: usize = 0
+        mut level: usize = 0
+        for i in usize(0)..lenof tail do
+            if i == lenof tail or (tail[i] == 44 and level == 0) then
+                part := strip(tail[pos..<i])
+                if eq(part, "...") then types[t].variadic = true
+                else
+                    fail mem.out_of_memory when total_args == lenof list
+                    list[total_args] = try parse_type(part)
+                    inc total_args
+                end if
+                pos = i + 1
+            elsif tail[i] == 40 then inc level
+            elsif tail[i] == 41 and level > 0 then dec level end if
+        end for
+        try params(t, total_args)
+        for i in usize(0)..<total_args do param_types[types[t].first + i] = list[i] end for
+        return
+    end if
+    if opening < lenof s and bracket < lenof s then t = try unknown(s, "pointer to an array") return end if
+    mut rest := s
+    if ends(rest, "restrict") then rest = strip(rest[0..<lenof rest - 8]) end if
+    constant := ends(rest, "const")
+    if constant then rest = strip(rest[0..<lenof rest - 5]) end if
+    if ends(rest, "*") then
+        t = try pointer_to(try parse_type(rest[0..<lenof rest - 1]), s)
+        types[t].const = constant
+        return
+    end if
+    prefix := starts(s, "const ")
+    rest = if prefix then strip(s[6..<lenof s]) else s end if
+    for i in usize(0)..<lenof c_types do
+        if eq(c_types[i], rest) then
+            t = try make(builtin, rest, 0)
+            types[t].first = i
+            types[t].const = prefix
+            return
+        end if
+    end for
+    t = 0
+    if starts(rest, "struct ") or starts(rest, "union ") then t = tag(record_type, rest)
+    elsif starts(rest, "enum ") then t = tag(enum_type, rest)
+    else
+        n := lookup("TypedefDecl", rest)
+        if n <> 0 then t = try alias_of(n) end if
+    end if
+    if t == 0 then t = try unknown(s, "unrecognized Clang type")
+    else t = try qualify(t, prefix) end if
+end parse_type

@@ -1,0 +1,171 @@
+import core/mem
+
+declarator: (t: usize, declared: []u8) -> (s: []u8) ! failure =
+    x := types[t]
+    qualifier: []u8 = if x.const then " const " else "" end if
+    if x.k == callback_type or x.k == function_type then
+        mut parts: []u8 = ""
+        for p in parameters(t) do parts = try comma(parts, try c_text(p)) end for
+        if x.variadic then parts = try comma(parts, "...") end if
+        if lenof parts == 0 then parts = "void" end if
+        named := if x.k == callback_type then try cat(["(*", qualifier, declared, ")"]) else declared end if
+        s = try declarator(x.child, try cat([named, "(", parts, ")"]))
+    elsif x.k == pointer_type then
+        mut named := try cat(["*", qualifier, declared])
+        if types[resolve(x.child)].k == array_type or types[resolve(x.child)].k == function_type then named = try cat(["(", named, ")"]) end if
+        s = try declarator(x.child, named)
+    elsif x.k == array_type then
+        s = try declarator(x.child, try cat([declared, "[", if x.extent == 0 and ends(x.s, "[]") then "" else try num(x.extent) end if, "]"]))
+    else s = try cat([try c_text(t), " ", declared]) end if
+end declarator
+
+c_text: (t: usize) -> (s: []u8) ! failure =
+    x := types[t]
+    prefix: []u8 = if x.const then "const " else "" end if
+    if x.k == alias_type or x.k == builtin then s = try cat([prefix, x.s])
+    elsif x.k == enum_type or x.k == record_type then s = try cat([prefix, try c_name(t)])
+    elsif x.k == unknown_type then try unsupported(["cannot render C type ", x.s]) fail reported
+    else s = strip(try declarator(t, "")) end if
+end c_text
+
+ldn: (t: usize, note: usize, site: []u8) -> (s: []u8) ! failure =
+    x := types[t]
+    r := resolve(t)
+    k := types[r].k
+    if k == record_type or k == enum_type then s = try label(r)
+    elsif x.k == alias_type then
+        if x.needed or x.choice > 0 or k == callback_type then s = try label(t)
+        else s = try ldn(x.child, 0, site) end if
+    elsif k == builtin then s = l_types[x.first]
+    elsif k == array_type then s = try cat(["[", try num(x.extent), "]", try ldn(x.child, 0, site)])
+    elsif k == pointer_type then
+        child := resolve(x.child)
+        pointee := types[child]
+        mut member: []u8 = "u8"
+        if pointee.k == record_type then
+            if pointee.choice <> 0 and pointee.native then member = try label(child) end if
+        elsif not void(child) and pointee.k <> unknown_type then member = try ldn(x.child, 0, site) end if
+        s = try cat(["ptr ", if qualified(x.child) then "" else "mut " end if, member])
+    elsif k == callback_type then
+        mut params_text: []u8 = ""
+        for p, i in parameters(r) do
+            params_text = try comma(params_text, try cat(["argument_", try num(i + 1), ": ", try ldn(p, 0, site)]))
+        end for
+        if x.variadic then params_text = try comma(params_text, "...") end if
+        s = try cat(["extern(c) ", try signature(params_text, try returns(x.child, 0, site))])
+    else try unsupported(["cannot render Landin type ", x.s]) fail reported end if
+    if k == pointer_type and nullable(note) then s = try optional_for(site, s) end if
+end ldn
+
+returns: (t: usize, note: usize, site: []u8) -> (s: []u8) ! failure =
+    s = "none"
+    return when void(t)
+    mut origins: []u8 = ""
+    for i in items(get(note, "from")) do origins = try comma(origins, try sanitize(raw(i))) end for
+    s = try cat(["(result: ", try ldn(t, note, site), if lenof origins > 0 then " from " else "" end if, origins, ")"])
+end returns
+
+address: (t: usize, writable: bool) -> (s: []u8) ! mem.out_of_memory =
+    s = try cat(["ptr ", if writable then "mut " else "" end if, if not opaque(t) and indirect(t) then try label(resolve(t)) else "u8" end if])
+end address
+
+escape: (t: usize, note: usize, stored: bool) -> (s: []u8) =
+    s = if stored or retaining(note) or types[element(t)].retains then "escaping " else "" end if
+end escape
+
+storable: (t: usize, note: usize, ctx: []u8) -> none ! failure =
+    if references(t) and not retaining(note) then
+        try unsupported([ctx, ": retention 'call' contradicts generated retaining store; use an explicit stored, returned, or static policy"])
+    end if
+end storable
+
+--  Allocate labels only after reserving every type name. A renamed
+--  parameter must also change the result's origin and the metadata.
+mut originals: [2048][]u8 = [of ""]
+mut renamed: [2048][]u8 = [of ""]
+mut reserved: [16384][]u8 = [of ""]
+mut reserved_count: usize = 0
+mut allocated_names: usize = 0
+
+reserve_word: (s: []u8) -> none ! mem.out_of_memory =
+    fail mem.out_of_memory when reserved_count == lenof reserved
+    reserved[reserved_count] = try cat([s])
+    inc reserved_count
+end reserve_word
+
+reserved_word: (s: []u8) -> (yes: bool) =
+    yes = true
+    for word in reserved[0..<reserved_count] do return when eq(s, word) end for
+    yes = false
+end reserved_word
+
+allocate: (s: []u8) -> (chosen: []u8) ! mem.out_of_memory =
+    chosen = try cat([s])
+    while reserved_word(chosen) do chosen = try cat([chosen, "_"]) end while
+    try reserve_word(chosen)
+end allocate
+
+reserve_types: (s: []u8) -> none ! mem.out_of_memory =
+    mut i := mem.find(s, 58) + 1
+    while i < lenof s do
+        if not word_char(s[i]) then inc i continue end if
+        first := i
+        while i < lenof s and word_char(s[i]) do inc i end while
+        word := s[first..<i]
+        return when eq(word, "from")
+        try reserve_word(word)
+    end while
+end reserve_types
+
+new_name: (s: []u8) -> (value: []u8) ! mem.out_of_memory =
+    for i in usize(0)..<allocated_names do
+        if eq(originals[i], s) then value = renamed[i] return end if
+    end for
+    value = try cat([s])
+end new_name
+
+signature: (params_text: []u8, ret: []u8) -> (s: []u8) ! mem.out_of_memory =
+    reserved_count = 0
+    allocated_names = 0
+    mut parts: [2048][]u8 = [of ""]
+    mut start: usize = 0
+    mut level: usize = 0
+    for i in usize(0)..lenof params_text do
+        if i == lenof params_text or (level == 0 and params_text[i] == 44) then
+            part := strip(params_text[start..<i])
+            start = i + 1
+            continue when lenof part == 0
+            try reserve_types(part)
+            j := allocated_names
+            fail mem.out_of_memory when j == lenof parts
+            parts[j] = part
+            originals[j] = try cat([part[if starts(part, "escaping ") then 9 else 0 end if..<mem.find(part, 58)]])
+            inc allocated_names
+        elsif params_text[i] == 40 then inc level
+        elsif params_text[i] == 41 and level > 0 then dec level end if
+    end for
+    try reserve_types(ret)
+    for i in usize(0)..<allocated_names do
+        renamed[i] = if reserved_word(originals[i]) then "" else originals[i] end if
+    end for
+    for word in renamed[0..<allocated_names] do if lenof word > 0 then try reserve_word(word) end if end for
+    for i in usize(0)..<allocated_names do
+        if lenof renamed[i] == 0 then renamed[i] = try allocate(originals[i]) end if
+        part := parts[i]
+        parts[i] = try cat([if starts(part, "escaping ") then "escaping " else "" end if, renamed[i], part[mem.find(part, 58)..<lenof part]])
+    end for
+    s = try cat(["(", try join(parts[0..<allocated_names], ", "), ") -> "])
+    colon := mem.find(ret, 58)
+    if colon == lenof ret then s = try cat([s, ret]) return end if
+    origin := find(ret, " from ")
+    s = try cat([s, "(", try allocate(ret[1..<colon]), ret[colon..<origin]])
+    if origin < lenof ret then
+        mut pos := origin + 6
+        s = try cat([s, " from "])
+        while pos < lenof ret - 1 do
+            stop := pos + mem.find(ret[pos..<lenof ret - 1], 44)
+            s = try cat([s, try new_name(strip(ret[pos..<stop])), if stop < lenof ret - 1 then ", " else ")" end if])
+            pos = stop + 1
+        end while
+    end if
+end signature

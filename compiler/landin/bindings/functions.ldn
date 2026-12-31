@@ -1,0 +1,207 @@
+import core/mem
+
+is_callback: (t: usize) -> (yes: bool) =
+    yes = types[resolve(t)].k == callback_type
+end is_callback
+
+never_returns: (n: usize) -> (yes: bool) =
+    yes = ends(spelling(n), no_return) or has(n, "C11NoReturnAttr") or has(n, "CXX11NoReturnAttr")
+end never_returns
+
+note_for: (policy: usize, c: []u8) -> (note: usize) =
+    note = get(get(policy, "parameters"), c)
+end note_for
+
+origin_of: (note: usize, c: []u8) -> (yes: bool) =
+    yes = true
+    for i in items(get(note, "from")) do return when eq(raw(i), c) end for
+    yes = false
+end origin_of
+
+argument_index: (t: usize, c: []u8) -> (i: usize) ! mem.out_of_memory =
+    i = 0
+    while i < types[t].size do
+        return when eq(try argument_name(t, i), c)
+        inc i
+    end while
+end argument_index
+
+validate_notes: (t: usize, policy: usize, ctx: []u8, cb: bool) -> none ! failure =
+    for p, i in parameters(t) do
+        c := try argument_name(t, i)
+        note := note_for(policy, c)
+        where := try cat([ctx, " parameter ", try repr(c)])
+        if references(p) then
+            if note == 0 then try unsupported([where, ": missing required pointer policy"]) end if
+            try annotation(note, where)
+            if cb and is_callback(p) and nullable(note) then try unsupported([where, ": nested nullable callback is unsupported"]) end if
+            if count(get(note, "from")) > 0 then try unsupported([where, ": from must be empty"]) end if
+        elsif note <> 0 then try unsupported([where, ": a non-reference parameter takes no policy; remove ", try repr(c), " from \"parameters\""]) end if
+    end for
+    for i in items(get(policy, "parameters")) do
+        if try argument_index(t, key(i)) == types[t].size then
+            try unsupported([ctx, ": parameter ", try repr(key(i)), if cb then " is absent (stale policy)" else " is absent from header (stale policy)" end if])
+        end if
+    end for
+    result_note := get(policy, "result")
+    r := types[t].child
+    if references(r) then
+        if result_note == 0 then try unsupported([ctx, " result: missing required pointer policy"]) end if
+        try annotation(result_note, try cat([ctx, " result"]))
+        if cb and is_callback(r) and nullable(result_note) then try unsupported([ctx, " result: nested nullable callback is unsupported"]) end if
+        mut missing: []u8 = ""
+        mut value := false
+        for i in items(get(result_note, "from")) do
+            if try argument_index(t, raw(i)) == types[t].size and (lenof missing == 0 or before(raw(i), missing)) then missing = raw(i) end if
+            if note_for(policy, raw(i)) == 0 then value = true end if
+        end for
+        if lenof missing > 0 then
+            if cb then try unsupported([ctx, " result: from name ", try repr(missing), " is absent"]) end if
+            try unsupported([ctx, " result: from names absent parameter ", try repr(missing)])
+        end if
+        if value then try unsupported([ctx, " result: from must name reference-bearing parameters"]) end if
+    elsif result_note <> 0 then try unsupported([ctx, " result: a non-reference result takes no policy; remove the \"result\" key"]) end if
+end validate_notes
+
+type_meta: (t: usize, note: usize, site: []u8) -> (m: usize) ! failure =
+    m = try obj()
+    try field(m, "c_type", try c_text(t))
+    if void(t) then try put(m, "landin_type", 0) else try field(m, "landin_type", try ldn(t, note, site)) end if
+    try put(m, "policy", try policy_meta(note))
+end type_meta
+
+parameters_meta: (t: usize, n: usize, prefix: []u8, rename: bool) -> (m: usize) ! failure =
+    m = try list()
+    for p, i in parameters(t) do
+        c := try argument_name(t, i)
+        l := try sanitize(c)
+        named := if rename then try new_name(l) else l end if
+        item := try type_meta(p, note_for(n, c), try cat([prefix, "_", l]))
+        try field(item, "c_name", c)
+        try field(item, "landin_name", named)
+        try put(m, "", item)
+    end for
+end parameters_meta
+
+cell_tag: (t: usize, ctx: []u8) -> (s: []u8) ! failure =
+    if types[t].k <> alias_type then try unsupported([ctx, ": nullable callback requires a named function-pointer typedef"]) end if
+    if not truth(policy_of(t), "nullable") then try unsupported([ctx, ": callback typedef ", try repr(types[t].s), " needs a selected nullable callback policy"]) end if
+    s = try cat(["landin_", namespace, "_", types[t].s, "_cell_type"])
+end cell_tag
+
+parameter: (t: usize, c: []u8, note: usize, l: []u8, stored: bool) -> (s: []u8) ! failure =
+    clean := try sanitize(c)
+    rendered := try ldn(t, note, try cat([l, "_", clean]))
+    s = try cat([escape(t, note, stored), clean, ": ", rendered])
+end parameter
+
+function: (i: usize) -> none ! failure =
+    n := entries[i]
+    node := selected_node[i]
+    c := name(n)
+    l := labels[i]
+    ctx := contexts[i]
+    t := selected_type[i]
+    r := types[t].child
+    result_note := get(n, "result")
+    try validate_notes(t, n, ctx, false)
+    noreturn_flag := never_returns(node)
+    variadic := types[t].variadic
+    body := has(node, "CompoundStmt")
+    internal := eq(str(node, "storageClass"), "static")
+    inline := truth(node, "inline")
+    if variadic and types[t].size == 0 then try unsupported([ctx, ": C variadic declaration needs at least one fixed parameter"]) end if
+    if internal and not body then try unsupported([ctx, ": bodyless static function has no callable definition"]) end if
+    if inline and not internal then try unsupported([ctx, ": external inline semantics are unsupported"]) end if
+    reasons := try list()
+    if internal or inline then try field(reasons, "", "internal-or-inline") end if
+    for p, j in parameters(t) do
+        a := try argument_name(t, j)
+        if indirect(p) then try field(reasons, "", try cat([if opaque(p) then "opaque-parameter:" else "pointer-only-parameter:" end if, a])) end if
+        if is_callback(p) and nullable(note_for(n, a)) then
+            _ = try cell_tag(p, try cat([ctx, " parameter ", try repr(a)]))
+            try field(reasons, "", try cat(["nullable-callback:", a]))
+        end if
+    end for
+    if indirect(r) then try field(reasons, "", if opaque(r) then "opaque-result" else "pointer-only-result" end if) end if
+    cell := is_callback(r) and nullable(result_note)
+    if cell then
+        _ = try cell_tag(r, try cat([ctx, " result"]))
+        try field(reasons, "", "nullable-callback-result")
+    end if
+    first := meta[meta[reasons].first].value
+    wrapped := lenof first > 0
+    exporting := eq(str(n, "direction"), "export")
+    if noreturn_flag then
+        if not void(r) then try unsupported([ctx, ": a function that does not return is bound only with a void result"]) end if
+        if exporting then try unsupported([ctx, ": export of a function that does not return is unsupported"]) end if
+        if wrapped then try unsupported([ctx, ": a function that does not return is bound only directly; adapter-required form ", first, " is unsupported"]) end if
+    end if
+    m := try declaration("function", c, l)
+    try field(m, "direction", str(n, "direction"))
+    try boolean(m, "variadic", variadic)
+    site := try cat([l, "_result"])
+    if exporting then
+        if internal or inline or body then try unsupported([ctx, ": export must name an external bodyless declaration"]) end if
+        if variadic then try unsupported([ctx, ": variadic export must use kind incoming_varargs"]) end if
+        if wrapped then try unsupported([ctx, ": export requires a native C signature; adapter-required form ", first, " is unsupported"]) end if
+        try put(m, "adapter", 0)
+    else
+        if variadic and wrapped then try unsupported([ctx, ": adapter-required variadic call needs unsupported va_list forwarding (", first, ")"]) end if
+        mut output_name: []u8 = "result"
+        loop do
+            mut found := false
+            for j in usize(0)..<types[t].size do
+                if eq(output_name, try sanitize(try argument_name(t, j))) then found = true break end if
+            end for
+            break when not found
+            output_name = try cat([output_name, "_"])
+        end loop
+        store := indirect(r) or cell
+        mut cp: []u8 = ""
+        mut lp: []u8 = ""
+        mut call_args: []u8 = ""
+        for p, j in parameters(t) do
+            a := try argument_name(t, j)
+            v := try local(try cat(["argument_", try num(j + 1)]))
+            note := note_for(n, a)
+            stored := store and origin_of(result_note, a)
+            if indirect(p) or (is_callback(p) and nullable(note)) then
+                cp = try comma(cp, try cat(["const void *", v]))
+                if indirect(p) then call_args = try comma(call_args, try cat(["*(const ", try c_text(p), " *)", v]))
+                else call_args = try comma(call_args, try cat(["((const struct ", try cell_tag(p, ctx), " *)", v, ")->value"])) end if
+                lp = try comma(lp, try cat([escape(p, note, stored), try sanitize(a), ": ", try address(p, false)]))
+            else
+                cp = try comma(cp, try declarator(p, v))
+                call_args = try comma(call_args, v)
+                lp = try comma(lp, try parameter(p, a, note, l, stored))
+            end if
+        end for
+        if variadic then lp = try comma(lp, "...") end if
+        mut sym := c
+        lr: []u8 = if store then "none" elsif noreturn_flag then "noreturn" else try returns(r, result_note, site) end if
+        if wrapped then
+            sym = try symbol(c, "call")
+            call := try cat([c, "(", call_args, ");"])
+            mut cr := try c_text(r)
+            mut code := call
+            if store then
+                v := try local("result")
+                cp = try comma(try cat(["void *", v]), cp)
+                lp = try comma(try cat([output_name, ": ", try address(r, true)]), lp)
+                if cell then code = try cat(["((struct ", try cell_tag(r, ctx), " *)", v, ")->value = ", call])
+                else code = try cat(["*(", cr, " *)", v, " = ", call]) end if
+                cr = "void"
+            elsif not void(r) then code = try cat(["return ", call])
+            else cr = "void" end if
+            try c_function(cr, sym, cp, code)
+        end if
+        try external(sym, l, lp, lr, false)
+        if noreturn_flag then try boolean(m, "noreturn", true) end if
+        try optional(m, "adapter", if wrapped then sym else "" end if)
+        try put(m, "adapter_reasons", reasons)
+        try put(m, "adapter_output_escaping_sources", try sources_of(if store then result_note else 0 end if))
+    end if
+    try put(m, "parameters", try parameters_meta(t, n, l, not exporting))
+    try put(m, "result", try type_meta(r, result_note, site))
+end function

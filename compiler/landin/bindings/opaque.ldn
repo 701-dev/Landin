@@ -1,0 +1,121 @@
+import core/text
+
+--  Scalar and array members have the same accessor pair. An array
+--  additionally takes a checked C index on both paths.
+accessors: (record: usize, c: []u8, l: []u8, node: usize, m: usize) -> none ! failure =
+    f := name(node)
+    stem := try cat([l, "_", try sanitize(f)])
+    ctx := try cat(["record ", try repr(display(record)), " field ", try repr(f)])
+    obj_name := try local("object")
+    v := try local("value")
+    index := try local("index")
+    note := field_note(record, node)
+    mut t := node_type[node]
+    try storable(t, note, ctx)
+    r := types[resolve(t)]
+    if is_callback(t) and types[t].k <> alias_type then try unsupported([ctx, ": opaque callback accessor requires a named function-pointer typedef"]) end if
+    mut bound: []u8 = ""
+    mut suffix: []u8 = ""
+    mut ci: []u8 = ""
+    mut li: []u8 = ""
+    mut site := stem
+    if r.k == array_type then
+        t = r.child
+        if t == 0 or r.extent == 0 then try unsupported([stem, ": invalid array field"]) end if
+        if types[resolve(t)].k == array_type then try unsupported([ctx, ": nested array accessor is unsupported"]) end if
+        if is_callback(t) and nullable(note) then try unsupported([ctx, ": nullable callback array accessor is unsupported"]) end if
+        bound = try cat(["if (", index, " >= ", try num(r.extent), ") __builtin_trap();\n    "])
+        suffix = try cat(["[", index, "]"])
+        ci = try cat([", __SIZE_TYPE__ ", index])
+        li = ", index: usize"
+        site = try cat([stem, "_element"])
+    end if
+    read := try cat(["((const ", c, " *)", obj_name, ")->", f, suffix])
+    written := try cat(["((", c, " *)", obj_name, ")->", f, suffix])
+    cp := try cat(["void *", obj_name, ci])
+    const_cp := try cat(["const ", cp])
+    lp := try cat(["object: ptr mut u8", li])
+    const_lp := try cat(["object: ptr u8", li])
+    ct := try c_text(t)
+    if indirect(t) then
+        src := try cat([if references(t) then "escaping " else "" end if, const_lp])
+        try adapter(m, stem, stem, "get", "void", try cat([const_cp, ", void *", v]), try cat([bound, "*(", ct, " *)", v, " = ", read, ";"]), try cat([src, ", value: ", try address(t, true)]), "none")
+        try adapter(m, stem, stem, "set", "void", try cat([cp, ", const void *", v]), try cat([bound, written, " = *(const ", ct, " *)", v, ";"]), try cat([lp, ", ", escape(t, note, false), "value: ", try address(t, false)]), "none")
+        return
+    end if
+    declared := try declarator(t, v)
+    lt := try ldn(t, note, site)
+    returned := try cat(["(value: ", lt, if references(t) then " from object)" else ")" end if])
+    cell := is_callback(t) and nullable(note)
+    if cell then
+        if r.variadic then try unsupported([ctx, ": nullable variadic callback requires unsupported va_list forwarding"]) end if
+        try adapter(m, stem, stem, "clear", "void", cp, try cat([written, " = 0;"]), lp, "none")
+    else
+        try adapter(m, stem, stem, "get", ct, const_cp, try cat([bound, "return ", read, ";"]), const_lp, returned)
+    end if
+    value := try cat([escape(t, note, false), "value: ", lt])
+    try adapter(m, stem, stem, "set", "void", try comma(cp, declared), try cat([bound, written, " = ", v, ";"]), try comma(lp, value), "none")
+    if cell then
+        try adapter(m, stem, stem, "present", "_Bool", const_cp, try cat(["return ", read, " != 0;"]), const_lp, "(present: bool)")
+        try adapter(m, stem, stem, "access", ct, const_cp, try cat([declared, " = ", read, ";\n    if (", v, " == 0) __builtin_trap();\n    return ", v, ";"]), const_lp, returned)
+    end if
+end accessors
+
+bit_width: (n: usize) -> (width: usize) ! failure =
+    for child in inner(n) do
+        continue when not eq(kind(child), "ConstantExpr")
+        s := str(child, "value")
+        if lenof s <= 9 then
+            width = text.parse_usize(s) else (e) _ = e continue end
+            return
+        end if
+    end for
+    try refused(["Clang AST bitfield has no constant width"])
+    fail reported
+end bit_width
+
+opaque_record: (t: usize, c: []u8, l: []u8, m: usize) -> none ! failure =
+    life := try obj()
+    if target < 3 then
+        stdlib = true
+        opt := try optional_for(try cat([l, "_object"]), "ptr mut u8")
+        v := try local("object")
+        try adapter(life, l, l, "allocate", "void *", "", try cat(["return calloc(1, sizeof(", c, "));"]), "", try cat(["(object: ", opt, ")"]))
+        try adapter(life, l, l, "release", "void", try cat(["void *", v]), try cat(["free(", v, ");"]), "object: ptr mut u8", "none")
+    else
+        try put(life, "allocate", 0)
+        try put(life, "release", 0)
+    end if
+    dst := try local("target")
+    src := try local("source")
+    copy := try cat(["*(", c, " *)", dst, " = *(const ", c, " *)", src, ";"])
+    lp := try cat(["target: ptr mut u8, ", escape(t, 0, references(t)), "source: ptr u8"])
+    try adapter(life, l, l, "copy", "void", try cat(["void *", dst, ", const void *", src]), copy, lp, "none")
+    try adapter(life, l, l, "size", "__SIZE_TYPE__", "", try cat(["return sizeof(", c, ");"]), "", "(size: usize)")
+    try adapter(life, l, l, "alignment", "__SIZE_TYPE__", "", try cat(["return _Alignof(", c, ");"]), "", "(alignment: usize)")
+    try put(m, "lifecycle", life)
+    try field(m, "representation", "c-owned-opaque")
+    try field(m, "record_kind", str(types[t].node, "tagUsed"))
+    fields := try list()
+    mut unnamed: usize = 0
+    for i in inner(types[t].node) do
+        continue when not eq(kind(i), "FieldDecl")
+        item := try obj()
+        try put(fields, "", item)
+        symbols_meta := try obj()
+        try put(item, "accessors", symbols_meta)
+        try field(item, "c_type", try c_text(node_type[i]))
+        if truth(i, "isBitfield") then try number(item, "bit_width", try bit_width(i))
+        else try put(item, "bit_width", 0) end if
+        try optional(item, "c_name", name(i))
+        if lenof name(i) == 0 then
+            inc unnamed
+            try number(item, "unnamed_index", unnamed)
+        else
+            try field(item, "landin_name", try sanitize(name(i)))
+            try put(item, "policy", try policy_meta(field_note(t, i)))
+            try accessors(t, c, l, i, symbols_meta)
+        end if
+    end for
+    try put(m, "fields", fields)
+end opaque_record

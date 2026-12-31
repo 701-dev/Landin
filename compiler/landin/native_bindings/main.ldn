@@ -1,0 +1,53 @@
+import compiler/landin/bindings
+import compiler/landin/native_files
+import compiler/landin/native_processes
+import compiler/landin/processes as compiler_processes
+import core/io
+import core/text
+import hosted/blocking
+import hosted/heap
+import platform/posix
+
+public main: () -> (code: i32) =
+    system := blocking.new()
+    disk: native_files.host = (memory: heap.new())
+    host: native_processes.host = (memory: disk.memory)
+    mut argv: [8192][]u8 = [of ""]
+    count := io.arguments_length(system)
+    code = 2
+    if count > lenof argv then
+        io.write(system, io.err(system), "error[L0002]: too many arguments\n") else (ignored) _ = ignored end
+        return
+    end if
+    for i in usize(0)..<count do
+        arg := io.argument(system, i) else begin return end
+        argv[i] = text.os_string_bytes(arg)
+    end for
+    tools: any compiler_processes.runner = any(addr host)
+    code = 71
+    return when not tools.begin_invocation()
+    defer tools.end_invocation()
+    result := bindings.invoke(any(addr disk), tools, any(addr disk), source_digest, default_target,
+                              argv[0..<count], posix.is_terminal(posix.standard_error))
+    code = result.status
+    if lenof result.out > 0 then
+        io.write(system, io.out(system), result.out) else (e)
+            _ = e
+            if tools.cancellation() == 0 then
+                io.write(system, io.err(system), "refine-bindings: cannot write to standard output\n") else (ignored) _ = ignored end
+                code = 71
+            end if
+        end
+    end if
+    io.write(system, io.err(system), result.err) else (ignored) _ = ignored end
+    signal := tools.cancellation()
+    if signal > 0 then
+        code = 128 + signal
+        mut bytes: [80]u8 = zeroed
+        mut b := text.over(bytes)
+        text.append(b, "refine-bindings: cancelled by signal ") else (ignored) _ = ignored end
+        text.append_i32(b, signal) else (ignored) _ = ignored end
+        text.append_byte(b, 10) else (ignored) _ = ignored end
+        io.write(system, io.err(system), text.used(b)) else (ignored) _ = ignored end
+    end if
+end main

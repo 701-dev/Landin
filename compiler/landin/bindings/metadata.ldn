@@ -1,0 +1,168 @@
+--  Metadata is assembled while generating declarations. Object keys
+--  are ordered by spelling, list elements retain their source order.
+import core/data
+import core/json
+import core/mem
+import core/sort
+import core/text
+
+metadata: type = struct
+    key: []u8
+    value: []u8
+    form: u8
+    first: usize
+    last: usize
+    next: usize
+end metadata
+mut meta: [131072]metadata = [of (key: "", value: "", form: 0, first: 0, last: 0, next: 0)]
+mut allocated: usize = 1
+mut records: [32768]usize = zeroed
+mut recorded: usize = 0
+
+new_meta: (form: u8, value: []u8) -> (n: usize) ! mem.out_of_memory =
+    fail mem.out_of_memory when allocated == lenof meta
+    n = allocated
+    inc allocated
+    meta[n].form = form
+    meta[n].value = try cat([value])
+end new_meta
+
+obj: () -> (n: usize) ! mem.out_of_memory =
+    n = try new_meta(1, "")
+end obj
+
+list: () -> (n: usize) ! mem.out_of_memory =
+    n = try new_meta(2, "")
+end list
+
+put: (parent: usize, k: []u8, value: usize) -> none ! mem.out_of_memory =
+    n := if value == 0 then try new_meta(0, "") else value end if
+    meta[n].key = try cat([k])
+    mut prev := meta[parent].last
+    mut next: usize = 0
+    if meta[parent].form == 1 then
+        prev = 0
+        next = meta[parent].first
+        while next <> 0 and before(meta[next].key, k) do
+            prev = next
+            next = meta[next].next
+        end while
+    end if
+    meta[n].next = next
+    if next == 0 then meta[parent].last = n end if
+    if prev == 0 then meta[parent].first = n else meta[prev].next = n end if
+end put
+
+field: (m: usize, k: []u8, value: []u8) -> none ! mem.out_of_memory =
+    try put(m, k, try new_meta(3, value))
+end field
+
+optional: (m: usize, k: []u8, value: []u8) -> none ! mem.out_of_memory =
+    if lenof value == 0 then try put(m, k, 0) else try field(m, k, value) end if
+end optional
+
+boolean: (m: usize, k: []u8, value: bool) -> none ! mem.out_of_memory =
+    try put(m, k, try new_meta(if value then 4 else 5 end if, ""))
+end boolean
+
+number: (m: usize, k: []u8, value: usize) -> none ! mem.out_of_memory =
+    try put(m, k, try new_meta(6, try num(value)))
+end number
+
+sources_of: (note: usize) -> (m: usize) ! mem.out_of_memory =
+    m = try list()
+    for i in items(get(note, "from")) do try field(m, "", raw(i)) end for
+end sources_of
+
+policy_meta: (note: usize) -> (m: usize) ! mem.out_of_memory =
+    m = 0
+    return when note == 0
+    m = try obj()
+    try put(m, "from", try sources_of(note))
+    try field(m, "nullability", str(note, "nullability"))
+    try field(m, "retention", str(note, "retention"))
+    try field(m, "ownership", str(note, "ownership"))
+end policy_meta
+
+declaration: (k: []u8, c: []u8, l: []u8) -> (m: usize) ! mem.out_of_memory =
+    fail mem.out_of_memory when recorded == lenof records
+    m = try obj()
+    records[recorded] = m
+    inc recorded
+    meta[m].value = try cat([k, "\x00", if lenof c == 0 then "None" else c end if, "\x00", l])
+    try field(m, "kind", k)
+    try optional(m, "c_name", c)
+    try field(m, "landin_name", l)
+end declaration
+
+earlier: (unused: bool, a: usize, b: usize) -> (yes: bool) =
+    _ = unused
+    yes = before(meta[a].value, meta[b].value)
+end earlier
+
+emit_meta: (w: ptr mut json.writer, m: usize) -> none ! data.full | data.refused =
+    x := meta[m]
+    if x.form == 1 or x.form == 2 then
+        if x.form == 1 then try json.write_begin_record(w, data.unknown) else try json.write_begin_list(w, data.unknown) end if
+        mut i := x.first
+        while i <> 0 do
+            if x.form == 1 then try json.write_key(w, meta[i].key) end if
+            try emit_meta(w, i)
+            i = meta[i].next
+        end while
+        if x.form == 1 then try json.write_end_record(w) else try json.write_end_list(w) end if
+    elsif x.form == 3 then try json.write_text_lossy(w, x.value)
+    elsif x.form == 4 or x.form == 5 then try json.write_boolean(w, x.form == 4)
+    elsif x.form == 6 then
+        if starts(x.value, "-") then
+            signed := (text.parse_i64(x.value) else begin fail data.refused end)
+            try json.write_integer(w, signed)
+        else
+            unsigned := (text.parse_u64(x.value) else begin fail data.refused end)
+            try json.write_unsigned(w, unsigned)
+        end if
+    else try json.write_nothing(w) end if
+end emit_meta
+
+input_meta: (m: usize, k: []u8, bytes: []u8) -> none ! mem.out_of_memory =
+    item := try obj()
+    try field(item, "name", k)
+    try field(item, "sha256", try digest(bytes))
+    try put(m, "", item)
+end input_meta
+
+manifest: () -> none ! failure =
+    m := try obj()
+    try number(m, "schema_version", 1)
+    try field(m, "generator", "landin-bindings/1")
+    a := try obj()
+    try field(a, "target", triples[target])
+    try field(a, "calling_convention", conventions[target])
+    try field(a, "data_model", model())
+    try field(a, "byte_order", "little")
+    try field(a, "plain_char", sign())
+    try field(a, "enum_policy", "clang-default-with-fno-short-enums")
+    try put(m, "abi", a)
+    inputs := try obj()
+    hs := try list()
+    ds := try list()
+    for i in usize(0)..<headers do try input_meta(hs, logical[i], contents[i]) end for
+    for d in defines[0..<defined] do try input_meta(ds, d[0..<mem.find(d, 61)], d) end for
+    try put(inputs, "headers", hs)
+    try put(inputs, "defines", ds)
+    try field(inputs, "policy_sha256", policy_hash)
+    try put(m, "inputs", inputs)
+    decl := try list()
+    sort.sort_by(records[0..<recorded], false, earlier)
+    for d in records[0..<recorded] do try put(decl, "", d) end for
+    try put(m, "declarations", decl)
+    hashes := try obj()
+    for i in usize(0)..<3 do try field(hashes, filenames[i], try digest(products[i])) end for
+    try put(m, "outputs", hashes)
+    mut writer := json.write_indented(pool[used..<lenof pool], 2)
+    emit_meta(addr writer, m) else begin fail mem.out_of_memory end
+    start := used
+    used += json.written(addr writer)
+    _ = try cat(["\n"])
+    products[3] = pool[start..<used]
+end manifest
