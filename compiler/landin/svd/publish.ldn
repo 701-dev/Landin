@@ -1,0 +1,135 @@
+import compiler/landin/files
+import compiler/landin/publication
+import core/data
+import core/mem
+
+mut buffer: [67108864]u8 = zeroed
+mut root: []u8 = ""
+mut destinations: [4096][]u8 = [of ""]
+mut handles: [4096]publication.entry = zeroed
+
+read: (fs: any files.filesystem, inout p: publication.inputs, path: []u8, what: []u8) -> (s: []u8) ! failure =
+    r := fs.request(files.snapshot, path, "", 0, pool[used..<lenof pool])
+    fail mem.out_of_memory when r.status == files.exhausted
+    if r.status <> files.ok then try reject("L0003", ["cannot read the ", what, " ", path, if r.status == files.missing then ": it does not exist" else "" end if]) end if
+    publication.protect(p, path, r.object) else begin fail mem.out_of_memory end
+    s = pool[used..<used + r.size]
+    used += r.size
+end read
+
+blocked: (parts: [][]u8) -> none ! failure =
+    try reject("L0531", parts)
+end blocked
+
+flag: (r: files.reply) -> (yes: bool) =
+    yes = r.flag
+end flag
+
+clear: (fs: any files.filesystem, p: publication.inputs, path: []u8) -> none ! failure =
+    if flag(files.ask(fs, files.exists, path)) then
+        for j in usize(0)..<p.count do
+            input := publication.path_at(p, j)
+            r := fs.request(files.overlap, path, input, 0, buffer)
+            if r.flag or r.status <> files.ok then
+                why := fs.request(files.shortage, path, input, 0, buffer)
+                if why.size > 0 then try blocked([path, " could not be compared with the inputs: ", buffer[0..<why.size], "; retry when the host can spare more"]) end if
+                try blocked([path, " overlaps an input; name another output directory with --out-dir"])
+            end if
+        end for
+    end if
+    if flag(files.ask(fs, files.link, path)) then try blocked([path, " is a symbolic link; remove it or name another output directory"]) end if
+    if flag(files.ask(fs, files.directory, path)) then try blocked([path, " is a directory, where refine svd writes a file; remove it"]) end if
+    endings: [2][]u8 = [".refine-new", ".refine-old"]
+    for suffix in endings do
+        old := try cat([path, suffix])
+        if flag(files.ask(fs, files.exists, old)) or flag(files.ask(fs, files.link, old)) then
+            try blocked([old, " was left by an interrupted run of refine svd; compare it with ", path, ", keep the one you want, and remove it"])
+        end if
+    end for
+    for i in lenof root + 1..<lenof path do
+        continue when path[i] <> 47
+        part := path[0..<i]
+        if flag(files.ask(fs, files.link, part)) then try blocked([part, " is a symbolic link below the output directory; remove it or name another output directory"]) end if
+        if flag(files.ask(fs, files.exists, part)) and not flag(files.ask(fs, files.directory, part)) then try blocked([part, " is a file, where refine svd needs a directory"]) end if
+    end for
+end clear
+
+reserve: (h: host, p: publication.inputs, inout g: publication.group, path: []u8, flags: i32) -> none ! failure =
+    publication.prepare(h.adapter, h.fs, g, p, path, flags, root) else (e)
+        fail mem.out_of_memory when e == publication.space
+        try blocked([g.why[0..<g.size]])
+    end
+end reserve
+
+stale: (h: host, p: publication.inputs, inout g: publication.group) -> none ! failure =
+    fs := h.fs
+    path := destinations[manifest_index]
+    return when not flag(files.ask(fs, files.exists, path))
+    r := fs.request(files.snapshot, path, "", 0, buffer)
+    if r.status <> files.ok then try blocked(["the manifest ", path, " cannot be read, so the files it names cannot be replaced"]) end if
+    old := try parse_json(buffer[0..<r.size], true)
+    if not is_kind(old, data.record) then try blocked(["the manifest ", path, " is not a JSON object of the files refine svd wrote; remove it if it is not one"]) end if
+    for i in items(old) do
+        if not relative(key(i)) then try blocked(["the manifest ", path, " names ", key(i), ", which is not a path below it"]) end if
+        whole := try under(key(i))
+        mut keep := false
+        for name in filenames[0..<made] do if eq(name, whole) then keep = true end if end for
+        continue when keep
+        file := try cat([root, "/", whole])
+        continue when not flag(files.ask(fs, files.exists, file)) and not flag(files.ask(fs, files.link, file))
+        try clear(fs, p, file)
+        prior := fs.request(files.snapshot, file, "", 0, buffer)
+        if prior.status <> files.ok or not is_kind(i, data.text) or not eq(try digest(buffer[0..<prior.size]), raw(i)) then
+            try blocked(["the manifest ", path, " names ", file, ", which this run no longer makes and would remove, but it is not the file the manifest says refine svd wrote: its SHA-256 differs or cannot be taken; remove the file, or its entry in the manifest to keep it"])
+        end if
+        try reserve(h, p, g, file, 1)
+    end for
+end stale
+
+replace: (h: host, p: publication.inputs, inout g: publication.group) -> none ! failure =
+    fs := h.fs
+    if flag(files.ask(fs, files.link, root)) then try blocked(["the output directory ", root, " is a symbolic link; name the directory it leads to with --out-dir"]) end if
+    if not flag(files.ask(fs, files.directory, root)) then try blocked(["the output directory ", root, " is not a directory; make it, or name another with --out-dir"]) end if
+    for i in usize(0)..<made do
+        destinations[i] = try cat([root, "/", filenames[i]])
+        try clear(fs, p, destinations[i])
+    end for
+    for path in destinations[0..<made] do try reserve(h, p, g, path, 0) end for
+    try stale(h, p, g)
+    mut changed: usize = 0
+    for i in usize(0)..<made do
+        prior := fs.request(files.snapshot, destinations[i], "", 0, buffer)
+        if prior.status <> files.ok or not eq(buffer[0..<prior.size], products[i]) then inc changed end if
+        stage := publication.stage(g, i)
+        written := fs.request(files.write, stage, products[i], 0, buffer)
+        if written.status <> files.ok then try reject("L0005", ["cannot write ", stage, "; nothing was replaced"]) end if
+        r := fs.request(files.snapshot, stage, "", 0, buffer)
+        if r.status <> files.ok or not eq(buffer[0..<r.size], products[i]) then try reject("L0005", ["cannot read back ", stage, "; nothing was replaced"]) end if
+    end for
+    removed: []u8 = if g.count == made then "" else try cat([", and ", try num(g.count - made), " no longer made removed"]) end if
+    message := try cat(["refine svd: ", try num(made), " files under ", root, ", ", try num(changed), " of them written", removed, "\n"])
+    publication.commit_native(h.adapter, fs, g, p) else (e)
+        _ = e
+        try reject("L0005", [g.why[0..<g.size]])
+    end
+    output = message
+end replace
+
+generate: (h: host, inout p: publication.inputs) -> none ! failure =
+    svd_text = try read(h.fs, p, operands[0], "SVD")
+    policy_text = try read(h.fs, p, values[5], "policy")
+    try project()
+    root = values[6]
+    while lenof root > 1 and root[lenof root - 1] == 47 do root = root[0..<lenof root - 1] end while
+    mut why: [16384]u8 = zeroed
+    mut cleanup: [16384]u8 = zeroed
+    mut g: publication.group = (entries: handles[0..<lenof handles], count: 0, committed: false, state: 0,
+                                why: why[0..<lenof why], size: 0, cleanup: cleanup[0..<lenof cleanup], retained: 0)
+    replace(h, p, g) else (e)
+        publication.finish(h.adapter, g, p)
+        if g.retained > 0 then try reject("L0005", [cleanup[0..<g.retained]]) end if
+        fail e
+    end
+    publication.finish(h.adapter, g, p)
+    if g.retained > 0 then try reject("L0005", [cleanup[0..<g.retained]]) end if
+end generate

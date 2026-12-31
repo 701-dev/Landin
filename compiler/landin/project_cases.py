@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-from driver_cases import ROOT, lane_refine
+from driver_cases import stage_library, ROOT, lane_refine
 
 sys.path.insert(0, str(ROOT / 'scripts/tests'))
 from test_cli_native import FETCHED, NativeCLI, copy_project  # noqa: E402
@@ -235,14 +235,14 @@ def exercise(folder, exe, seed, env, manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     lane_refine.argument(parser)
+    parser.add_argument('--installed', action='store_true')
     parser.add_argument('--driver', type=Path, required=True)
     parser.add_argument('out', type=Path)
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True)
     (out / 'bin').mkdir()
-    (out / 'lib').mkdir()
-    (out / 'lib/landin').symlink_to(ROOT, target_is_directory=True)
+    stage_library(out, args.driver, args.installed)
     fixture = NativeCLI()
     fixture.root = out / 'seed'
     fixture.root.mkdir()
@@ -258,6 +258,20 @@ def main():
     assert left.keys() == right.keys()
     different = [name for name in left if left[name] != right[name]]
     print(len(left), 'executions, binary differences:', different)
+    if args.installed and different:
+        # The starter has one known code-size difference. Pin that
+        # exception to the affected symbol and keep the raw images.
+        assert different == ['starter-run'], different
+
+        def symbols(side):
+            image = out / side / 'starter-run/image'
+            rows = subprocess.check_output(['nm', '-S', image], text=True).splitlines()
+            return sorted(tuple(row.split()[1:]) for row in rows if len(row.split()) == 4)
+
+        original, independent = symbols('ada'), symbols('landin')
+        original.remove(('000000000000010c', 't', 'misused'))
+        independent.remove(('0000000000000100', 't', 'misused'))
+        assert original == independent, 'another starter symbol differs'
     failures = 0
     for name, a in ada.items():
         b = landin[name]

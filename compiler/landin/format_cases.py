@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 
-from driver_cases import ROOT, fixture_meta, lane_refine
+from driver_cases import stage_library, ROOT, fixture_meta, lane_refine
 
 
 def snapshot(work):
@@ -101,7 +101,7 @@ def formats():
         yield f'rule-{i}', {'main.ldn': source}, [['fmt', '--stdout', 'main.ldn'], ['fmt', 'main.ldn'], ['fmt', 'main.ldn']]
 
 
-def repairs():
+def repairs(library_root=ROOT):
     # These exercise additional exact edits without a pinned fixed file.
     extra = {
         'a-doubled-closing-bracket-is-a-guess',
@@ -121,7 +121,7 @@ def repairs():
         operands = meta.module_arguments('src')
         if meta.get('root', '').startswith('..'):
             operands[0] = '--root=' + str(ROOT)
-        base = ['fix', '--library=' + str(ROOT), *operands]
+        base = ['fix', '--library=' + str(library_root), *operands]
         yield meta.name, files, [base + ['--check'], base + ['--check', '--diagnostics=json'], base, base]
 
 
@@ -194,6 +194,7 @@ def special():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     lane_refine.argument(parser)
+    parser.add_argument('--installed', action='store_true')
     parser.add_argument('--driver', type=Path, required=True)
     parser.add_argument('--only', choices=['fmt', 'fix', 'special'])
     parser.add_argument('out', type=Path)
@@ -203,15 +204,14 @@ def main():
     if args.only in (None, 'fmt'):
         cases.extend(formats())
     if args.only in (None, 'fix'):
-        cases.extend(repairs())
+        cases.extend(repairs(args.driver.parents[1] / 'lib/landin' if args.installed else ROOT))
     args.out = args.out.resolve()
     args.out.mkdir(parents=True)
     args.inject = set()
     if args.only in (None, 'special'):
         # Give both executables one installation prefix for -v.
         (args.out / 'bin').mkdir()
-        (args.out / 'lib').mkdir()
-        (args.out / 'lib/landin').symlink_to(ROOT, target_is_directory=True)
+        stage_library(args.out, args.driver, args.installed)
         args.refine = shutil.copy2(args.refine, args.out / 'bin/refine')
         args.driver = shutil.copy2(args.driver, args.out / 'bin/independent')
         for case in special():

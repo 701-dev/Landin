@@ -11,6 +11,7 @@ import core/data
 -- ---------------------------------------------------------- parser storage
 
 frame_value: type = struct
+    opening: data.position
     name_at: usize
     name_len: usize
     prefix_len: usize
@@ -55,7 +56,156 @@ ns_src_source: u8 = 1
 ns_src_scratch: u8 = 2
 ns_src_xml: u8 = 3
 
+--- a byte that begins no UTF-8 character
+public bad_lead: atom
+--- the text ends inside a UTF-8 character
+public short_utf8: atom
+--- a UTF-8 character is cut short
+public bad_continuation: atom
+--- an overlong UTF-8 form
+public overlong: atom
+--- a character XML does not admit
+public invalid_character: atom
+--- a control character XML does not admit
+public invalid_control: atom
+--- the document has no root element
+public no_root: atom
+--- the root element was expected
+public expected_root: atom
+--- unexpected content after the root element
+public after_root: atom
+--- a document type declaration is not read
+public doctype: atom
+--- <! begins nothing an element's content admits
+public bad_markup: atom
+--- < begins no tag
+public expected_tag: atom
+--- the document ends inside a start tag
+public unclosed_start: atom
+--- an element is not closed before the document ends
+public unclosed_element: atom
+--- an end tag's name was expected
+public end_name: atom
+--- missing > at the end of an end tag
+public end_bracket: atom
+--- mismatched end tag
+public wrong_close: atom
+--- > or /> was expected, or space before another attribute
+public missing_space: atom
+--- an attribute's name was expected
+public attribute_name: atom
+--- = was expected after the attribute
+public attribute_equals: atom
+--- a quoted value was expected for the attribute
+public attribute_quote: atom
+--- the value of the attribute is not closed
+public attribute_end: atom
+--- < in an attribute value
+public attribute_lt: atom
+--- the attribute is given twice
+public duplicate_attribute: atom
+--- the comment is not closed by -->
+public unclosed_comment: atom
+--- -- inside a comment, which XML admits only as the end of it
+public double_dash: atom
+--- the CDATA section is not closed by ]]>
+public unclosed_cdata: atom
+--- ]]> in character data, where it ends nothing
+public cdata_end: atom
+--- a processing instruction's target was expected
+public pi_target: atom
+--- the processing instruction is not closed by ?>
+public unclosed_pi: atom
+--- an XML declaration belongs only at the document's start
+public misplaced_declaration: atom
+--- missing space before processing instruction data
+public pi_space: atom
+--- a character that cannot start an XML name
+public invalid_name_start: atom
+--- a character that cannot occur within an XML name
+public invalid_name_char: atom
+--- missing ?> at the end of the XML declaration
+public unclosed_declaration: atom
+--- missing pseudo-attribute name in the XML declaration
+public declaration_name: atom
+--- unknown pseudo-attribute in the XML declaration
+public unknown_pseudo: atom
+--- repeated or out-of-order pseudo-attribute
+public declaration_order: atom
+--- the version must come first in the XML declaration
+public version_first: atom
+--- missing version in the XML declaration
+public missing_version: atom
+--- missing equals sign after a pseudo-attribute name
+public declaration_equals: atom
+--- missing quoted value of a pseudo-attribute
+public declaration_quote: atom
+--- unclosed value of a pseudo-attribute
+public declaration_value: atom
+--- invalid XML version
+public invalid_version: atom
+--- invalid standalone value
+public invalid_standalone: atom
+--- unsupported XML encoding
+public unsupported_encoding: atom
+--- a character reference holds something other than its digits
+public bad_digit: atom
+--- a decimal character reference holds a hexadecimal digit
+public decimal_hex: atom
+--- a character reference names no character
+public reference_overflow: atom
+--- a character reference has no digits or closing semicolon
+public reference_end: atom
+--- a character reference names a character XML does not admit
+public reference_character: atom
+--- `&` begins no reference
+public bad_reference: atom
+--- unknown entity
+public unknown_entity: atom
+--- invalid namespace binding or qualified name
+public bad_namespace: atom
+
+--- Why the parser refused a document.
+public reason: type = bad_lead | short_utf8 | bad_continuation | overlong
+    | invalid_character | invalid_control | no_root | expected_root
+    | after_root | doctype | bad_markup | expected_tag
+    | unclosed_start | unclosed_element | end_name | end_bracket
+    | wrong_close | missing_space | attribute_name | attribute_equals
+    | attribute_quote | attribute_end | attribute_lt | duplicate_attribute
+    | unclosed_comment | double_dash | unclosed_cdata | cdata_end
+    | pi_target | unclosed_pi | pi_space | invalid_name_start | invalid_name_char
+    | misplaced_declaration | unclosed_declaration | declaration_name
+    | unknown_pseudo | declaration_order | version_first | missing_version
+    | declaration_equals | declaration_quote | declaration_value
+    | invalid_version | invalid_standalone
+    | unsupported_encoding | bad_digit | decimal_hex | reference_overflow
+    | reference_end | reference_character | bad_reference | unknown_entity
+    | bad_namespace
+
+--- A parser refusal. The detail borrows the offending name or declaration
+--- value when available. For invalid_name_start and invalid_name_char,
+--- scalar gives the offending code point. For a mismatched end tag,
+--- element and opening identify the start tag that is still open.
+public failure: type = struct
+    why: reason
+    scalar: u32
+    at: data.position
+    detail: []u8
+    element: []u8
+    opening: data.position
+end failure
+
+name_span: type = struct
+    at: usize
+    len: usize
+end name_span
+
 parser_value: type = struct
+    raw_names: bool
+    issue: reason
+    issue_scalar: u32
+    issue_at: data.position
+    detail: name_span
     source: []u8
     at: usize
     line: usize
@@ -87,7 +237,8 @@ public parser: type = parser_value
 public parse: (source: []u8, stack: []mut frame, bindings: []mut binding,
                attrs: []mut attr_slot, scratch: []mut u8)
               -> (result: parser from source, stack, bindings, attrs, scratch) =
-    result = (source: source, at: 0, line: 1, column: 1,
+    result = (raw_names: false, issue: expected_root, issue_scalar: 0, issue_at: zeroed, detail: zeroed,
+              source: source, at: 0, line: 1, column: 1,
               stack: stack, depth: 0,
               bindings: bindings, ns_count: 0,
               attrs: attrs, attr_count: 0,
@@ -97,8 +248,35 @@ public parse: (source: []u8, stack: []mut frame, bindings: []mut binding,
               root_seen: false, root_done: false, pending_empty_end: false)
 end parse
 
+--- Read UTF-8 XML without namespace processing. Colons are ordinary name
+--- characters, local names are the complete names, and xmlns declarations
+--- are ordinary attributes. The binding workspace may be empty. An explicit
+--- encoding declaration must name UTF-8. Before returning any event,
+--- next checks the whole input for UTF-8 and XML character errors.
+public parse_raw_utf8: (source: []u8, stack: []mut frame, bindings: []mut binding,
+                        attrs: []mut attr_slot, scratch: []mut u8)
+                       -> (result: parser from source, stack, bindings, attrs, scratch) =
+    result = parse(source, stack, bindings, attrs, scratch)
+    result.raw_names = true
+end parse_raw_utf8
+
+--- After next returns data.refused, the reason and position of the error.
+public fault: (self: ptr parser) -> (result: failure from self) =
+    d := self.val.detail
+    result = (why: self.val.issue, scalar: self.val.issue_scalar, at: position(self),
+              detail: self.val.source[d.at..<d.at + d.len],
+              element: self.val.source[0..<0], opening: zeroed)
+    if self.val.issue_at.line > 0 then result.at = self.val.issue_at end if
+    if self.val.depth > 0 then
+        top := self.val.stack[self.val.depth - 1]
+        result.opening = top.opening
+        result.element = self.val.source[top.name_at..<top.name_at + top.name_len]
+    end if
+end fault
+
 --- The parser's current position in its input: byte offset, 1-based line and
---- 1-based column. After a refusal, where the refused construct begins.
+--- 1-based column. A refusal can concern an earlier construct. Use fault
+--- for its diagnostic position.
 public position: (self: ptr parser) -> (at: data.position) =
     at = (offset: self.val.at, line: self.val.line, column: self.val.column)
 end position
@@ -109,6 +287,19 @@ public depth: (self: ptr parser) -> (count: usize) =
 end depth
 
 -- ---------------------------------------------------- position & scanning
+
+read_character: (self: ptr mut parser) -> (step: decoded_scalar) ! data.refused =
+    step = read_scalar(self.val.source, self.val.at) else (e)
+        self.val.issue = e
+        self.val.detail = zeroed
+        fail data.refused
+    end
+    if not is_xml_char(step.cp) or (self.val.ascii_only and step.cp >= 128) then
+        self.val.issue = if step.cp < 32 then invalid_control else invalid_character end if
+        self.val.detail = zeroed
+        fail data.refused
+    end if
+end read_character
 
 set_pos: (self: ptr mut parser, at: usize, line: usize, col: usize) -> none =
     self.val.at = at
@@ -137,6 +328,24 @@ advance_ascii: (self: ptr mut parser, count: usize) -> none =
     self.val.at += count
     self.val.column += count
 end advance_ascii
+
+--  In raw UTF-8 mode character errors take precedence over syntax errors.
+--  Advance the ordinary cursor so a failure retains its exact position.
+validate_characters: (self: ptr mut parser) -> none ! data.refused =
+    start := position(self)
+    while self.val.at < lenof self.val.source do
+        b := self.val.source[self.val.at]
+        if b >= 32 and b < 128 then
+            advance_ascii(self, 1)
+        elsif is_space(b) then
+            advance_byte(self)
+        else
+            step := try read_character(self)
+            advance_ascii(self, step.width)
+        end if
+    end while
+    set_pos(self, start.offset, start.line, start.column)
+end validate_characters
 
 starts_with: (self: ptr parser, literal: []u8) -> (yes: bool) =
     yes = false
@@ -289,11 +498,16 @@ decode_reference: (self: ptr mut parser) -> none ! data.refused | data.full =
             elsif hex and b >= u8('A') and b <= u8('F') then
                 d = u32(b - u8('A')) + 10
             else
+                self.val.issue = bad_digit
+                if (b >= u8('a') and b <= u8('f')) or (b >= u8('A') and b <= u8('F')) then
+                    self.val.issue = decimal_hex
+                end if
                 set_pos(self, start_at, start_line, start_col)
                 fail data.refused
             end if
             base: u32 = if hex then 16 else 10 end if
             if cp > 0x10ffff then
+                self.val.issue = reference_overflow
                 set_pos(self, start_at, start_line, start_col)
                 fail data.refused
             end if
@@ -302,8 +516,13 @@ decode_reference: (self: ptr mut parser) -> none ! data.refused | data.full =
             advance_ascii(self, 1)
         end while
         if digits == 0 or self.val.at >= lenof self.val.source
-          or self.val.source[self.val.at] <> u8(';') or not is_xml_char(cp)
+          or self.val.source[self.val.at] <> u8(';')
         then
+            self.val.issue = reference_end
+            set_pos(self, start_at, start_line, start_col)
+            fail data.refused
+        elsif not is_xml_char(cp) then
+            self.val.issue = reference_character
             set_pos(self, start_at, start_line, start_col)
             fail data.refused
         end if
@@ -312,14 +531,16 @@ decode_reference: (self: ptr mut parser) -> none ! data.refused | data.full =
     else
         name_start := self.val.at
         while self.val.at < lenof self.val.source and self.val.source[self.val.at] <> u8(';') do
-            b := self.val.source[self.val.at]
-            if b == u8('<') or b == u8('&') or is_space(b) then
-                set_pos(self, start_at, start_line, start_col)
-                fail data.refused
-            end if
-            advance_ascii(self, 1)
+            --  Keep the existing unknown-entity diagnosis for &1; and
+            --  other ASCII spellings. Non-ASCII names use XML's start set.
+            first := self.val.at == name_start and self.val.source[self.val.at] >= 128
+            width := try name_character(self, first)
+            break when width == 0
+            advance_ascii(self, width)
         end while
-        if self.val.at >= lenof self.val.source or self.val.source[self.val.at] <> u8(';') then
+        if self.val.at == name_start or self.val.at >= lenof self.val.source
+          or self.val.source[self.val.at] <> u8(';') then
+            self.val.issue = bad_reference
             set_pos(self, start_at, start_line, start_col)
             fail data.refused
         end if
@@ -336,6 +557,8 @@ decode_reference: (self: ptr mut parser) -> none ! data.refused | data.full =
         elsif data.named(name, "apos") then
             try push_temp(self, u8('\''))
         else
+            self.val.issue = unknown_entity
+            self.val.detail = (at: name_start, len: lenof name)
             set_pos(self, start_at, start_line, start_col)
             fail data.refused
         end if
@@ -344,43 +567,30 @@ end decode_reference
 
 -- ---------------------------------------------------- name scanning
 
-name_span: type = struct
-    at: usize
-    len: usize
-end name_span
+--  ASCII punctuation can terminate a name. A non-ASCII scalar that
+--  fails the name grammar cannot be a delimiter.
+name_character: (self: ptr mut parser, first: bool) -> (width: usize) ! data.refused =
+    step := try read_character(self)
+    valid := if first then is_name_start_char(step.cp) else is_name_char(step.cp) end if
+    if valid then
+        width = step.width
+    elsif step.cp < 128 then
+        width = 0
+    else
+        self.val.issue = if first then invalid_name_start else invalid_name_char end if
+        self.val.issue_scalar = step.cp
+        fail data.refused
+    end if
+end name_character
 
 scan_name: (self: ptr mut parser) -> (span: name_span) ! data.refused =
     start_at := self.val.at
-    start_line := self.val.line
-    start_col := self.val.column
-    first := decode_utf8(self.val.source, self.val.at) else begin
-        set_pos(self, start_at, start_line, start_col)
-        fail data.refused
-    end
-    if (self.val.ascii_only and first.cp >= 0x80) or not is_name_start_char(first.cp) then
-        set_pos(self, start_at, start_line, start_col)
-        fail data.refused
-    end if
-    self.val.at += first.width
-    self.val.column += first.width
     while self.val.at < lenof self.val.source do
-        b := self.val.source[self.val.at]
-        --  Fast exit on common ASCII delimiters.
-        break when b == 0x20 or b == 0x09 or b == 0x0a or b == 0x0d
-          or b == u8('>') or b == u8('/') or b == u8('=') or b == u8('?')
-          or b == u8('<') or b == u8('"') or b == u8('\'')
-        step := decode_utf8(self.val.source, self.val.at) else begin
-            set_pos(self, self.val.at, self.val.line, self.val.column)
-            fail data.refused
-        end
-        if self.val.ascii_only and step.cp >= 0x80 then
-            set_pos(self, self.val.at, self.val.line, self.val.column)
-            fail data.refused
-        end if
-        break when not is_name_char(step.cp)
-        self.val.at += step.width
-        self.val.column += step.width
+        width := try name_character(self, self.val.at == start_at)
+        break when width == 0
+        advance_ascii(self, width)
     end while
+    fail data.refused when self.val.at == start_at
     span = (at: start_at, len: self.val.at - start_at)
 end scan_name
 
@@ -403,83 +613,101 @@ equal_ascii_ci: (a: []u8, b: []u8) -> (yes: bool) =
     yes = true
 end equal_ascii_ci
 
-scan_decl_value: (self: ptr mut parser) -> (span: name_span) ! data.refused =
+scan_decl_value: (self: ptr mut parser, name_at: data.position)
+                 -> (span: name_span) ! data.refused =
     _ = skip_spaces(self)
+    self.val.issue = declaration_equals
     fail data.refused when self.val.at >= lenof self.val.source
       or self.val.source[self.val.at] <> u8('=')
     advance_ascii(self, 1)
     _ = skip_spaces(self)
+    self.val.issue = declaration_quote
     fail data.refused when self.val.at >= lenof self.val.source
     quote := self.val.source[self.val.at]
     fail data.refused when quote <> u8('"') and quote <> u8('\'')
     advance_ascii(self, 1)
     start := self.val.at
     while self.val.at < lenof self.val.source and self.val.source[self.val.at] <> quote do
-        b := self.val.source[self.val.at]
-        fail data.refused when b < 0x20 or b >= 0x80
-        advance_ascii(self, 1)
+        step := try read_character(self)
+        if step.width == 1 then advance_byte(self)
+        else advance_ascii(self, step.width) end if
     end while
-    fail data.refused when self.val.at >= lenof self.val.source
+    if self.val.at >= lenof self.val.source then
+        self.val.issue = declaration_value
+        self.val.issue_at = name_at
+        fail data.refused
+    end if
     span = (at: start, len: self.val.at - start)
     advance_ascii(self, 1)
 end scan_decl_value
 
-parse_xml_declaration: (self: ptr mut parser) -> none ! data.refused =
-    --  Already checked `<?xml` followed by whitespace.
-    advance_ascii(self, 5)
-    ws := skip_spaces(self)
-    fail data.refused when ws == 0
-    --  Required `version` pseudo-attribute.
-    fail data.refused when not starts_with(self, "version")
-    advance_ascii(self, 7)
-    ver := try scan_decl_value(self)
+valid_version: (value: []u8) -> (yes: bool) =
     --  XML 1.0 5e: VersionNum ::= '1.' [0-9]+
-    fail data.refused when ver.len < 3
-      or self.val.source[ver.at] <> u8('1')
-      or self.val.source[ver.at + 1] <> u8('.')
-    for i in 2..<ver.len do
-        b := self.val.source[ver.at + i]
-        fail data.refused when b < u8('0') or b > u8('9')
+    yes = false
+    return when lenof value < 3 or value[0] <> u8('1') or value[1] <> u8('.')
+    for i in usize(2)..<lenof value do
+        return when value[i] < u8('0') or value[i] > u8('9')
     end for
-    mut had_ws := skip_spaces(self) > 0
-    --  Optional `encoding`.
-    if had_ws and starts_with(self, "encoding") then
-        advance_ascii(self, 8)
-        enc := try scan_decl_value(self)
-        fail data.refused when enc.len == 0
-        b0 := self.val.source[enc.at]
-        fail data.refused when not ((b0 >= u8('A') and b0 <= u8('Z'))
-                                    or (b0 >= u8('a') and b0 <= u8('z')))
-        for i in 1..<enc.len do
-            b := self.val.source[enc.at + i]
-            ok := (b >= u8('A') and b <= u8('Z'))
-                  or (b >= u8('a') and b <= u8('z'))
-                  or (b >= u8('0') and b <= u8('9'))
-                  or b == u8('.') or b == u8('_') or b == u8('-')
-            fail data.refused when not ok
-        end for
-        enc_bytes := self.val.source[enc.at..<enc.at + enc.len]
-        is_ascii := equal_ascii_ci(enc_bytes, "us-ascii")
-                    or equal_ascii_ci(enc_bytes, "ascii")
-        supported := equal_ascii_ci(enc_bytes, "utf-8")
-                     or equal_ascii_ci(enc_bytes, "utf8")
-                     or is_ascii
-        fail data.refused when not supported
-        fail data.refused when is_ascii and self.val.had_bom
-        self.val.ascii_only = is_ascii
-        had_ws = skip_spaces(self) > 0
-    end if
-    --  Optional `standalone`.
-    if had_ws and starts_with(self, "standalone") then
-        advance_ascii(self, 10)
-        st := try scan_decl_value(self)
-        st_bytes := self.val.source[st.at..<st.at + st.len]
-        fail data.refused when not data.named(st_bytes, "yes")
-          and not data.named(st_bytes, "no")
-        _ = skip_spaces(self)
-    end if
-    fail data.refused when not starts_with(self, "?>")
-    advance_ascii(self, 2)
+    yes = true
+end valid_version
+
+parse_xml_declaration: (self: ptr mut parser) -> none ! data.refused =
+    opening := position(self)
+    advance_ascii(self, 5)
+    mut seen: usize = 0
+    loop do
+        ws := skip_spaces(self)
+        if starts_with(self, "?>") then
+            advance_ascii(self, 2)
+            if seen == 0 then
+                self.val.issue = missing_version
+                self.val.issue_at = opening
+                fail data.refused
+            end if
+            return
+        end if
+        self.val.issue = unclosed_declaration
+        fail data.refused when ws == 0
+        self.val.issue = declaration_name
+        name_at := position(self)
+        key := try scan_name(self)
+        name := self.val.source[key.at..<key.at + key.len]
+        rank: usize = if data.named(name, "version") then 1
+                      elsif data.named(name, "encoding") then 2
+                      elsif data.named(name, "standalone") then 3
+                      else 0 end if
+        self.val.detail = key
+        if rank <= seen or (seen == 0 and rank <> 1) then
+            self.val.issue = if rank == 0 then unknown_pseudo
+                             elsif rank <= seen then declaration_order
+                             else version_first end if
+            self.val.issue_at = name_at
+            fail data.refused
+        end if
+        seen = rank
+        value := try scan_decl_value(self, name_at)
+        bytes := self.val.source[value.at..<value.at + value.len]
+        self.val.detail = value
+        self.val.issue_at = name_at
+        if rank == 1 then
+            self.val.issue = invalid_version
+            fail data.refused when not valid_version(bytes)
+        elsif rank == 2 then
+            self.val.issue = unsupported_encoding
+            if not equal_ascii_ci(bytes, "utf-8") then
+                fail data.refused when self.val.raw_names
+                is_ascii := equal_ascii_ci(bytes, "us-ascii") or equal_ascii_ci(bytes, "ascii")
+                fail data.refused when not is_ascii and not equal_ascii_ci(bytes, "utf8")
+                fail data.refused when is_ascii and self.val.had_bom
+                self.val.ascii_only = is_ascii
+            end if
+        else
+            self.val.issue = invalid_standalone
+            fail data.refused when not data.named(bytes, "yes") and not data.named(bytes, "no")
+        end if
+        self.val.detail = zeroed
+        self.val.issue_at = zeroed
+    end loop
 end parse_xml_declaration
 
 -- ---------------------------------------------------- comment, PI, CDATA
@@ -491,8 +719,9 @@ decoded_span: type = struct
 end decoded_span
 
 --  Scan body until `delim`, validating UTF-8 + XML `Char`, normalizing
---  `\r\n` and `\r` to `\n`, and refusing `forbid` if non-empty.
-scan_delimited: (self: ptr mut parser, delim: []u8, forbid_double_dash: bool)
+--  `\r\n` and `\r` to `\n`, and refusing double dashes in comments.
+scan_delimited: (self: ptr mut parser, delim: []u8, missing: reason,
+                 opening: data.position)
                 -> (span: decoded_span) ! data.refused | data.full =
     start_at := self.val.at
     mut needs_norm := false
@@ -505,7 +734,8 @@ scan_delimited: (self: ptr mut parser, delim: []u8, forbid_double_dash: bool)
             found = true
             break
         end if
-        if forbid_double_dash and starts_with(self, "--") then
+        if missing == unclosed_comment and starts_with(self, "--") then
+            self.val.issue = double_dash
             fail data.refused
         end if
         b := self.val.source[self.val.at]
@@ -515,19 +745,20 @@ scan_delimited: (self: ptr mut parser, delim: []u8, forbid_double_dash: bool)
         elsif b == 0x0a then
             advance_byte(self)
         elsif b < 0x80 then
-            fail data.refused when not is_xml_char(u32(b))
+            if not is_xml_char(u32(b)) then
+                self.val.issue = invalid_control
+                fail data.refused
+            end if
             advance_ascii(self, 1)
         else
-            fail data.refused when self.val.ascii_only
-            step := try decode_utf8(self.val.source, self.val.at)
-            fail data.refused when not is_xml_char(step.cp)
+            step := try read_character(self)
             self.val.at += step.width
             self.val.column += step.width
         end if
     end while
-    fail data.refused when not found
-    --  Comments cannot end with `--->` (XML 1.0 §2.5).
-    if forbid_double_dash and end_at > start_at and self.val.source[end_at - 1] == u8('-') then
+    if not found then
+        self.val.issue = missing
+        self.val.issue_at = opening
         fail data.refused
     end if
     advance_ascii(self, lenof delim)
@@ -564,8 +795,9 @@ slice_of_decoded: (self: ptr parser, in_scratch: bool, at: usize, len: usize)
 end slice_of_decoded
 
 parse_comment: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    opening := position(self)
     advance_ascii(self, 4)
-    span := try scan_delimited(self, "-->", true)
+    span := try scan_delimited(self, "-->", unclosed_comment, opening)
     empty := self.val.source[0..<0]
     val := slice_of_decoded(self, span.in_scratch, span.at, span.len)
     ev = (what: comment, name: empty, prefix: empty, local: empty,
@@ -574,8 +806,9 @@ parse_comment: (self: ptr mut parser) -> (ev: event from self) ! data.refused | 
 end parse_comment
 
 parse_cdata: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    opening := position(self)
     advance_ascii(self, 9)
-    span := try scan_delimited(self, "]]>", false)
+    span := try scan_delimited(self, "]]>", unclosed_cdata, opening)
     empty := self.val.source[0..<0]
     val := slice_of_decoded(self, span.in_scratch, span.at, span.len)
     ev = (what: cdata, name: empty, prefix: empty, local: empty,
@@ -588,9 +821,11 @@ parse_pi: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.
     start_line := self.val.line
     start_col := self.val.column
     advance_ascii(self, 2)
+    self.val.issue = pi_target
     target_span := try scan_name(self)
     target := self.val.source[target_span.at..<target_span.at + target_span.len]
-    if is_reserved_xml_name(target) or not is_valid_ncname(target) then
+    if is_reserved_xml_name(target) or (not self.val.raw_names and not is_valid_ncname(target)) then
+        if is_reserved_xml_name(target) then self.val.issue = misplaced_declaration end if
         set_pos(self, start_at, start_line, start_col)
         fail data.refused
     end if
@@ -599,11 +834,15 @@ parse_pi: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.
         advance_ascii(self, 2)
     else
         ws := skip_spaces(self)
+        data_at := position(self)
+        val_span = try scan_delimited(self, "?>", unclosed_pi,
+                                      (offset: start_at, line: start_line, column: start_col))
         if ws == 0 then
+            self.val.issue = pi_space
+            self.val.issue_at = data_at
             set_pos(self, start_at, start_line, start_col)
             fail data.refused
         end if
-        val_span = try scan_delimited(self, "?>", false)
     end if
     empty := self.val.source[0..<0]
     val := slice_of_decoded(self, val_span.in_scratch, val_span.at, val_span.len)
@@ -623,6 +862,7 @@ parse_text: (self: ptr mut parser) -> (ev: event from self) ! data.refused | dat
         b := self.val.source[self.val.at]
         break when b == u8('<')
         if b == u8(']') and starts_with(self, "]]>") then
+            self.val.issue = cdata_end
             fail data.refused
         end if
         if b == u8('&') or b == 0x0d then
@@ -631,12 +871,13 @@ parse_text: (self: ptr mut parser) -> (ev: event from self) ! data.refused | dat
         elsif b == 0x0a then
             advance_byte(self)
         elsif b < 0x80 then
-            fail data.refused when not is_xml_char(u32(b))
+            if not is_xml_char(u32(b)) then
+                self.val.issue = invalid_control
+                fail data.refused
+            end if
             advance_ascii(self, 1)
         else
-            fail data.refused when self.val.ascii_only
-            step := try decode_utf8(self.val.source, self.val.at)
-            fail data.refused when not is_xml_char(step.cp)
+            step := try read_character(self)
             self.val.at += step.width
             self.val.column += step.width
         end if
@@ -658,6 +899,7 @@ parse_text: (self: ptr mut parser) -> (ev: event from self) ! data.refused | dat
         b := self.val.source[self.val.at]
         break when b == u8('<')
         if b == u8(']') and starts_with(self, "]]>") then
+            self.val.issue = cdata_end
             fail data.refused
         end if
         if b == u8('&') then
@@ -669,13 +911,14 @@ parse_text: (self: ptr mut parser) -> (ev: event from self) ! data.refused | dat
             try push_temp(self, 0x0a)
             advance_byte(self)
         elsif b < 0x80 then
-            fail data.refused when not is_xml_char(u32(b))
+            if not is_xml_char(u32(b)) then
+                self.val.issue = invalid_control
+                fail data.refused
+            end if
             try push_temp(self, b)
             advance_ascii(self, 1)
         else
-            fail data.refused when self.val.ascii_only
-            step := try decode_utf8(self.val.source, self.val.at)
-            fail data.refused when not is_xml_char(step.cp)
+            step := try read_character(self)
             for j in 0..<step.width do
                 try push_temp(self, self.val.source[self.val.at + j])
             end for
@@ -691,7 +934,14 @@ end parse_text
 
 -- ---------------------------------------------------- attribute value
 
-parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused | data.full =
+require_attribute_end: (self: ptr mut parser, line: usize, col: usize) -> none ! data.refused =
+    return when self.val.at < lenof self.val.source
+    self.val.issue = attribute_end
+    self.val.issue_at = (offset: self.val.detail.at, line: line, column: col)
+    fail data.refused
+end require_attribute_end
+
+parse_attr_value: (self: ptr mut parser, line: usize, col: usize) -> (span: decoded_span) ! data.refused | data.full =
     fail data.refused when self.val.at >= lenof self.val.source
     quote := self.val.source[self.val.at]
     fail data.refused when quote <> u8('"') and quote <> u8('\'')
@@ -701,23 +951,27 @@ parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused 
     while self.val.at < lenof self.val.source do
         b := self.val.source[self.val.at]
         break when b == quote
-        fail data.refused when b == u8('<')
+        if b == u8('<') then
+            self.val.issue = attribute_lt
+            fail data.refused
+        end if
         if b == u8('&') or b == 0x09 or b == 0x0a or b == 0x0d then
             needs_decode = true
             break
         elsif b < 0x80 then
-            fail data.refused when not is_xml_char(u32(b))
+            if not is_xml_char(u32(b)) then
+                self.val.issue = invalid_control
+                fail data.refused
+            end if
             advance_ascii(self, 1)
         else
-            fail data.refused when self.val.ascii_only
-            step := try decode_utf8(self.val.source, self.val.at)
-            fail data.refused when not is_xml_char(step.cp)
+            step := try read_character(self)
             self.val.at += step.width
             self.val.column += step.width
         end if
     end while
     if not needs_decode then
-        fail data.refused when self.val.at >= lenof self.val.source
+        try require_attribute_end(self, line, col)
         end_at := self.val.at
         advance_ascii(self, 1)
         span = (at: start_at, len: end_at - start_at, in_scratch: false)
@@ -730,7 +984,10 @@ parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused 
     while self.val.at < lenof self.val.source do
         b := self.val.source[self.val.at]
         break when b == quote
-        fail data.refused when b == u8('<')
+        if b == u8('<') then
+            self.val.issue = attribute_lt
+            fail data.refused
+        end if
         if b == u8('&') then
             try decode_reference(self)
         elsif b == 0x09 or b == 0x0a or b == 0x0d then
@@ -739,13 +996,14 @@ parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused 
             try push_temp(self, 0x20)
             advance_byte(self)
         elsif b < 0x80 then
-            fail data.refused when not is_xml_char(u32(b))
+            if not is_xml_char(u32(b)) then
+                self.val.issue = invalid_control
+                fail data.refused
+            end if
             try push_temp(self, b)
             advance_ascii(self, 1)
         else
-            fail data.refused when self.val.ascii_only
-            step := try decode_utf8(self.val.source, self.val.at)
-            fail data.refused when not is_xml_char(step.cp)
+            step := try read_character(self)
             for j in 0..<step.width do
                 try push_temp(self, self.val.source[self.val.at + j])
             end for
@@ -753,21 +1011,33 @@ parse_attr_value: (self: ptr mut parser) -> (span: decoded_span) ! data.refused 
             self.val.column += step.width
         end if
     end while
-    fail data.refused when self.val.at >= lenof self.val.source
+    try require_attribute_end(self, line, col)
     advance_ascii(self, 1)
     span = (at: out_start, len: self.val.temp_used - out_start, in_scratch: true)
 end parse_attr_value
 
 -- ---------------------------------------------------- start and end tags
 
+name_parts: (raw: bool, name: []u8) -> (parts: qname_split) ! data.refused =
+    if raw then parts = zeroed
+    else parts = try split_qname(name) end if
+end name_parts
+
 parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
     tag_at := self.val.at
     tag_line := self.val.line
     tag_col := self.val.column
     advance_ascii(self, 1)
-    name_sp := try scan_name(self)
+    self.val.issue = if self.val.depth == 0 then expected_root else expected_tag end if
+    name_sp := scan_name(self) else begin
+        if self.val.issue == expected_root or self.val.issue == expected_tag then
+            self.val.issue_at = (offset: tag_at, line: tag_line, column: tag_col)
+        end if
+        fail data.refused
+    end
+    self.val.issue = bad_namespace
     name_bytes := self.val.source[name_sp.at..<name_sp.at + name_sp.len]
-    qn := split_qname(name_bytes) else begin
+    qn := name_parts(self.val.raw_names, name_bytes) else begin
         set_pos(self, tag_at, tag_line, tag_col)
         fail data.refused
     end
@@ -779,44 +1049,67 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
     self.val.event_ns_count = 0
 
     mut is_empty := false
-    mut need_space := true
     loop do
         ws := skip_spaces(self)
-        fail data.refused when self.val.at >= lenof self.val.source
+        if self.val.at >= lenof self.val.source then
+            self.val.issue = unclosed_start
+            self.val.issue_at = (offset: tag_at, line: tag_line, column: tag_col)
+            fail data.refused
+        end if
         b := self.val.source[self.val.at]
         if b == u8('>') then
             advance_ascii(self, 1)
             break
-        elsif b == u8('/') then
-            fail data.refused when not starts_with(self, "/>")
+        elsif starts_with(self, "/>") then
             advance_ascii(self, 2)
             is_empty = true
             break
         end if
-        fail data.refused when need_space and ws == 0
-        need_space = true
+        self.val.issue = missing_space
+        fail data.refused when ws == 0
 
         attr_at := self.val.at
         attr_line := self.val.line
         attr_col := self.val.column
+        self.val.issue = attribute_name
         a_name_sp := try scan_name(self)
+        self.val.detail = a_name_sp
+        self.val.issue = bad_namespace
         a_name := self.val.source[a_name_sp.at..<a_name_sp.at + a_name_sp.len]
-        a_qn := split_qname(a_name) else begin
+        a_qn := name_parts(self.val.raw_names, a_name) else begin
             set_pos(self, attr_at, attr_line, attr_col)
             fail data.refused
         end
+        --  Namespace declaration (`xmlns` or `xmlns:prefix`)?
+        is_default_ns := data.named(a_name, xmlns_prefix_bytes)
+        is_prefixed_ns := a_qn.prefix_len == 5
+                          and data.named(a_name[0..<5], xmlns_prefix_bytes)
+        declaration := not self.val.raw_names and (is_default_ns or is_prefixed_ns)
+        if not declaration then
+            --  Regular attribute: check raw duplicate name first.
+            for j in 0..<self.val.attr_count do
+                prev := self.val.attrs[j]
+                if data.named(self.val.source[prev.name_at..<prev.name_at + prev.name_len],
+                              a_name)
+                then
+                    self.val.issue = duplicate_attribute
+                    set_pos(self, attr_at, attr_line, attr_col)
+                    fail data.refused
+                end if
+            end for
+        end if
+        self.val.issue = attribute_equals
         _ = skip_spaces(self)
         fail data.refused when self.val.at >= lenof self.val.source
           or self.val.source[self.val.at] <> u8('=')
         advance_ascii(self, 1)
         _ = skip_spaces(self)
-        val_sp := try parse_attr_value(self)
+        self.val.issue = attribute_quote
+        val_sp := try parse_attr_value(self, attr_line, attr_col)
+        self.val.issue = bad_namespace
+        self.val.detail = zeroed
 
-        --  Namespace declaration (`xmlns` or `xmlns:prefix`)?
-        is_default_ns := data.named(a_name, xmlns_prefix_bytes)
-        is_prefixed_ns := a_qn.prefix_len == 5
-                          and data.named(a_name[0..<5], xmlns_prefix_bytes)
-        if is_default_ns or is_prefixed_ns then
+        if declaration then
             fail data.full when self.val.ns_count >= lenof self.val.bindings
             mut p_at: usize = 0
             mut p_len: usize = 0
@@ -879,16 +1172,6 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
             inc self.val.ns_count
             inc self.val.event_ns_count
         else
-            --  Regular attribute: check raw duplicate name first.
-            for j in 0..<self.val.attr_count do
-                prev := self.val.attrs[j]
-                if data.named(self.val.source[prev.name_at..<prev.name_at + prev.name_len],
-                              a_name)
-                then
-                    set_pos(self, attr_at, attr_line, attr_col)
-                    fail data.refused
-                end if
-            end for
             fail data.full when self.val.attr_count >= lenof self.val.attrs
             self.val.attrs[self.val.attr_count] = (
                 name_at: a_name_sp.at, name_len: a_name_sp.len,
@@ -933,6 +1216,7 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
 
     --  Push element frame.
     self.val.stack[self.val.depth] = (
+        opening: (offset: tag_at, line: tag_line, column: tag_col),
         name_at: name_sp.at, name_len: name_sp.len,
         prefix_len: qn.prefix_len, local_at: qn.local_at,
         ns_mark: ns_mark, ns_floor: ns_floor_mark)
@@ -989,9 +1273,13 @@ parse_end_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused =
     tag_col := self.val.column
     fail data.refused when self.val.depth == 0
     advance_ascii(self, 2)
+    self.val.issue = end_name
     name_sp := try scan_name(self)
+    self.val.detail = name_sp
     _ = skip_spaces(self)
     if self.val.at >= lenof self.val.source or self.val.source[self.val.at] <> u8('>') then
+        self.val.issue = end_bracket
+        self.val.issue_at = position(self)
         set_pos(self, tag_at, tag_line, tag_col)
         fail data.refused
     end if
@@ -1000,6 +1288,7 @@ parse_end_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused =
     expected := self.val.source[top.name_at..<top.name_at + top.name_len]
     actual := self.val.source[name_sp.at..<name_sp.at + name_sp.len]
     if not data.named(expected, actual) then
+        self.val.issue = wrong_close
         set_pos(self, tag_at, tag_line, tag_col)
         fail data.refused
     end if
@@ -1011,6 +1300,10 @@ end parse_end_tag
 --- Pull the next event from the document. Slices in the returned `event` and
 --- from `attribute_at` / `namespace_at` stay valid until the next `next` call.
 public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
+    self.val.detail = zeroed
+    self.val.issue_at = zeroed
+    self.val.issue_scalar = 0
+    self.val.issue = bad_namespace
     self.val.temp_used = 0
     self.val.attr_count = 0
     self.val.event_ns_count = 0
@@ -1026,10 +1319,12 @@ public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | da
             self.val.at = 3
             self.val.had_bom = true
         end if
-        --  Optional XML declaration at the very beginning.
+        if self.val.raw_names then try validate_characters(self) end if
+        --  A longer name such as xml-stylesheet is a PI target.
         if starts_with(self, "<?xml")
-          and self.val.at + 5 < lenof self.val.source
-          and is_space(self.val.source[self.val.at + 5])
+          and (self.val.at + 5 == lenof self.val.source
+               or is_space(self.val.source[self.val.at + 5])
+               or self.val.source[self.val.at + 5] == u8('?'))
         then
             try parse_xml_declaration(self)
         end if
@@ -1045,6 +1340,7 @@ public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | da
         --  Prolog or epilog: skip whitespace, accept comments/PIs, one root.
         _ = skip_spaces(self)
         if self.val.at >= lenof self.val.source then
+            self.val.issue = no_root
             fail data.refused when not self.val.root_done
             empty := self.val.source[0..<0]
             ev = (what: end_document, name: empty, prefix: empty, local: empty,
@@ -1052,6 +1348,9 @@ public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | da
                   namespace_count: 0, empty: false)
             return
         end if
+        self.val.issue = if self.val.root_done then after_root else expected_root end if
+        _ = try read_character(self)
+        if starts_with(self, "<!DOCTYPE") then self.val.issue = doctype end if
         fail data.refused when self.val.source[self.val.at] <> u8('<')
         if starts_with(self, "<!--") then
             ev = try parse_comment(self)
@@ -1068,7 +1367,13 @@ public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | da
         end if
     else
         --  Inside an open element.
-        fail data.refused when self.val.at >= lenof self.val.source
+        if self.val.at >= lenof self.val.source then
+            self.val.issue = unclosed_element
+            top := self.val.stack[self.val.depth - 1]
+            self.val.detail = (at: top.name_at, len: top.name_len)
+            self.val.issue_at = top.opening
+            fail data.refused
+        end if
         if self.val.source[self.val.at] == u8('<') then
             if starts_with(self, "</") then
                 ev = try parse_end_tag(self)
@@ -1083,6 +1388,7 @@ public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | da
                 ev = try parse_pi(self)
                 return
             elsif starts_with(self, "<!") then
+                self.val.issue = bad_markup
                 fail data.refused
             else
                 ev = try parse_start_tag(self)

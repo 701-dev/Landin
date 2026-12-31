@@ -129,40 +129,44 @@ end decoded_scalar
 
 --  Decode one well-formed UTF-8 scalar at `source[at]`, refusing overlong
 --  encodings, surrogates, values above U+10FFFF and truncated sequences.
-decode_utf8: (source: []u8, at: usize) -> (result: decoded_scalar) ! data.refused =
-    fail data.refused when at >= lenof source
+read_scalar: (source: []u8, at: usize) -> (result: decoded_scalar) ! short_utf8 | bad_lead | bad_continuation | overlong | invalid_character =
+    fail short_utf8 when at >= lenof source
     b0 := source[at]
     if b0 < 0x80 then
         result = (cp: u32(b0), width: 1)
     elsif b0 >= 0xc2 and b0 <= 0xdf then
-        fail data.refused when at + 1 >= lenof source
+        fail short_utf8 when at + 1 >= lenof source
         b1 := source[at + 1]
-        fail data.refused when (b1 & 0xc0) <> 0x80
+        fail bad_continuation when (b1 & 0xc0) <> 0x80
         result = (cp: (u32(b0 & 0x1f) << 6) | u32(b1 & 0x3f), width: 2)
     elsif b0 >= 0xe0 and b0 <= 0xef then
-        fail data.refused when at + 2 >= lenof source
+        fail short_utf8 when at + 2 >= lenof source
         b1 := source[at + 1]
         b2 := source[at + 2]
-        fail data.refused when (b1 & 0xc0) <> 0x80 or (b2 & 0xc0) <> 0x80
-        fail data.refused when b0 == 0xe0 and b1 < 0xa0
-        fail data.refused when b0 == 0xed and b1 > 0x9f
+        fail bad_continuation when (b1 & 0xc0) <> 0x80 or (b2 & 0xc0) <> 0x80
+        fail overlong when b0 == 0xe0 and b1 < 0xa0
+        fail invalid_character when b0 == 0xed and b1 > 0x9f
         cp := (u32(b0 & 0x0f) << 12) | (u32(b1 & 0x3f) << 6) | u32(b2 & 0x3f)
         result = (cp: cp, width: 3)
     elsif b0 >= 0xf0 and b0 <= 0xf4 then
-        fail data.refused when at + 3 >= lenof source
+        fail short_utf8 when at + 3 >= lenof source
         b1 := source[at + 1]
         b2 := source[at + 2]
         b3 := source[at + 3]
-        fail data.refused when (b1 & 0xc0) <> 0x80 or (b2 & 0xc0) <> 0x80
+        fail bad_continuation when (b1 & 0xc0) <> 0x80 or (b2 & 0xc0) <> 0x80
           or (b3 & 0xc0) <> 0x80
-        fail data.refused when b0 == 0xf0 and b1 < 0x90
-        fail data.refused when b0 == 0xf4 and b1 > 0x8f
+        fail overlong when b0 == 0xf0 and b1 < 0x90
+        fail invalid_character when b0 == 0xf4 and b1 > 0x8f
         cp := (u32(b0 & 0x07) << 18) | (u32(b1 & 0x3f) << 12)
               | (u32(b2 & 0x3f) << 6) | u32(b3 & 0x3f)
         result = (cp: cp, width: 4)
     else
-        fail data.refused
+        fail bad_lead
     end if
+end read_scalar
+
+decode_utf8: (source: []u8, at: usize) -> (result: decoded_scalar) ! data.refused =
+    result = read_scalar(source, at) else begin fail data.refused end
 end decode_utf8
 
 --  Encode one Unicode scalar into `out` starting at `at`, returning the number

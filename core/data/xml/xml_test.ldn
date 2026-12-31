@@ -150,6 +150,12 @@ test_error_position: (inout each: test.case) -> none =
         break when ev.what == end_document
     end loop
     test.check(each, refused, "mismatched tag refused")
+    f := fault(addr p)
+    test.check(each, f.why == wrong_close, "mismatched tag reason")
+    test.equal_bytes(each, f.element, "b")
+    test.equal_bytes(each, f.detail, "c")
+    test.equal_u64(each, u64(f.opening.line), 2)
+    test.equal_u64(each, u64(f.opening.column), 3)
     at := position(addr p)
     test.equal_u64(each, u64(at.line), 3)
     test.equal_u64(each, u64(at.column), 3)
@@ -420,3 +426,143 @@ test_writer_rejects_malformed: (inout each: test.case) -> none =
     test.equal_u64(each, u64(doc_nodes_used(addr doc)), 0)
     test.check(each, doc_root(addr doc) == data.unknown, "dom cleared on failure")
 end test_writer_rejects_malformed
+
+check_fault: (inout each: test.case, src: []u8, expected: reason, offset: usize, detail: []u8) -> none =
+    mut stack: [4]frame = zeroed
+    mut bindings: [4]binding = zeroed
+    mut attrs: [4]attr_slot = zeroed
+    mut scratch: [64]u8 = zeroed
+    mut p := parse(src, stack, bindings, attrs, scratch)
+    loop do
+        ev := next(addr p) else (e)
+            f := fault(addr p)
+            test.check(each, e == data.refused and f.why == expected, "specific XML refusal")
+            test.equal_u64(each, u64(f.at.offset), u64(offset))
+            test.equal_bytes(each, f.detail, detail)
+            if expected == unsupported_encoding then
+                cursor := position(addr p)
+                test.check(each, cursor.offset > f.at.offset, "cursor stays past the encoding value")
+            end if
+            return
+        end
+        break when ev.what == end_document
+    end loop
+    test.check(each, false, "malformed XML accepted")
+end check_fault
+
+test_parser_faults: (inout each: test.case) -> none =
+    check_fault(each, "<a>\xff", bad_lead, 3, "")
+    check_fault(each, "<a>\xc3", short_utf8, 3, "")
+    check_fault(each, "<a>\xc3(", bad_continuation, 3, "")
+    check_fault(each, "<a>\xed\xa0\x80", invalid_character, 3, "")
+    check_fault(each, "<a>\x00", invalid_control, 3, "")
+    check_fault(each, "<a>]]>", cdata_end, 3, "")
+    check_fault(each, "<a><!--", unclosed_comment, 3, "")
+    check_fault(each, "<a><!--a--b-->", double_dash, 8, "")
+    check_fault(each, "<a> <1>", expected_tag, 4, "")
+    check_fault(each, "<a></ab", end_bracket, 7, "ab")
+    check_fault(each, "<a x='1' x='2'/>", duplicate_attribute, 9, "x")
+    check_fault(each, "<a x=1/>", attribute_quote, 5, "x")
+    check_fault(each, "<a x='<'/>", attribute_lt, 6, "x")
+    check_fault(each, "<a x='&lt;", attribute_end, 3, "x")
+    check_fault(each, "<a>&1;", unknown_entity, 3, "1")
+    check_fault(each, "<a>&#;", reference_end, 3, "")
+    check_fault(each, "<a>&#1x;", bad_digit, 3, "")
+    check_fault(each, " <?xml version='1.0'?>", misplaced_declaration, 1, "")
+    check_fault(each, "<?xml version='1.0' encoding='latin-1'?>", unsupported_encoding, 20, "latin-1")
+end test_parser_faults
+
+test_raw_names: (inout each: test.case) -> none ! data.full | data.refused | data.missing =
+    src: []u8 = "<a:b:c a:b='1' xmlns:a=''><p:item/></a:b:c>"
+    test.check(each, expect_refused(src), "namespace-aware parser still checks qualified names")
+    mut stack: [2]frame = zeroed
+    mut bindings: [1]binding = zeroed
+    mut attrs: [2]attr_slot = zeroed
+    mut scratch: [16]u8 = zeroed
+    mut p := parse_raw_utf8(src, stack, bindings[0..<0], attrs, scratch)
+    root := try next(addr p)
+    test.equal_bytes(each, root.local, "a:b:c")
+    test.equal_bytes(each, root.prefix, "")
+    test.equal_bytes(each, root.namespace, "")
+    test.equal_u64(each, u64(root.namespace_count), 0)
+    test.equal_bytes(each, try attribute_named(addr p, "a:b"), "1")
+    test.equal_bytes(each, try attribute_named(addr p, "xmlns:a"), "")
+    child := try next(addr p)
+    test.equal_bytes(each, child.local, "p:item")
+    _ = try next(addr p)
+    last := try next(addr p)
+    test.equal_bytes(each, last.local, "a:b:c")
+    done := try next(addr p)
+    test.check(each, done.what == end_document, "raw-name end tags")
+end test_raw_names
+
+test_markup_characters: (inout each: test.case) -> none =
+    check_fault(each, "<ve\xffndor/>", bad_lead, 3, "")
+    check_fault(each, "<a x\xc3(='1'/>", bad_continuation, 4, "")
+    check_fault(each, "<a \xff='1'/>", bad_lead, 3, "")
+    check_fault(each, "<a></a\x01>", invalid_control, 6, "")
+    check_fault(each, "<a></\xff>", bad_lead, 5, "")
+    check_fault(each, "<?a\xff?>", bad_lead, 3, "")
+    check_fault(each, "<?xml version='1.0' \xff?>", bad_lead, 20, "")
+    check_fault(each, "<?xml version='1.0' encoding='\xff'?>", bad_lead, 30, "")
+
+    --  In raw mode even a later character error precedes a syntax error.
+    mut stack: [2]frame = zeroed
+    mut bindings: [1]binding = zeroed
+    mut attrs: [2]attr_slot = zeroed
+    mut scratch: [16]u8 = zeroed
+    mut p := parse_raw_utf8("<1/>\r\n<a>\x00", stack, bindings, attrs, scratch)
+    _ = next(addr p) else (e)
+        f := fault(addr p)
+        test.check(each, e == data.refused and f.why == invalid_control, "character error first")
+        test.equal_u64(each, u64(f.at.offset), 9)
+        test.equal_u64(each, u64(f.at.line), 2)
+        test.equal_u64(each, u64(f.at.column), 4)
+        return
+    end
+    test.check(each, false, "raw input validated before first event")
+end test_markup_characters
+
+test_declaration_faults: (inout each: test.case) -> none =
+    check_fault(each, "<?xml?>", missing_version, 0, "")
+    check_fault(each, "<?xml ?>", missing_version, 0, "")
+    check_fault(each, "<?xml", unclosed_declaration, 5, "")
+    check_fault(each, "<?xml ?", declaration_name, 6, "")
+    check_fault(each, "<?xml version='2.0'?>", invalid_version, 6, "2.0")
+    check_fault(each, "<?xml version='1.0' standalone='x'?>", invalid_standalone, 20, "x")
+    check_fault(each, "<?xml version='1.0' encoding=''?>", unsupported_encoding, 20, "")
+    check_fault(each, "<?xml version='1.0' encoding='8bit'?>", unsupported_encoding, 20, "8bit")
+    check_fault(each, "<?xml version='1.0' x?>", unknown_pseudo, 20, "x")
+    check_fault(each, "<?xml version='1.0' version='1.0'?>", declaration_order, 20, "version")
+    check_fault(each, "<?xml encoding='utf-8'?>", version_first, 6, "encoding")
+    check_fault(each, "<?xml version?>", declaration_equals, 13, "version")
+    check_fault(each, "<?xml version=1.0?>", declaration_quote, 14, "version")
+    check_fault(each, "<?xml version='1.0?>", declaration_value, 6, "version")
+    check_fault(each, "<?xml version='1.0'>", unclosed_declaration, 19, "")
+end test_declaration_faults
+
+test_names_and_instructions: (inout each: test.case) -> none =
+    check_fault(each, "<?a", unclosed_pi, 0, "")
+    check_fault(each, "<?a?", unclosed_pi, 0, "")
+    check_fault(each, "<a><?a>", unclosed_pi, 3, "")
+    check_fault(each, "<?a+b?>", pi_space, 3, "")
+    check_fault(each, "<?a!?>", pi_space, 3, "")
+    check_fault(each, "<\xc2\xb7a/>", invalid_name_start, 1, "")
+    check_fault(each, "<a x\xc3\x97='1'/>", invalid_name_char, 4, "")
+    check_fault(each, "<a>&\xcc\x80a;</a>", invalid_name_start, 4, "")
+    check_fault(each, "<?a\xe2\x80\xa8?>", invalid_name_char, 3, "")
+    test.check(each, not expect_refused("<a\xc2\xb7\xcc\x80/>"), "valid name continuation")
+    mut stack: [2]frame = zeroed
+    mut bindings: [1]binding = zeroed
+    mut attrs: [2]attr_slot = zeroed
+    mut scratch: [16]u8 = zeroed
+    mut p := parse_raw_utf8("<a\xe2\x86\x90/>", stack, bindings, attrs, scratch)
+    _ = next(addr p) else (e)
+        f := fault(addr p)
+        test.check(each, e == data.refused and f.why == invalid_name_char, "raw names use XML NameChar")
+        test.equal_u64(each, u64(f.scalar), 0x2190)
+        test.equal_u64(each, u64(f.at.offset), 2)
+        return
+    end
+    test.check(each, false, "invalid character in raw name accepted")
+end test_names_and_instructions

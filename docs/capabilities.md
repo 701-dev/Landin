@@ -1427,7 +1427,8 @@ module, and no `core` module is in an import cycle or reaches half of
   Its [document reader](library.md#corejson) can require unique object
   names, bound nesting and retain exact number spellings.
   Its [lossy text writer](library.md#corejson) escapes each invalid byte
-  as `\ufffd`. The ordinary writer still refuses malformed UTF-8.
+  as `\ufffd`. The ordinary and ASCII writers refuse malformed
+  UTF-8. The ASCII writer escapes every non-ASCII scalar.
   `core/yaml` sends plain-text block mappings and sequences to a
   `data.writer` and reports the position of unsupported syntax.
   `core/protobuf` reads and writes wire fields and lets a relay preserve
@@ -1448,7 +1449,11 @@ module, and no `core` module is in an import cycle or reaches half of
   duplicate children, CDATA, comments and processing instructions, and
   an optional projection into `core/data`'s `data.reader` and
   `data.writer` concepts (`xml.data_cursor`, `xml.data_writer`) for
-  data-oriented XML. `runtime/data-xml` exercises W3C well-formedness
+  data-oriented XML. `xml.fault` identifies the reason and position of
+  a parser refusal, including individual XML declaration errors and
+  invalid name characters. `xml.parse_raw_utf8` checks all characters
+  before reading names without namespace processing.
+  `runtime/data-xml` exercises W3C well-formedness
   and refusal cases, streaming and DOM round-trips, CMSIS-SVD parsing
   and `core/data` projection; `runtime/library-shared-xml` exercises
   immediate streaming and refusal reporting on Cortex-M0.

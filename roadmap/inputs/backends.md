@@ -3625,3 +3625,148 @@ A caller line of 2,147,483,648 used to end the Ada command with status
 70 when it converted a valid `u32` to `Natural`. Both commands now print
 the full coordinate range and report L0690 above it. The distributed
 command remains Ada.
+
+### SVD generation and installed commands
+
+The [Landin command](../../compiler/landin/native_svd/main.ldn)
+checks the policy and the SHA-256 of the vendor input before reading
+the XML. The [reader](../../compiler/landin/svd/device.ldn) indexes
+the events from `core/data/xml`. It reads colons as part of XML names
+and uses the parser's fault reason and diagnostic position for L0525.
+Each element has a contiguous range of children. The generator expands
+selected registers, resolves inheritance and applies reviewed corrections.
+It collects interrupts across the device, including peripherals outside
+the register selection.
+The output includes the register modules, interrupt declarations,
+correspondence and a manifest of file hashes.
+
+The [comparison](../../compiler/landin/svd_cases.py) checks status,
+both streams and the generated files against Ada. The nine policies
+over seven pinned SVDs also have to reproduce the checked-in files.
+The toy device covers policy and input errors in human, short and JSON
+form. It also checks both Xtensa CPU names without a policy override,
+the list of supported CPUs, names with colons and conflicting output
+paths. Non-ASCII SVD text, a correction source and a manifest key
+exercise JSON escapes, including surrogate pairs. The malformed inputs
+include invalid UTF-8 in text and markup, attribute errors, broken
+references, comments, declarations, processing instructions and
+incomplete tags. The reader checks the whole input for character
+errors first. A bad byte later in the file takes precedence over an
+earlier syntax error, as it does in Ada.
+
+The split runner renders the human report with the input text.
+With only source names, the short and JSON headers give line and
+column 1. The JSON labels retain the original byte offsets.
+
+The native adapter pins missing parent directories before the group
+checks output separation. It checks for cancellation before each
+transaction step so a signal during replacement retains the report
+naming the destination. The tests inject I/O errors and SIGINT with
+`strace`, during capture and after installation has begun. They check
+that every previous file returns with its original bytes and inode,
+including a file due for removal. Only the transaction nonce and
+device and inode numbers in the two reports may differ.
+
+The [installation comparison](../../compiler/landin/installed_cases.py)
+builds the driver and all four tools with Ada, packages them with
+`scripts/package.sh` and moves the extracted tree to a path containing
+a space. It checks the files against the five binaries, five library
+namespaces, citations and licences. The driver and each tool must
+report the bootstrap digest and agree with Ada on the command
+descriptions. `installation.json` records the build identity, a separate
+digest of the Landin sources, the executable hashes and the archive
+hash. Use `--build-only` to stop there.
+
+Run from the checkout root on Linux x86-64 in the pinned shell.
+The SVD comparison uses the input cache and fetches missing pins.
+
+```sh
+LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/installed_cases.py --refine "$refine" "$out/pairs"
+scripts/package.sh "$out/pairs/build/bin/refine" "$out/repeat.tar.gz"
+cmp "$out/pairs/landin.tar.gz" "$out/repeat.tar.gz"
+python3 compiler/landin/svd_cases.py --refine "$refine" \
+    --prefix "$out/pairs/relocated installation" "$out/standalone"
+python3 devices/test.py --refine "$out/pairs/relocated installation/bin/refine" \
+    --offline ToyGoldens PublicationSafety Regeneration
+python3 bindings/test.py --refine "$out/pairs/relocated installation/bin/refine"
+```
+
+The clean release build at `478e27908` verified all 495 files after
+relocation on Linux x86-64. Both compilers reported the same revision
+and source digest. The following pairs passed with the relocated tools.
+
+| comparison | pairs |
+|---|---:|
+| driver, including emitted products and execution | 161 |
+| installed and contributed commands | 229 |
+| formatting and repairs | 743 |
+| project commands | 89 |
+| tests | 66 |
+| documentation | 75 |
+| bindings | 65 |
+| SVD | 138 |
+| site lookup | 154 |
+| editor sessions and additional channel checks | 59 and 29 |
+| debugger CLI and channels, then session transcripts | 27 and 26 |
+
+Packaging that build twice gave identical archives with SHA-256
+`ef766ccf740be481b262e20e9310a26cb10cf6d6cc6913b5d9018e987ed10f87`.
+Running the SVD comparison separately also passed all 138 pairs.
+Three separate review probes compared status, both streams and the
+whole working tree. The first two found no differences in 969 and
+98 pairs respectively. Of the third probe's 1,038 pairs, 964 agreed.
+These included all cases of declaration errors, invalid bytes and
+unclosed processing instructions.
+The 74 differences fall into four groups.
+
+- In 60 pairs Landin identified a disallowed code point at the start
+  of or within a name. Ada accepts any non-ASCII byte in a name after
+  validating UTF-8. Landin keeps the [XML 1.0 name rules](https://www.w3.org/TR/REC-xml/#NT-Name)
+  even with namespace processing off. For instance, U+00B7 may follow
+  a letter but cannot start a name. Ada accepted 48 inputs that Landin
+  refused. Both refused the 12 entity references, where Ada reported
+  an unknown entity.
+- In six pairs Ada accepted `<?a+b?>` or `<?a!?>`. Neither `+` nor `!`
+  belongs to the target name. Landin requires the
+  [space before instruction data](https://www.w3.org/TR/REC-xml/#sec-pi)
+  and points at the missing separator.
+- In six mismatched end tags with CR-only or LF-CR line endings,
+  the location of the opening tag in the message differed. Ada counts
+  LF only. Landin counts a lone CR as a line end, CR-LF as one and
+  LF-CR as two, consistent with the diagnostic header.
+- Ada accepted two elements with 1,025 and 5,000 attributes. Landin
+  has 1,024 attribute slots per start tag. Exceeding that limit reports
+  host resource exhaustion and exits with status 71.
+
+The checked-in SVD comparison runs as part of `installed_cases.py`
+and is also available on its own. Both commands run manually.
+
+The project comparison checks all nine executions and the global
+definitions of the images. Eight images matched byte for byte. The
+[starter](#projects-and-package-resolution) still differs. Among the
+sized symbols only `misused` changes size, from 268 bytes to 256.
+The comparison now checks those sizes and rejects any further change
+in symbol names, kinds or sizes.
+
+The installed library and a checkout supplied as a project root can
+both contain a module. Only written imports receive L0016. The driver
+keeps warnings on dependencies until after entry diagnostics, including
+when checking fails. For a misspelt import directly below a root,
+the directory lookup keeps the separator before the suggested name.
+
+The installed commands also passed 8 device tests and 79 bindings
+tests. The generated Cortex-M bindings check their calling convention
+with `compiler.assert`. The driver now reads the imported description's
+float unit before evaluating those assertions. Both compilers accepted
+the base bindings without a float unit and the hardware floating-point
+bindings with the AN500 description. Each refused the other pairing.
+
+The SVD process serves one invocation. Its fixed workspaces include
+256 MiB for retained input and generated text, 524,287 XML elements,
+262,144 policy and manifest nodes, 32 MiB for one module and 64 MiB
+for a metadata file. The transaction holds up to 4,096 destinations,
+including stale files. The trial archive depends on the build shell's
+Linux interpreter. Ada still supplies the distributed commands.

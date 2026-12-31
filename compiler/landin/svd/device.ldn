@@ -1,0 +1,228 @@
+-- Index the SVD as the library decodes it. Only attributes relevant
+-- to inheritance and refusals survive the next event.
+import core/data
+import core/data/xml
+import core/mem
+
+element: type = struct
+    at: usize
+    content: usize
+    first: usize
+    count: usize
+    parent: usize
+    attributes: usize
+end element
+mut tree: [524288]element = zeroed
+mut tags: [524288][]u8 = [of ""]
+mut bodies: [524288][]u8 = [of ""]
+mut attribute: [524288][]u8 = [of ""]
+mut derived: [524288][]u8 = [of ""]
+mut edges: [524288]usize = zeroed
+mut added_from: usize = 0
+
+children_of: (n: usize) -> (indices: []usize) =
+    indices = edges[tree[n].first..<tree[n].first + tree[n].count]
+end children_of
+
+child: (n: usize, k: []u8) -> (i: usize) =
+    for c in children_of(n) do if eq(tags[c], k) then i = c return end if end for
+    i = 0
+end child
+
+has: (n: usize, k: []u8) -> (yes: bool) =
+    yes = child(n, k) <> 0
+end has
+
+prop: (n: usize, k: []u8) -> (s: []u8) =
+    s = strip(bodies[child(n, k)])
+end prop
+
+name_of: (n: usize) -> (s: []u8) =
+    s = prop(n, "name")
+end name_of
+
+fault: (code: []u8, n: usize, parts: [][]u8) -> none ! failure =
+    subject = operands[0]
+    offset = tree[n].at
+    pointed = n <> 0
+    if eq(code, "L0526") then subject = values[5] end if
+    if added_from <> 0 and offset >= added_from then
+        offset = 0
+        pointed = false
+        subject = values[5]
+        try reject(code, ["in the policy's peripheral_additions, ", try cat(parts)])
+    end if
+    try reject(code, parts)
+end fault
+
+unsupported: (n: usize, parts: [][]u8) -> none ! failure =
+    try fault("L0528", n, parts)
+end unsupported
+
+inconsistent: (n: usize, parts: [][]u8) -> none ! failure =
+    try fault("L0529", n, parts)
+end inconsistent
+
+text_fault: (n: usize, parts: [][]u8) -> none ! failure =
+    tree[n].at = tree[n].content
+    try unsupported(n, parts)
+end text_fault
+
+number_of: (n: usize, ctx: []u8) -> (v: usize) ! failure =
+    v = natural(bodies[n]) else begin
+        try text_fault(n, [ctx, " is \"", strip(bodies[n]), "\", which is not a number refine svd reads: decimal, 0x hexadecimal or # binary, without a multiplier"])
+        fail reported
+    end
+end number_of
+
+child_number: (n: usize, k: []u8, ctx: []u8) -> (v: usize) ! failure =
+    if not has(n, k) then try inconsistent(n, [ctx, " is missing: this <", tags[n], "> has no <", k, ">"]) end if
+    v = try number_of(child(n, k), ctx)
+end child_number
+
+malformed: (f: xml.failure) -> none ! failure =
+    subject = operands[0]
+    offset = f.at.offset
+    pointed = true
+    mut why: []u8 = "malformed XML"
+    if f.why == xml.bad_lead then why = "a byte that begins no UTF-8 character"
+    elsif f.why == xml.short_utf8 then why = "the text ends inside a UTF-8 character"
+    elsif f.why == xml.bad_continuation then why = "a UTF-8 character is cut short"
+    elsif f.why == xml.overlong then why = "an overlong UTF-8 form"
+    elsif f.why == xml.invalid_character then why = "a character XML does not admit"
+    elsif f.why == xml.invalid_control then why = "a control character XML does not admit"
+    elsif f.why == xml.no_root then why = "the document has no root element"
+    elsif f.why == xml.expected_root then why = "the root element was expected"
+    elsif f.why == xml.after_root then why = "only comments, processing instructions and space may follow the root element"
+    elsif f.why == xml.doctype then why = "a document type declaration is not read, and an SVD needs none"
+    elsif f.why == xml.bad_markup then why = "<! begins nothing an element's content admits"
+    elsif f.why == xml.expected_tag then why = "< begins no tag; write &lt; for a less-than sign"
+    elsif f.why == xml.unclosed_start then why = "the document ends inside a start tag"
+    elsif f.why == xml.unclosed_element then why = try cat(["<", f.detail, "> is not closed before the document ends"])
+    elsif f.why == xml.end_name then why = "an end tag's name was expected"
+    elsif f.why == xml.end_bracket then why = try cat(["> was expected to end the end tag </", f.detail])
+    elsif f.why == xml.wrong_close then why = try cat(["</", f.detail, "> does not close <", f.element, ">, open since line ", try num(f.opening.line), ", column ", try num(f.opening.column)])
+    elsif f.why == xml.missing_space then why = "> or /> was expected, or space before another attribute"
+    elsif f.why == xml.attribute_name then why = "an attribute's name was expected"
+    elsif f.why == xml.attribute_equals then why = try cat(["= was expected after the attribute ", f.detail])
+    elsif f.why == xml.attribute_quote then why = try cat(["a quoted value was expected for the attribute ", f.detail])
+    elsif f.why == xml.attribute_end then why = try cat(["the value of the attribute ", f.detail, " is not closed"])
+    elsif f.why == xml.attribute_lt then why = "< in an attribute value; write &lt;"
+    elsif f.why == xml.duplicate_attribute then why = try cat(["the attribute ", f.detail, " is given twice"])
+    elsif f.why == xml.unclosed_comment then why = "the comment is not closed by -->"
+    elsif f.why == xml.double_dash then why = "-- inside a comment, which XML admits only as the end of it"
+    elsif f.why == xml.unclosed_cdata then why = "the CDATA section is not closed by ]]>"
+    elsif f.why == xml.cdata_end then why = "]]> in character data, where it ends nothing; write ]]&gt;"
+    elsif f.why == xml.pi_target then why = "a processing instruction's target was expected"
+    elsif f.why == xml.unclosed_pi then why = "the processing instruction is not closed by ?>"
+    elsif f.why == xml.misplaced_declaration then why = "an XML declaration belongs only at the document's start"
+    elsif f.why == xml.pi_space then why = "space was expected between the processing instruction's target and its data"
+    elsif f.why == xml.invalid_name_start then why = try cat(["the character ", try hexadecimal(usize(f.scalar), false), " cannot start an XML name"])
+    elsif f.why == xml.invalid_name_char then why = try cat(["the character ", try hexadecimal(usize(f.scalar), false), " cannot occur in an XML name"])
+    elsif f.why == xml.unclosed_declaration then why = "the XML declaration is not closed by ?>"
+    elsif f.why == xml.declaration_name then why = "a declaration's name was expected"
+    elsif f.why == xml.unknown_pseudo then why = try cat(["the XML declaration says ", f.detail, ", which is not version, encoding or standalone"])
+    elsif f.why == xml.declaration_order then why = try cat(["the XML declaration's ", f.detail, " is out of order: version, encoding, then standalone"])
+    elsif f.why == xml.version_first then why = "the XML declaration names its version first"
+    elsif f.why == xml.missing_version then why = "the XML declaration names no version"
+    elsif f.why == xml.declaration_equals then why = try cat(["= was expected after ", f.detail])
+    elsif f.why == xml.declaration_quote then why = try cat(["a quoted value was expected after ", f.detail, "="])
+    elsif f.why == xml.declaration_value then why = try cat(["the value of ", f.detail, " is not closed"])
+    elsif f.why == xml.invalid_version then why = try cat(["the XML declaration's version is ", f.detail, ", not 1.0"])
+    elsif f.why == xml.invalid_standalone then why = try cat(["standalone is yes or no, not ", f.detail])
+    elsif f.why == xml.unsupported_encoding then why = try cat(["the XML declaration names the encoding ", f.detail, "; only UTF-8 is read"])
+    elsif f.why == xml.bad_digit then why = "a character reference holds something other than its digits; write &amp; for an ampersand"
+    elsif f.why == xml.decimal_hex then why = "a decimal character reference holds a hexadecimal digit; write &amp; for an ampersand"
+    elsif f.why == xml.reference_overflow then why = "a character reference names no character"
+    elsif f.why == xml.reference_end then why = "a character reference is not ended by `;`; write &amp; for an ampersand"
+    elsif f.why == xml.reference_character then why = "a character reference names a character XML does not admit"
+    elsif f.why == xml.bad_reference then why = "`&` begins no reference; write &amp; for an ampersand"
+    elsif f.why == xml.unknown_entity then why = try cat(["the entity &", f.detail, "; is not one of the five XML predefines, and no document type declares it"])
+    elsif f.why == xml.bad_namespace then why = "invalid namespace binding or qualified name"
+    end if
+    try reject("L0525", ["the SVD is not XML refine svd reads: ", why])
+end malformed
+
+read_xml: (s: []u8) -> none ! failure =
+    mut stack: [66]xml.frame = zeroed
+    mut bindings: [1024]xml.binding = zeroed
+    mut attrs: [1024]xml.attr_slot = zeroed
+    mut parser := xml.parse_raw_utf8(s, stack, bindings, attrs, scratch)
+    mut parent: usize = 0
+    mut next: usize = 1
+    loop do
+        start := xml.position(addr parser)
+        ev := xml.next(addr parser) else (e)
+            fail mem.out_of_memory when e == data.full
+            try malformed(xml.fault(addr parser))
+            fail reported
+        end
+        break when ev.what == xml.end_document
+        if ev.what == xml.start_element then
+            fail mem.out_of_memory when next == lenof tree
+            pos := xml.position(addr parser)
+            mut at := pos.offset
+            while at > 0 and s[at - 1] <> 60 do dec at end while
+            dec at
+            if xml.depth(addr parser) > 64 and not ev.empty then
+                subject = operands[0]
+                offset = at
+                pointed = true
+                try reject("L0525", ["the SVD is not XML refine svd reads: elements are nested deeper than 64"])
+            end if
+            tree[next] = (at: at, content: at, parent: parent, attributes: ev.attribute_count, first: 0, count: 0)
+            tags[next] = try cat([ev.name])
+            for i in usize(0)..<ev.attribute_count do
+                a := (xml.attribute_at(addr parser, i) else begin fail mem.out_of_memory end)
+                if eq(a.name, "derivedFrom") then derived[next] = try cat([a.value]) end if
+                if i == 0 or eq(attribute[next], "derivedFrom") then attribute[next] = try cat([a.name]) end if
+            end for
+            inc tree[parent].count
+            parent = next
+            inc next
+        elsif ev.what == xml.end_element then parent = tree[parent].parent
+        elsif ev.what == xml.text or ev.what == xml.cdata then
+            if tree[parent].content == tree[parent].at then
+                tree[parent].content = start.offset
+                if ev.what == xml.cdata then tree[parent].content += 9 end if
+            end if
+            if tree[parent].count == 0 or lenof strip(ev.value) > 0 then bodies[parent] = try cat([bodies[parent], ev.value]) end if
+        end if
+    end loop
+    -- Prefix sums give each element one contiguous range of children.
+    mut first: usize = 0
+    for i in usize(0)..<next do
+        tree[i].first = first
+        first += tree[i].count
+        tree[i].count = 0
+    end for
+    for i in usize(1)..<next do
+        p := tree[i].parent
+        edges[tree[p].first + tree[p].count] = i
+        inc tree[p].count
+    end for
+end read_xml
+
+load_device: () -> none ! failure =
+    hash := try digest(svd_text)
+    if not eq(hash, choice("svd_sha256")) then
+        try fault("L0527", 0, ["the SVD's SHA-256 is ", hash, ", and the policy was reviewed against ", choice("svd_sha256"), "; fetch the SVD it names, or review the policy against this one and give its hash"])
+    end if
+    if extra_size == 0 then try read_xml(svd_text)
+    else
+        mut i := lenof svd_text
+        while i > 0 and not starts(svd_text[i..<lenof svd_text], "</peripherals>") do dec i end while
+        if i == 0 then try unsupported(0, ["the policy adds peripherals, and the SVD has no </peripherals> to add them before"]) end if
+        added_from = i
+        try read_xml(try cat([svd_text[0..<i], extra[0..<extra_size], svd_text[i..<lenof svd_text]]))
+    end if
+    if not eq(tags[1], "device") then try unsupported(1, ["the SVD's root element is <", tags[1], ">, not <device>"]) end if
+    if not eq(name_of(1), choice("device")) or not eq(prop(1, "version"), choice("svd_version")) then
+        try fault("L0527", child(1, "name"), ["the SVD describes ", name_of(1), " version ", prop(1, "version"), ", and the policy ", choice("device"), " version ", choice("svd_version")])
+    end if
+    for a in items(member("peripheral_additions")) do
+        for p in children_of(child(1, "peripherals")) do
+            if tree[p].at < added_from and eq(tags[p], "peripheral") and eq(name_of(p), key(a)) then try invalid(["peripheral_additions.", key(a), " adds a peripheral the SVD gives"]) end if
+        end for
+    end for
+end load_device

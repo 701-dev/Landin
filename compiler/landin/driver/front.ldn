@@ -256,21 +256,48 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try next_stage(r, "loading")
     try next_stage(r, "syntax")
     try package_imports(host, cfg, fs, r)
+    if cfg.facts.arm and cfg.facts.bits == 32 and progress[0].errors == 0 then
+        context_in: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
+        cfg.facts.vfp = try described_float(context_in)
+    end if
     try modules.configure(cfg)
     if lenof r.analysis > 0 then editor_options(r.analysis[0], cfg) end if
     mut description: device = zeroed
     cfg.facts.vfp = try validate_directives(host, r, cfg, fs, description)
     try next_stage(r, "configuration")
+    -- Entry diagnostics come before warnings on imports inside its
+    -- dependencies. Keep those warnings across reuse of the issue buffer.
+    mut later: [4096]modules.issue = zeroed
+    mut total: usize = 0
+    if progress[0].errors == 0 and lenof r.analysis == 0 then
+        mut kept: usize = 0
+        for issue in reports[0..<progress[0].reports] do
+            if issue.code == 16 and issue.source > 0 and owners[issue.source - 1].owner <> 1 then
+                later[total] = issue
+                inc total
+            else
+                reports[kept] = issue
+                inc kept
+            end if
+        end for
+        progress[0].reports = kept
+    end if
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors > 0
-    --  Loading warnings are already printed. They must neither refuse
-    --  the project nor occupy checking's shared diagnostic storage.
     progress[0].reports = 0
     fail refused when progress[0].files == 0
-    status = try resolve(host, r, fs, cfg, description)
+    status = try resolve(host, r, fs, cfg, description, later[0..<total])
 end compile
 
-resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, description: device) -> (status: i32) ! failure =
+dependency_warnings: (host: context, cfg: modules.request, fs: modules.host, later: []modules.issue) -> none ! failure =
+    for issue in later do
+        try module_prefix(host.errors, issue.code)
+        try import_report(host, cfg, fs, issue, try module_snapshot(cfg, fs, issue.source), host.errors)
+    end for
+end dependency_warnings
+
+resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, description: device,
+          later: []modules.issue) -> (status: i32) ! failure =
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [32768]resolution.scope = zeroed
@@ -284,6 +311,7 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, des
     if n.reports > 0 then try failed_stage(host, r, cfg, fs, n.declarations) end if
     if n.reports > 0 then
         try resolution_reports(host, cfg, fs, data, n)
+        try dependency_warnings(host, cfg, fs, later)
         fail refused when lenof r.analysis == 0 or not wants_navigation(r.analysis[0])
         for issue in cfg.g.reports[0..<n.reports] do fail refused when issue.code <> 201 end for
         n.reports = 0
@@ -300,11 +328,12 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, des
     fail syntax.no_room when used + instance_reserve > lenof type_rows
     mut resolved := cfg
     resolved.store.items = cfg.store.items[0..<used]
-    status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n, description)
+    status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n, description, later)
 end resolve
 
 check_types: (host: context, r: request, configuration: modules.request, fs: modules.host,
-              slots: []sources.record, data: resolution.table, n: resolution.counts, description: device) -> (status: i32) ! failure =
+              slots: []sources.record, data: resolution.table, n: resolution.counts,
+              description: device, later: []modules.issue) -> (status: i32) ! failure =
     owners := configuration.g.files
     lines := fs.lines
     bytes := configuration.bytes
@@ -340,13 +369,17 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     end if
     try next_stage(r, "checking")
     if count[0] > 0 then try failed_stage(host, r, configuration, fs, stop) end if
-    try diagnose_checks(w, r, host.errors)
+    diagnose_checks(w, r, host.errors) else (e)
+        try dependency_warnings(host, configuration, fs, later)
+        fail e
+    end
     fail refused when lenof r.analysis > 0 and r.analysis[0].holes
     mut problems: []documenting.issue = []
     if r.doc > 0 and host.tools.cancellation() == 0 then
         problems = try documenting.collect(r.doc, w, data, n, configuration.g.used[0].units, tokens, spaces)
     end if
     try driver_warnings.warn(w, host.errors, problems)
+    try dependency_warnings(host, configuration, fs, later)
     fail refused when lenof problems > 0
     fail refused when denied(host.rules, host.errors)
     mut missing := r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") and not modules.same(r.mode, "check")

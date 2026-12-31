@@ -1,0 +1,285 @@
+-- One command owns the retained inputs, policy and generated spellings.
+import core/cmp
+import core/data
+import core/json
+import core/mem
+import core/sha2
+import core/text
+import strings/hex
+import compiler/landin/modules
+import compiler/landin/scanner
+
+reported: atom
+failure: type = reported | mem.out_of_memory
+mut pool: [268435456]u8 = zeroed
+mut used: usize = 0
+mut reason: []u8 = ""
+mut category: []u8 = "L0002"
+mut output: []u8 = ""
+
+cat: (parts: [][]u8) -> (s: []u8) ! mem.out_of_memory =
+    start := used
+    for part in parts do
+        mem.copy(pool[used..<lenof pool], part) else begin fail mem.out_of_memory end
+        used += lenof part
+    end for
+    s = pool[start..<used]
+end cat
+
+num: (n: usize) -> (s: []u8) ! mem.out_of_memory =
+    mut b := text.over(pool[used..<lenof pool])
+    try text.append_usize(b, n)
+    s = pool[used..<used + text.length(b)]
+    used += lenof s
+end num
+
+digest: (s: []u8) -> (value: []u8) ! mem.out_of_memory =
+    mut hash := sha2.new_256()
+    sha2.update_256(hash, s)
+    mut bytes: [32]u8 = zeroed
+    sha2.finalize_256(hash, bytes)
+    length := hex.encode(bytes, pool[used..<lenof pool], hex.lower) else begin fail mem.out_of_memory end
+    value = pool[used..<used + length]
+    used += length
+end digest
+
+reject: (code: []u8, parts: [][]u8) -> none ! failure =
+    category = try cat([code])
+    reason = try cat(parts)
+    fail reported
+end reject
+
+bad: (parts: [][]u8) -> none ! failure =
+    try reject("L0002", parts)
+end bad
+
+eq: (a: []u8, b: []u8) -> (yes: bool) =
+    yes = text.equal_bytes(a, b)
+end eq
+
+before: (a: []u8, b: []u8) -> (yes: bool) =
+    yes = cmp.compare(a, b) == cmp.less
+end before
+
+among: (word: []u8, words: []u8) -> (yes: bool) =
+    yes = modules.among(word, words)
+end among
+
+starts: (s: []u8, p: []u8) -> (yes: bool) =
+    yes = lenof s >= lenof p and eq(s[0..<lenof p], p)
+end starts
+
+ends: (s: []u8, p: []u8) -> (yes: bool) =
+    yes = lenof s >= lenof p and eq(s[lenof s - lenof p..<lenof s], p)
+end ends
+
+find: (s: []u8, p: []u8) -> (at: usize) =
+    at = text.offset(text.find_bytes(s, p) else begin at = lenof s return end)
+end find
+
+white: (c: u8) -> (yes: bool) =
+    yes = c == 32 or c == 9 or c == 10 or c == 13
+end white
+
+strip: (s: []u8) -> (part: []u8 from s) =
+    mut i: usize = 0
+    mut n := lenof s
+    while i < n and white(s[i]) do inc i end while
+    while n > i and white(s[n - 1]) do dec n end while
+    part = s[i..<n]
+end strip
+
+digit: (b: u8) -> (yes: bool) =
+    yes = b >= 48 and b <= 57
+end digit
+
+letter: (b: u8) -> (yes: bool) =
+    yes = b == 95 or (b >= 65 and b <= 90) or (b >= 97 and b <= 122)
+end letter
+
+identifier: (s: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof s == 0 or not letter(s[0])
+    for b in s do return when not letter(b) and not digit(b) end for
+    yes = true
+end identifier
+
+mut nodes: [262144]data.node = zeroed
+mut chars: [16777216]u8 = zeroed
+mut scratch: [16777216]u8 = zeroed
+compiler.assert(sizeof data.tree <= 1024)
+compiler.assert(alignof data.tree <= alignof u64)
+mut backing: [128]u64 = zeroed
+mut docs: []mut data.tree = []
+
+initialize: () -> none ! mem.out_of_memory =
+    mut store := mem.storage_over(item: data.tree, base: ptr(usize(addr backing[0])), slots: 1)
+    _ = try mem.admit(store, data.over(nodes, chars))
+    docs = mem.used(store)
+    data.tree.nothing(addr docs[0]) else begin fail mem.out_of_memory end
+end initialize
+
+get: (n: usize, k: []u8) -> (v: usize) =
+    v = data.member(addr docs[0], n, k) else 0
+end get
+
+key: (n: usize) -> (s: []u8) =
+    s = data.key_of(addr docs[0], n)
+end key
+
+raw: (n: usize) -> (s: []u8) =
+    s = data.text_of(addr docs[0], n) else ""
+end raw
+
+str: (n: usize, k: []u8) -> (s: []u8) =
+    v := get(n, k)
+    s = if data.kind_of(addr docs[0], v) == data.text then raw(v) else "" end if
+end str
+
+truth: (n: usize, k: []u8) -> (yes: bool) =
+    yes = data.boolean_of(addr docs[0], get(n, k)) else false
+end truth
+
+after: (n: usize) -> (i: usize) =
+    i = data.after(addr docs[0], n)
+end after
+
+count: (n: usize) -> (size: usize) =
+    size = data.count_of(addr docs[0], n)
+end count
+
+--  Materialize a sibling range once, even for long translation units.
+mut children: [262144]usize = zeroed
+mut child_start: [262144]usize = zeroed
+mut next_child: usize = 1
+
+items: (n: usize) -> (indices: []usize) =
+    if child_start[n] == 0 then
+        child_start[n] = next_child
+        mut i := n + 1
+        while i < after(n) do
+            children[next_child] = i
+            inc next_child
+            i = after(i)
+        end while
+    end if
+    size := if data.kind_of(addr docs[0], n) == data.record or data.kind_of(addr docs[0], n) == data.list then count(n) else usize(0) end if
+    indices = children[child_start[n]..<child_start[n] + size]
+end items
+
+
+mut policy: usize = 0
+mut svd_text: []u8 = ""
+mut policy_text: []u8 = ""
+mut subject: []u8 = ""
+mut offset: usize = 0
+mut pointed: bool = false
+
+invalid: (parts: [][]u8) -> none ! failure =
+    subject = values[5]
+    try reject("L0526", parts)
+end invalid
+
+parse_json: (s: []u8, old: bool) -> (root: usize) ! failure =
+    mut r := json.read(s, scratch)
+    root = json.read_document(addr r, addr docs[0], 64) else (e)
+        fail mem.out_of_memory when e == data.full
+        if old then root = 0 return end if
+        f := json.fault(addr r)
+        offset = f.offset
+        pointed = true
+        why: []u8 = if eq(f.reason, "nesting limit exceeded") then "nested deeper than 64" else f.reason end if
+        try invalid(["the policy is not JSON: ", why])
+        fail reported
+    end
+end parse_json
+
+is_kind: (n: usize, k: data.kind) -> (yes: bool) =
+    yes = data.kind_of(addr docs[0], n) == k
+end is_kind
+
+member: (k: []u8) -> (n: usize) =
+    n = get(policy, k)
+end member
+
+choice: (k: []u8) -> (s: []u8) =
+    s = str(policy, k)
+end choice
+
+lower: (v: []u8) -> (s: []u8) ! mem.out_of_memory =
+    start := used
+    fail mem.out_of_memory when lenof v > lenof pool - used
+    for b in v do pool[used] = text.ascii_folded(b) inc used end for
+    s = pool[start..<used]
+end lower
+
+vendor: (s: []u8) -> (yes: bool) =
+    yes = identifier(s) and s[0] <> 95
+end vendor
+
+reserved: (s: []u8) -> (yes: bool) =
+    yes = scanner.keyword(s) <> scanner.identifier or among(s, "compiler assembler linker")
+end reserved
+
+printable: (s: []u8) -> (yes: bool) =
+    yes = false
+    for b in s do return when b < 32 or b > 126 end for
+    yes = true
+end printable
+
+relative: (s: []u8) -> (yes: bool) =
+    yes = false
+    mut start: usize = 0
+    for i in usize(0)..<lenof s + 1 do
+        if i == lenof s or s[i] == 47 then
+            return when i == start or among(s[start..<i], ". ..")
+            start = i + 1
+        else return when s[i] == 92 or s[i] < 32 end if
+    end for
+    yes = true
+end relative
+
+not_number: atom
+natural: (v: []u8) -> (n: usize) ! not_number =
+    s := strip(v)
+    mut first: usize = 0
+    mut radix: u32 = 10
+    if starts(s, "0x") or starts(s, "0X") then first = 2 radix = 16
+    elsif starts(s, "#") then first = 1 radix = 2 end if
+    n = text.parse_radix_usize(s[first..<lenof s], radix) else begin fail not_number end
+end natural
+
+value: (s: []u8) -> (n: usize) =
+    n = natural(s) else 0
+end value
+
+hexadecimal: (n: usize, padded: bool) -> (s: []u8) ! mem.out_of_memory =
+    mut b := text.over(pool[used..<lenof pool])
+    try text.append_hex_usize(b, n)
+    digits := pool[used..<used + text.length(b)]
+    used += lenof digits
+    zeros: []u8 = "00000000"
+    s = try cat(["0x", if padded and lenof digits < 8 then zeros[lenof digits..<8] else "" end if, digits])
+end hexadecimal
+
+hex8: (n: usize) -> (s: []u8) ! mem.out_of_memory =
+    s = try hexadecimal(n, true)
+end hex8
+
+bit_range: type = struct
+    low: usize
+    high: usize
+end bit_range
+
+bounds: (s: []u8, decimal: bool) -> (bits: bit_range) ! not_number =
+    colon := mem.find(s, 58)
+    fail not_number when lenof s < 5 or s[0] <> 91 or s[lenof s - 1] <> 93 or colon < 2 or colon >= lenof s - 2
+    hi := s[1..<colon]
+    lo := s[colon + 1..<lenof s - 1]
+    if decimal then
+        fail not_number when lenof hi > 2 or lenof lo > 2
+        for b in hi do fail not_number when not digit(b) end for
+        for b in lo do fail not_number when not digit(b) end for
+    end if
+    bits = (low: try natural(lo), high: try natural(hi))
+end bounds

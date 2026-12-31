@@ -73,9 +73,12 @@ suggest_directory: (host: context, last: usize, cfg: modules.request, fs: module
         m := modules.mapped(raw, path)
         continue when not m.serves
         if m.directory > 0 and start < m.consumed then continue end if
-        try module_path(dir, raw, path[0..<start])
-        size := used[0]
-        r := host.fs.request(files.list, work[0..<size], "", 0, listing)
+        -- Keep the separator even for a single segment directly under
+        -- the root, or for the first directory below a mapped package.
+        try module_path(dir, raw, path)
+        size := files.split(work[0..<used[0]])
+        parent: []u8 = if size == 0 then "." elsif size == 1 then "/" else work[0..<size - 1] end if
+        r := host.fs.request(files.list, parent, "", 0, listing)
         continue when r.status <> files.ok
         mut i: usize = 0
         while i < r.size do

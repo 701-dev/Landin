@@ -143,7 +143,7 @@ def channels(refine, driver):
     return failed
 
 
-def compare(refine, driver):
+def compare(refine, driver, library=sessions.CHECKOUT):
     names, missing = sessions.inventory(sessions.HERE)
     failed = len(missing)
     for name in missing:
@@ -152,7 +152,7 @@ def compare(refine, driver):
     def pair(name):
         # Each run gets its own workspace. The same transcript fixes every
         # response byte except the temporary path, as well as the exit code.
-        return sessions.run(refine, name), sessions.run(driver, name)
+        return sessions.run(refine, name), sessions.run(driver, name, library)
 
     with ThreadPoolExecutor(max_workers=3) as pool:
         for name, (ada, port) in zip(names, pool.map(pair, names)):

@@ -1,0 +1,156 @@
+import core/mem
+import core/sort
+
+irq_pair: type = struct
+    name: []u8
+    slot: usize
+end irq_pair
+mut original: [65536]irq_pair = [of (name: "", slot: 0)]
+mut pairs: [65536]irq_pair = [of (name: "", slot: 0)]
+
+earlier: (unused: bool, a: irq_pair, b: irq_pair) -> (yes: bool) =
+    _ = unused
+    yes = a.slot < b.slot or (a.slot == b.slot and before(a.name, b.name))
+end earlier
+
+collect: () -> (size: usize) ! failure =
+    size = 0
+    for p in children_of(child(1, "peripherals")) do
+        continue when not eq(tags[p], "peripheral")
+        for i in children_of(p) do
+            continue when not eq(tags[i], "interrupt")
+            slot := try child_number(i, "value", "an interrupt's value")
+            name := name_of(i)
+            if not vendor(name) or lenof name > 64 then try unsupported(i, ["the interrupt name \"", name, "\" is not an ASCII letter and then at most 63 letters, digits and underscores"]) end if
+            if slot > 65535 then try inconsistent(i, ["the interrupt ", name, " is numbered beyond any vector table"]) end if
+            fail mem.out_of_memory when size == lenof original
+            original[size] = (name: name, slot: slot)
+            inc size
+        end for
+    end for
+    sort.sort_by(original[0..<size], false, earlier)
+    mut unique: usize = 0
+    for item in original[0..<size] do
+        if unique == 0 or earlier(false, original[unique - 1], item) then
+            original[unique] = item
+            inc unique
+        end if
+    end for
+    size = unique
+end collect
+
+correct_interrupts: (total: usize) -> (size: usize) ! failure =
+    fixes := member("interrupt_corrections")
+    size = 0
+    for item in original[0..<total] do
+        if get(fixes, item.name) == 0 then pairs[size] = item inc size end if
+    end for
+    for fix in items(fixes) do
+        name := key(fix)
+        ctx := try cat(["interrupt_corrections.", name])
+        mut old: []u8 = ""
+        for item in original[0..<total] do
+            if eq(item.name, name) then old = try cat([old, if lenof old == 0 then "" else " and " end if, try num(item.slot)]) end if
+        end for
+        source := str(fix, "source")
+        if truth(fix, "omit") then
+            if lenof old == 0 then try fault("L0530", 0, [ctx, " removes an interrupt the SVD does not name"]) end if
+            try line(["-- The policy removes ", name, " at ", old, ": ", source, "."])
+        else
+            slot := usize(integer(get(fix, "value")))
+            v := try num(slot)
+            if eq(old, v) then try invalid([ctx, " gives the value the SVD already gives it"]) end if
+            for item in pairs[0..<size] do
+                if item.slot == slot then try invalid([ctx, " numbers it ", v, ", which the SVD gives ", item.name, "; correct that one too"]) end if
+            end for
+            fail mem.out_of_memory when size == lenof pairs
+            pairs[size] = (name: name, slot: slot)
+            inc size
+            if lenof old == 0 then try line(["-- The policy adds ", name, " at ", v, ": ", source, "."])
+            else try line(["-- The policy moves ", name, " from ", old, " to ", v, ": ", source, "."]) end if
+        end if
+    end for
+    sort.sort_by(pairs[0..<size], false, earlier)
+end correct_interrupts
+
+core_name: (cpu: usize) -> (s: []u8) ! failure =
+    s = choice("core")
+    return when lenof s > 0
+    if cpu == 0 then try inconsistent(1, ["the SVD names no cpu, so the description's core is not known; the policy's core names it"]) end if
+    name := name_of(cpu)
+    if eq(name, "Xtensa LX6") then s = "xtensa-lx6" return end if
+    if eq(name, "Xtensa LX7") then s = "xtensa-lx7" return end if
+    names: [6][]u8 = ["CM0", "CM0PLUS", "CM3", "CM4", "CM7", "CM33"]
+    for i in usize(0)..<lenof names do
+        if eq(names[i], name) then s = try cat(["cortex-", try lower(name[1..<lenof name])]) return end if
+    end for
+    try unsupported(child(cpu, "name"), ["the SVD's cpu is ", name, ", which is none of CM0, CM0PLUS, CM3, CM4, CM7, CM33, Xtensa LX6 and Xtensa LX7; a RISC-V device's policy names its core, hazard3, esp-rv32imc or esp-rv32imac-clic"])
+end core_name
+
+ascii: (s: []u8) -> none ! failure =
+    if not printable(s) then try unsupported(1, ["interrupts.ldn is ASCII, and the SVD's name, vendor, version, licence or interrupt names would put a byte outside it there"]) end if
+end ascii
+
+interrupts: () -> (s: []u8) ! failure =
+    length = 0
+    name := name_of(1)
+    maker := prop(1, "vendor")
+    version := prop(1, "version")
+    try ascii(maker)
+    try ascii(version)
+    try line(["-- Interrupts of the ", name, ", from its SVD", if lenof maker + lenof version > 0 then ": " else "" end if,
+              if lenof maker > 0 then "vendor " else "" end if, maker, if lenof maker > 0 and lenof version > 0 then ", " else "" end if,
+              if lenof version > 0 then "version " else "" end if, version, "."])
+    try line(["-- SVD SHA-256 ", choice("svd_sha256"), "."])
+    licence := prop(1, "licenseText")
+    mut pos: usize = 0
+    while pos < lenof licence do
+        stop := pos + mem.find(licence[pos..<lenof licence], 10)
+        part := strip(licence[pos..<stop])
+        if lenof part > 0 then try ascii(part) try line(["-- ", part]) end if
+        pos = stop + 1
+    end while
+    cpu := child(1, "cpu")
+    kind := try core_name(cpu)
+    matrix := starts(kind, "esp-") or starts(kind, "xtensa-")
+    mut vectors: usize = 0
+    if has(cpu, "deviceNumInterrupts") then
+        vectors = try child_number(cpu, "deviceNumInterrupts", "the cpu's deviceNumInterrupts")
+        if vectors > 65536 then try inconsistent(child(cpu, "deviceNumInterrupts"), ["the cpu's deviceNumInterrupts is ", try num(vectors), ", beyond any vector table"]) end if
+    end if
+    try line(["-- Generated from the SVD; memory.ldn beside it is written by hand."])
+    start := length
+    size := try correct_interrupts(try collect())
+    notes := try cat([lines[start..<length]])
+    if size > 0 and pairs[size - 1].slot >= vectors then vectors = pairs[size - 1].slot + 1 end if
+    vectors += 16
+    if matrix then
+        try ascii(prefix)
+        try line(["-- Its interrupts are interrupt-matrix sources, not slots: ", prefix, "/sources."])
+        vectors = if eq(kind, "esp-rv32imac-clic") then 48 else 32 end if
+    end if
+    try line(["\ncompiler.device(\"", identity, "\")"])
+    try line(["compiler.core(\"", kind, "\")"])
+    try line(["compiler.vectors(", try num(vectors), ")"])
+    if not matrix then
+        for item in pairs[0..<size] do try line(["compiler.interrupt(\"", item.name, "\", ", try num(item.slot), ")"]) end for
+    end if
+    s = try cat([lines[0..<length]])
+    return when not matrix
+    try notice()
+    try line(["-- The ", name, "'s interrupt-matrix sources: each is the number of its map"])
+    try line(["-- register, which routes it to a CPU interrupt line; none is a vector slot."])
+    if lenof notes > 0 then try line([notes[0..<lenof notes - 1]]) end if
+    declared = 0
+    for item in pairs[0..<size] do
+        spelling := try lower(item.name)
+        for prior in declarations[0..<declared] do
+            if eq(prior, spelling) then try inconsistent(1, ["two of the SVD's interrupts are both the source ", spelling, " once lowercased"]) end if
+        end for
+        if reserved(spelling) then try unsupported(1, ["the interrupt ", item.name, " would be the source ", spelling, ", a name Landin reserves, so the module declaring it would not compile; the policy's interrupt_corrections can omit it"]) end if
+        declarations[declared] = spelling
+        inc declared
+        try line(["public ", spelling, ": u32 = ", try num(item.slot)])
+    end for
+    try add(try under(try cat([prefix, "/sources/device.ldn"])), lines[0..<length], false)
+end interrupts

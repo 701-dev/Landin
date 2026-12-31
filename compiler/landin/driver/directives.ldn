@@ -177,6 +177,37 @@ device: type = struct
     irqs: usize
 end device
 
+-- The device description can be imported after a binding which asserts
+-- its calling convention. Read its top-level float unit before evaluating
+-- fixed expressions. Full directive validation still follows configuration.
+described_float: (c: directive_context) -> (present: bool) ! failure =
+    mut device_owner: usize = 0
+    mut float_owner: usize = 0
+    cfg := c.cfg
+    for t in cfg.store.trees[0..<cfg.g.used[0].files] do
+        root := try syntax.element(cfg.store, t, t.nodes)
+        for i in t.imports + 1..root.slots do
+            site: directive_site = (source: t.source, id: try syntax.slot(cfg.store, t, t.nodes, i))
+            item := directive_node(c, site)
+            continue when item.kind <> syntax.k_tool_directive
+            call := try part_at(c, site, 1)
+            invocation := directive_node(c, call)
+            continue when invocation.slots <> 2
+            member := try part_at(c, call, 1)
+            receiver := directive_node(c, try part_at(c, member, 1))
+            continue when not modules.same(try scanning.spelling(cfg.names, receiver.name), "compiler")
+            selected := directive_node(c, member)
+            name := try scanning.spelling(cfg.names, selected.name)
+            owner := cfg.g.files[t.source - 1].owner
+            if modules.same(name, "device") then device_owner = owner
+            elsif modules.same(name, "float_unit") and modules.same(try field_text(c, site, 1), "fpv5-d16") then
+                float_owner = owner
+            end if
+        end for
+    end for
+    present = device_owner <> 0 and device_owner == float_owner
+end described_float
+
 --  Only the configuration pass knows which tool directives were active.
 --  Take ownership of its unknown-builtin report for description directives
 --  we recognize, retaining all other reports in their original order.

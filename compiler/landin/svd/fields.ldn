@@ -1,0 +1,234 @@
+import core/json
+import core/mem
+
+mut named_mask: usize = 0
+mut field_count: usize = 0
+mut field_lines: [32][]u8 = [of ""]
+mut spellings: [32][]u8 = [of ""]
+mut omitted: [8192]usize = zeroed
+mut omitted_count: usize = 0
+mut unnamed_count: usize = 0
+mut unnamed: []u8 = ""
+mut first_unnamed: usize = 0
+
+field_bits: (n: usize, ctx: []u8) -> (b: bit_range) ! failure =
+    mut seen := false
+    b = zeroed
+    for form in usize(0)..<3 do
+        mut next: bit_range = zeroed
+        if form == 0 then
+            continue when not has(n, "bitRange")
+            next = bounds(prop(n, "bitRange"), true) else (e)
+                _ = e
+                try text_fault(child(n, "bitRange"), [ctx, "'s bitRange is not [HIGH:LOW]"])
+                fail reported
+            end
+        elsif form == 1 then
+            continue when not has(n, "bitOffset") or not has(n, "bitWidth")
+            next.low = try child_number(n, "bitOffset", try cat([ctx, "'s bitOffset"]))
+            width := try child_number(n, "bitWidth", try cat([ctx, "'s bitWidth"]))
+            if width == 0 or width > 32 or next.low > 32 - width then try inconsistent(n, [ctx, " lies outside its 32-bit register"]) end if
+            next.high = next.low + width - 1
+        else
+            continue when not has(n, "lsb") or not has(n, "msb")
+            next.low = try child_number(n, "lsb", try cat([ctx, "'s lsb"]))
+            next.high = try child_number(n, "msb", try cat([ctx, "'s msb"]))
+        end if
+        if next.high > 31 or next.low > next.high then try inconsistent(n, [ctx, " lies outside its 32-bit register"]) end if
+        if seen and (b.low <> next.low or b.high <> next.high) then
+            try inconsistent(n, [ctx, " gives its position in two forms that disagree: bits ", try num(b.low), " to ", try num(b.high), ", and bits ", try num(next.low), " to ", try num(next.high)])
+        end if
+        b = next
+        seen = true
+    end for
+    if not seen then try inconsistent(n, [ctx, " gives no bitRange, bitOffset and bitWidth, or lsb and msb"]) end if
+end field_bits
+
+resolved: (n: usize, reg: usize, ctx: []u8) -> (found: usize) ! failure =
+    found = n
+    return when tree[n].attributes == 0
+    ref := derived[n]
+    if tree[n].attributes <> 1 or not vendor(ref) then try unsupported(n, [ctx, "'s enumeratedValues must derive from a named group in the same register"]) end if
+    found = 0
+    for f in children_of(child(reg, "fields")) do
+        for c in children_of(f) do
+            if eq(tags[c], "enumeratedValues") and eq(name_of(c), ref) then
+                if found <> 0 then try inconsistent(n, [ctx, " derives from an ambiguous enumeratedValues name ", ref]) end if
+                found = c
+            end if
+        end for
+    end for
+    if found == 0 then try inconsistent(n, [ctx, " derives from absent enumeratedValues ", ref]) end if
+    if tree[found].attributes > 0 then try unsupported(n, [ctx, "'s enumeratedValues inheritance is chained or cyclic"]) end if
+    if tree[n].count > 0 then try unsupported(n, [ctx, "'s derived enumeratedValues has children of its own"]) end if
+end resolved
+
+mut enc_names: [65536][]u8 = [of ""]
+mut enc_values: [65536]usize = zeroed
+
+encodings: (w: ptr mut json.writer, n: usize, reg: usize, ctx: []u8, width: usize, stem: []u8) -> (kind: []u8) ! failure =
+    mut size: usize = 0
+    mut blocks: usize = 0
+    for b in children_of(n) do
+        continue when not eq(tags[b], "enumeratedValues")
+        inc blocks
+        if blocks > 2 then try unsupported(b, [ctx, " has more than two enumeratedValues, and CMSIS-SVD gives a field at most one that is read and one written"]) end if
+        for item in children_of(try resolved(b, reg, ctx)) do
+            continue when not eq(tags[item], "enumeratedValue")
+            if has(item, "isDefault") then try unsupported(item, [ctx, " has a default enumerated value, which is not read"]) end if
+            if not has(item, "name") or not has(item, "value") then try inconsistent(item, [ctx, " has an enumerated value without a name and a value"]) end if
+            fail mem.out_of_memory when size == lenof enc_values
+            enc_names[size] = name_of(item)
+            enc_values[size] = try child_number(item, "value", try cat([ctx, "'s enumerated value"]))
+            inc size
+        end for
+    end for
+    mut numeric := false
+    for i in items(member("numeric_enums")) do if eq(raw(i), ctx) then numeric = true end if end for
+    ref := derived[child(n, "enumeratedValues")]
+    if lenof ref > 0 then try field(w, "encoding_derivation", ref) end if
+    try list(w, "encodings")
+    for i in usize(0)..<size do
+        v := enc_values[i]
+        if v >= usize(1) << width then try inconsistent(n, [ctx, "'s enumerated value ", enc_names[i], " does not fit its field"]) end if
+        for other in enc_values[0..<i] do if v == other then try inconsistent(n, [ctx, " encodes ", try num(v), " twice"]) end if end for
+        if not numeric and not vendor(enc_names[i]) then
+            if unnamed_count == 0 then first_unnamed = n end if
+            unnamed = try cat([unnamed, if unnamed_count == 0 then "" else ", " end if, ctx, " (\"", enc_names[i], "\")"])
+            inc unnamed_count
+            numeric = true
+        end if
+        try list(w, "")
+        try field(w, "", enc_names[i])
+        try number(w, "", v)
+        try close_list(w)
+    end for
+    try close_list(w)
+    kind = try cat(["u", try num(width)])
+    return when numeric or size == 0
+    for i in usize(0)..<size do
+        label := try cat([stem, try lower(enc_names[i])])
+        try declare_name(label, n)
+        try line(["public ", label, ": atom"])
+        enc_names[i] = label
+    end for
+    type_name := try cat([stem, "value"])
+    try declare_name(type_name, n)
+    try line(["public ", type_name, ": type = ", kind, " ("])
+    for i in usize(0)..<size do
+        dec length
+        try line([if i == 0 then "" else " | " end if, enc_names[i], " = ", try num(enc_values[i])])
+    end for
+    dec length
+    try line([")"])
+    kind = type_name
+end encodings
+
+project_field: (w: ptr mut json.writer, n: usize, reg: usize, ctx: []u8, r: []u8, access: []u8, name: []u8) -> none ! failure =
+    where := try cat([ctx, ".", name])
+    fix := get(member("field_corrections"), where)
+    added := n == 0
+    if not added and truth(fix, "add") then try fault("L0526", n, ["field_corrections.", where, " adds a field the SVD gives; correct its bits instead"]) end if
+    if truth(fix, "omit") then
+        fail mem.out_of_memory when omitted_count == lenof omitted
+        omitted[omitted_count] = fix
+        inc omitted_count
+        return
+    end if
+    if tree[n].attributes > 0 then try unsupported(n, [where, " has the attribute ", attribute[n], "; a field derived from another is not resolved"]) end if
+    if has(n, "dim") then try unsupported(child(n, "dim"), [where, " is an array (dim), which is not expanded"]) end if
+    if not vendor(name) then
+        if added then try fault("L0526", reg, ["field_corrections.", where, " adds a field whose name is not an ASCII letter followed by letters, digits and underscores"]) end if
+        try unsupported(n, ["the field name \"", name, "\" of ", ctx, " is not an ASCII letter followed by letters, digits and underscores"])
+    end if
+    spelling := try cat(["f_", try lower(name)])
+    for prior in spellings[0..<field_count] do
+        if eq(prior, spelling) then
+            if added then try fault("L0526", reg, ["field_corrections.", where, " adds a field that is ", spelling, " once lowercased, as another of ", ctx, "'s is"]) end if
+            try inconsistent(n, ["two of ", ctx, "'s fields are both ", spelling, " once lowercased"])
+        end if
+    end for
+    mut original_bits: bit_range = zeroed
+    if not added then original_bits = try field_bits(n, where) end if
+    mut b := original_bits
+    if fix <> 0 then b = bounds(str(fix, "bits"), false) else (e) _ = e fail reported end end if
+    width := b.high - b.low + 1
+    bits := ((usize(1) << width) - 1) << b.low
+    if named_mask & bits <> 0 then
+        if added then try fault("L0526", reg, ["field_corrections.", where, " adds a field that overlaps another of its register's"]) end if
+        try inconsistent(n, [where, " overlaps another of its fields"])
+    end if
+    named_mask = named_mask | bits
+    try object(w, "")
+    if added then try field(w, "access", str(fix, "access"))
+    elsif has(n, "access") then try field(w, "access", prop(n, "access"))
+    elsif lenof access > 0 then try field(w, "access", access)
+    else try inconsistent(n, ["the SVD gives ", where, " no access, at the field, its register, its peripheral or the device"]) end if
+    if fix <> 0 then
+        try object(w, "correction")
+        if added then
+            json.write_key(w, "added") else (e) _ = e fail mem.out_of_memory end
+            json.write_boolean(w, true) else (e) _ = e fail mem.out_of_memory end
+        end if
+        try field(w, "source", str(fix, "source"))
+        if not added then try number(w, "svd_high", original_bits.high) try number(w, "svd_low", original_bits.low) end if
+        try close_object(w)
+    end if
+    kind := try encodings(w, n, reg, where, width, try cat([r, "_", try lower(name), "_"]))
+    spellings[field_count] = spelling
+    field_lines[field_count] = try cat(["    ", spelling, ": ", kind, " at ", try num(b.low), "..", try num(b.high)])
+    inc field_count
+    try number(w, "high", b.high)
+    try number(w, "low", b.low)
+    try number(w, "mask", bits)
+    if has(n, "modifiedWriteValues") then try field(w, "modified_write", prop(n, "modifiedWriteValues")) else try optional(w, "modified_write", "") end if
+    try field(w, "name", name)
+    if has(n, "readAction") then try field(w, "read_action", prop(n, "readAction")) else try optional(w, "read_action", "") end if
+    try field(w, "representation", if ends(kind, "_value") then "encoded" else "unsigned" end if)
+    try close_object(w)
+end project_field
+
+fields: (w: ptr mut json.writer, reg: usize, ctx: []u8, r: []u8, access: []u8) -> none ! failure =
+    field_count = 0
+    named_mask = 0
+    omitted_count = 0
+    try list(w, "fields")
+    for container in children_of(reg) do
+        continue when not eq(tags[container], "fields")
+        for f in children_of(container) do
+            if eq(tags[f], "field") then try project_field(w, f, reg, ctx, r, access, name_of(f)) end if
+        end for
+    end for
+    stem := try cat([ctx, "."])
+    for fix in items(member("field_corrections")) do
+        k := key(fix)
+        continue when lenof k <= lenof stem or not starts(k, stem)
+        name := k[lenof stem..<lenof k]
+        if truth(fix, "add") then try project_field(w, 0, reg, ctx, r, access, name)
+        else
+            mut found := false
+            for container in children_of(reg) do
+                continue when not eq(tags[container], "fields")
+                for f in children_of(container) do if eq(tags[f], "field") and eq(name_of(f), name) then found = true end if end for
+            end for
+            if not found then try fault("L0530", reg, ["field_corrections.", k, " names a field ", ctx, " does not have"]) end if
+        end if
+    end for
+    try close_list(w)
+    if field_count == 0 then try inconsistent(reg, ["the selected register ", ctx, " has no fields"]) end if
+end fields
+
+omissions: (w: ptr mut json.writer) -> none ! mem.out_of_memory =
+    return when omitted_count == 0
+    try list(w, "omitted_fields")
+    for fix in omitted[0..<omitted_count] do
+        k := key(fix)
+        mut i := lenof k
+        while i > 0 and k[i - 1] <> 46 do dec i end while
+        try object(w, "")
+        try field(w, "name", k[i..<lenof k])
+        try field(w, "source", str(fix, "source"))
+        try close_object(w)
+    end for
+    try close_list(w)
+end omissions

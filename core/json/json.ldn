@@ -708,13 +708,17 @@ public write_end_list: (self: ptr mut writer) -> none ! data.refused | data.full
     try put_end(self, u8(']'))
 end write_end_list
 
+key_separator: (self: ptr mut writer) -> none ! data.full =
+    try put(self, u8(':'))
+    if self.val.indent > 0 then try put(self, 32) end if
+    self.val.keyed = true
+end key_separator
+
 --- Write a UTF-8 member name.
 public write_key: (self: ptr mut writer, name: []u8) -> none ! data.refused | data.full =
     try separate(self, true)
     try quoted(self, name)
-    try put(self, u8(':'))
-    if self.val.indent > 0 then try put(self, 32) end if
-    self.val.keyed = true
+    try key_separator(self)
 end write_key
 
 --- Write UTF-8 text with JSON escapes.
@@ -722,6 +726,64 @@ public write_text: (self: ptr mut writer, value: []u8) -> none ! data.refused | 
     try separate(self, false)
     try quoted(self, value)
 end write_text
+
+short_escape: (self: ptr mut writer, b: u8) -> none ! data.full =
+    if b == 8 then try put_all(self, "\\b")
+    elsif b == 9 then try put_all(self, "\\t")
+    elsif b == 10 then try put_all(self, "\\n")
+    elsif b == 12 then try put_all(self, "\\f")
+    elsif b == 13 then try put_all(self, "\\r")
+    else try quoted_byte(self, b) end if
+end short_escape
+
+escaped_unit: (self: ptr mut writer, unit: u32) -> none ! data.full =
+    hex: []u8 = "0123456789abcdef"
+    try put_all(self, "\\u")
+    try put(self, hex[usize(unit / 4096)])
+    try put(self, hex[usize(unit / 256 % 16)])
+    try put(self, hex[usize(unit / 16 % 16)])
+    try put(self, hex[usize(unit % 16)])
+end escaped_unit
+
+ascii_string: (self: ptr mut writer, value: []u8, key: bool) -> none ! data.refused | data.full =
+    fail data.refused when not words.valid(value)
+    try separate(self, key)
+    try put(self, u8('"'))
+    mut at: usize = 0
+    while at < lenof value do
+        b := value[at]
+        if b < 128 then
+            try short_escape(self, b)
+            inc at
+            continue
+        end if
+        width := scanning.width(value, at)
+        mut cp := u32(b) & (if width == 2 then u32(31) elsif width == 3 then u32(15) else u32(7) end if)
+        for i in usize(1)..<width do
+            cp = (cp << 6) | (u32(value[at + i]) & 63)
+        end for
+        if cp < 0x10000 then
+            try escaped_unit(self, cp)
+        else
+            try escaped_unit(self, 0xd800 + (cp - 0x10000) / 1024)
+            try escaped_unit(self, 0xdc00 + (cp - 0x10000) % 1024)
+        end if
+        at += width
+    end while
+    try put(self, u8('"'))
+end ascii_string
+
+--- Write UTF-8 text as ASCII JSON with short control escapes and lowercase
+--- \u escapes, including a surrogate pair for each scalar above U+FFFF.
+public write_text_ascii: (self: ptr mut writer, value: []u8) -> none ! data.refused | data.full =
+    try ascii_string(self, value, false)
+end write_text_ascii
+
+--- Write a UTF-8 member name using the escapes of write_text_ascii.
+public write_key_ascii: (self: ptr mut writer, name: []u8) -> none ! data.refused | data.full =
+    try ascii_string(self, name, true)
+    try key_separator(self)
+end write_key_ascii
 
 --- Write a string with short control escapes, replacing each byte that
 --- cannot start a valid UTF-8 scalar with the JSON escape \ufffd.
@@ -739,12 +801,7 @@ public write_text_lossy: (self: ptr mut writer, value: []u8) -> none ! data.refu
                 continue
             end if
             try put_all(self, "\\ufffd")
-        elsif b == 8 then try put_all(self, "\\b")
-        elsif b == 9 then try put_all(self, "\\t")
-        elsif b == 10 then try put_all(self, "\\n")
-        elsif b == 12 then try put_all(self, "\\f")
-        elsif b == 13 then try put_all(self, "\\r")
-        else try quoted_byte(self, b) end if
+        else try short_escape(self, b) end if
         inc at
     end while
     try put(self, u8('"'))

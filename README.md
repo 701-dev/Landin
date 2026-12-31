@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.379 — SVD generation and installed command parity (planned).**
+**Next roadmap item: R37.38 — Internal test and oracle parity (planned).**
 
 ## Questions, bugs and ideas
 

@@ -1,0 +1,72 @@
+-- Only validated identifiers, access literals, digits and punctuation
+-- enter the synthetic peripherals. Parse them with the vendor's elements.
+import core/data
+import core/mem
+
+mut extra: [16777216]u8 = zeroed
+mut extra_size: usize = 0
+
+append_extra: (parts: [][]u8) -> none ! mem.out_of_memory =
+    for s in parts do
+        mem.copy(extra[extra_size..<lenof extra], s) else begin fail mem.out_of_memory end
+        extra_size += lenof s
+    end for
+end append_extra
+
+only: (n: usize, ctx: []u8, allowed: []u8) -> none ! failure =
+    for i in items(n) do
+        mut pos: usize = 0
+        while pos < lenof allowed do
+            stop := pos + mem.find(allowed[pos..<lenof allowed], 44)
+            break when eq(key(i), allowed[pos..<stop])
+            pos = stop + 2
+        end while
+        if pos >= lenof allowed then try invalid([ctx, " has the member '", key(i), "'; it says ", allowed]) end if
+    end for
+end only
+
+additions: () -> none ! failure =
+    for p in items(try object_member("peripheral_additions")) do
+        ctx := try cat(["peripheral_additions.", key(p)])
+        if not vendor(key(p)) then try invalid([ctx, " does not name a peripheral: an ASCII letter, then letters, digits and underscores"]) end if
+        if not is_kind(p, data.record) then try invalid([ctx, " is not an object of base, registers and source"]) end if
+        try only(p, ctx, "base, registers, source")
+        src := try required(p, "source", ctx)
+        if lenof src == 0 then try invalid([ctx, ".source is empty: an addition says where its reviewer read it"]) end if
+        try append_extra(["<peripheral><name>", key(p), "</name><baseAddress>", try hex8(try mask_at(p, "base", ctx)), "</baseAddress><registers>"])
+        regs := get(p, "registers")
+        if not is_kind(regs, data.record) or count(regs) == 0 then try invalid([ctx, ".registers is not an object naming each register it adds"]) end if
+        for r in items(regs) do
+            name := key(r)
+            reg := try cat([ctx, ".registers.", name])
+            mark := find(name, "%s")
+            arrayed := mark < lenof name
+            plain := if arrayed then try cat([name[0..<mark], name[mark + 2..<lenof name]]) else name end if
+            if mark == 0 or not vendor(plain) then try invalid([reg, " is not a register's name, or an array's with one %s after its first letter"]) end if
+            if not is_kind(r, data.record) then try invalid([reg, " is not an object"]) end if
+            try only(r, reg, "offset, access, reset, fields, dim, increment")
+            if arrayed <> (get(r, "dim") <> 0) or arrayed <> (get(r, "increment") <> 0) then try invalid([reg, " is an array exactly when its name has %s, and an array gives dim and increment"]) end if
+            try append_extra(["<register><name>", name, "</name>"])
+            if arrayed then
+                dim := integer(get(r, "dim"))
+                if dim < 1 or dim > 1024 then try invalid([reg, ".dim is not a count from 1 to 1024"]) end if
+                try append_extra(["<dim>", try num(usize(dim)), "</dim><dimIncrement>", try hexadecimal(try mask_at(r, "increment", reg), false), "</dimIncrement>"])
+            end if
+            try append_extra(["<addressOffset>", try hexadecimal(try mask_at(r, "offset", reg), false), "</addressOffset><size>32</size><access>",
+                              try access_of(r, reg), "</access><resetValue>", try hex8(try mask_at(r, "reset", reg)), "</resetValue><resetMask>0xffffffff</resetMask><fields>"])
+            fields := get(r, "fields")
+            if not is_kind(fields, data.record) or count(fields) == 0 then try invalid([reg, ".fields is not an object naming each field"]) end if
+            for f in items(fields) do
+                where := try cat([reg, ".fields.", key(f)])
+                if not vendor(key(f)) then try invalid([where, " is not a field's name"]) end if
+                if not is_kind(f, data.record) then try invalid([where, " is not an object of bits and access"]) end if
+                try only(f, where, "bits, access")
+                try append_extra(["<field><name>", key(f), "</name><bitRange>", try bits_of(f, where, true), "</bitRange>"])
+                if get(f, "access") <> 0 then try append_extra(["<access>", try access_of(f, where), "</access>"]) end if
+                try append_extra(["</field>"])
+            end for
+            try append_extra(["</fields></register>"])
+        end for
+        try append_extra(["</registers></peripheral>"])
+    end for
+end additions
