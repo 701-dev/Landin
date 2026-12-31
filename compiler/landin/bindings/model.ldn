@@ -1,0 +1,295 @@
+--  Index file-scope declarations by Clang identity before following a
+--  typedef. A later forward declaration cannot erase a complete definition.
+import core/mem
+import core/sort
+
+mut identifiers: [262144]usize = zeroed
+mut names: usize = 0
+mut declarations_by_id: [65536]usize = zeroed
+mut declaration_type: [65536]usize = zeroed
+mut total: usize = 0
+mut selected_type: [8192]usize = zeroed
+mut selected_node: [8192]usize = zeroed
+mut node_type: [4194304]usize = zeroed
+mut pending: [32768]usize = zeroed
+mut needed: usize = 0
+mut functions: [8192]usize = zeroed
+mut callable: usize = 0
+mut claims: [32768][]u8 = [of ""]
+mut owners: [32768][]u8 = [of ""]
+mut claimed: usize = 0
+
+claim: (s: []u8, ctx: []u8) -> none ! failure =
+    for i in usize(0)..<claimed do
+        if eq(s, claims[i]) then try unsupported([ctx, ": Landin name ", try repr(s), " collides with ", owners[i]]) end if
+    end for
+    fail mem.out_of_memory when claimed == lenof claims
+    claims[claimed] = try cat([s])
+    owners[claimed] = try cat([ctx])
+    inc claimed
+end claim
+
+has: (n: usize, k: []u8) -> (yes: bool) =
+    yes = true
+    for i in inner(n) do return when eq(kind(i), k) end for
+    yes = false
+end has
+
+by_id: (id: []u8) -> (t: usize) =
+    t = 0
+    return when lenof id == 0
+    mut i := total
+    while i > 0 do
+        dec i
+        if eq(str(declarations_by_id[i], "id"), id) then t = declaration_type[i] return end if
+    end while
+end by_id
+
+lookup: (k: []u8, c: []u8) -> (n: usize) =
+    n = 0
+    mut i := total
+    while i > 0 do
+        dec i
+        d := declarations_by_id[i]
+        continue when not eq(name(d), c) or not eq(kind(d), k)
+        if n == 0 then n = d end if
+        if not eq(k, "VarDecl") or eq(str(d, "storageClass"), "extern") then n = d return end if
+    end while
+end lookup
+
+scan: (n: usize, local: bool) -> none ! failure =
+    k := kind(n)
+    if lenof name(n) > 0 then
+        fail mem.out_of_memory when names == lenof identifiers
+        identifiers[names] = n
+        inc names
+    end if
+    if not local and among(k, "RecordDecl EnumDecl FunctionDecl VarDecl TypedefDecl") and not truth(n, "isImplicit") then
+        fail mem.out_of_memory when total == lenof declarations_by_id
+        if among(k, "RecordDecl EnumDecl") then
+            mut t := by_id(str(n, "previousDecl"))
+            if t == 0 then t = by_id(str(n, "id")) end if
+            if t == 0 then
+                t = try make(if eq(k, "RecordDecl") then record_type else enum_type end if, name(n), 0)
+                types[t].node = n
+            elsif truth(n, "completeDefinition") or has(n, "EnumConstantDecl") then
+                types[t].node = n
+            end if
+            node_type[n] = t
+            declaration_type[total] = t
+        elsif eq(k, "TypedefDecl") then
+            t := try make(alias_type, name(n), 0)
+            types[t].node = n
+            node_type[n] = t
+            declaration_type[total] = t
+        end if
+        declarations_by_id[total] = n
+        inc total
+    end if
+    for i in inner(n) do try scan(i, local or eq(k, "FunctionDecl")) end for
+end scan
+
+owned: (n: usize) -> (id: usize) =
+    id = by_id(str(get(n, "decl"), "id"))
+    if among(kind(n), "TypedefDecl TypedefType ElaboratedType RecordType EnumType AttributedType ParenType") then
+        for i in inner(n) do
+            child := owned(i)
+            if child <> 0 then id = child end if
+        end for
+    end if
+    if id == 0 then id = by_id(str(get(n, "ownedTagDecl"), "id")) end if
+end owned
+
+first_constant: (t: usize) -> (s: []u8) =
+    s = ""
+    for i in inner(types[t].node) do if eq(kind(i), "EnumConstantDecl") then s = name(i) return end if end for
+end first_constant
+
+tag: (k: usize, c: []u8) -> (t: usize) =
+    t = 0
+    if k == enum_type and starts(c, "@") then
+        for i in usize(1)..<type_count do
+            if types[i].k == k and eq(first_constant(i), c[1..<lenof c]) then
+                if t <> 0 then t = 0 return end if
+                t = i
+            end if
+        end for
+        return
+    end if
+    mut word := c
+    if (k == record_type and (starts(c, "struct ") or starts(c, "union "))) or (k == enum_type and starts(c, "enum ")) then
+        word = c[mem.find(c, 32) + 1..<lenof c]
+    else
+        alias := node_type[lookup("TypedefDecl", c)]
+        t = types[alias].tag
+        return when types[t].k == k
+    end if
+    t = node_type[lookup(if k == record_type then "RecordDecl" else "EnumDecl" end if, word)]
+end tag
+
+display: (t: usize) -> (s: []u8) =
+    s = if types[t].alias <> 0 then types[types[t].alias].s else name(types[t].node) end if
+end display
+
+c_name: (t: usize) -> (s: []u8) ! mem.out_of_memory =
+    s = display(t)
+    return when types[t].alias <> 0 or lenof s == 0
+    s = try cat([if types[t].k == enum_type then "enum" elsif eq(str(types[t].node, "tagUsed"), "union") then "union" else "struct" end if, " ", s])
+end c_name
+
+label: (t: usize) -> (s: []u8) ! mem.out_of_memory =
+    if types[t].choice > 0 then s = labels[types[t].choice - 1]
+    elsif types[t].k == alias_type then s = try sanitize(types[t].s)
+    elsif lenof display(t) > 0 then s = try sanitize(display(t))
+    elsif types[t].k == enum_type then s = try sanitize(try cat([first_constant(t), "_enum"]))
+    else s = "anonymous_record" end if
+end label
+
+policy_of: (t: usize) -> (n: usize) =
+    n = if types[t].choice == 0 then 0 else entries[types[t].choice - 1] end if
+end policy_of
+
+unattributed: (n: usize, ctx: []u8) -> none ! failure =
+    for i in inner(n) do
+        if ends(kind(i), "Attr") then try unsupported([ctx, ": unsupported typedef attribute ", kind(i)]) end if
+    end for
+end unattributed
+
+need: (t: usize) -> none ! mem.out_of_memory =
+    return when types[t].needed
+    fail mem.out_of_memory when needed == lenof pending
+    types[t].needed = true
+    pending[needed] = t
+    inc needed
+end need
+
+register_type: (t: usize, by_value: bool) -> none ! failure =
+    k := types[t].k
+    child := types[t].child
+    if k == alias_type then
+        r := resolve(t)
+        if types[r].k == record_type then
+            if by_value then try need(r) end if
+        elsif types[r].k == enum_type then try need(r)
+        else try need(t) end if
+    elsif k == enum_type or (k == record_type and by_value) then try need(t)
+    elsif k == array_type then try register_type(child, by_value)
+    elsif k == pointer_type and types[resolve(child)].k <> record_type and types[resolve(child)].k <> builtin then try register_type(child, false)
+    elsif k == callback_type then
+        try register_type(child, true)
+        for arg_type in parameters(t) do try register_type(arg_type, true) end for
+    end if
+end register_type
+
+select_entry: (i: usize) -> none ! failure =
+    n := entries[i]
+    k := kind(n)
+    c := name(n)
+    ctx := contexts[i]
+    try claim(labels[i], ctx)
+    mut t: usize = 0
+    if among(k, "record enum") then
+        t = tag(if eq(k, "record") then record_type else enum_type end if, c)
+        if t == 0 then try unsupported([ctx, ": selected ", k, " was not found in Clang AST (stale policy)"]) end if
+        try unattributed(lookup("TypedefDecl", c), ctx)
+        if types[t].choice > 0 then try unsupported([ctx, ": ", k, " aliases select the same C declaration twice"]) end if
+    elsif among(k, "callback alias") then
+        node := lookup("TypedefDecl", c)
+        if node == 0 then try unsupported([ctx, ": selected typedef was not found in Clang AST (stale policy)"]) end if
+        try unattributed(node, ctx)
+        t = try alias_of(node)
+        what := types[resolve(t)].k
+        if eq(k, "callback") then
+            try support(t, ctx, false)
+            if what <> callback_type then try unsupported([ctx, ": selected typedef is not a function pointer"]) end if
+        elsif what == callback_type or what == record_type or what == enum_type then
+            try unsupported([ctx, ": aggregate, enum, or function-pointer typedef must use its matching policy kind"])
+        end if
+    else
+        variable := eq(k, "variable")
+        if not variable then
+            for other in entries[0..<i] do
+                if among(kind(other), "function incoming_varargs") and eq(name(other), c) then try unsupported([ctx, ": C function is selected more than once across callable policy kinds"]) end if
+            end for
+        end if
+        node := lookup(if variable then "VarDecl" else "FunctionDecl" end if, c)
+        if node == 0 then try unsupported([ctx, ": selected ", if variable then "variable" else "function" end if, " was not found in Clang AST (stale policy)"]) end if
+        selected_node[i] = node
+        functions[callable] = i
+        inc callable
+        return
+    end if
+    selected_type[i] = t
+    types[t].choice = i + 1
+    try need(t)
+end select_entry
+
+group_of: (t: usize) -> (g: usize) =
+    g = if types[t].k == enum_type then 0 elsif types[t].k == record_type then 3 elsif types[resolve(t)].k == callback_type then 1 else 2 end if
+end group_of
+
+ordered: (unused: bool, a: usize, b: usize) -> (yes: bool) =
+    _ = unused
+    if group_of(a) <> group_of(b) then yes = group_of(a) < group_of(b)
+    else yes = before(types[a].order, types[b].order) end if
+end ordered
+
+command_group: (i: usize) -> (g: usize) =
+    k := kind(entries[i])
+    g = if eq(k, "function") then 0 elsif eq(k, "variable") then 1 else 2 end if
+end command_group
+
+by_name: (unused: bool, a: usize, b: usize) -> (yes: bool) =
+    _ = unused
+    if command_group(a) <> command_group(b) then yes = command_group(a) < command_group(b)
+    else yes = before(name(entries[a]), name(entries[b])) end if
+end by_name
+
+declarations: (h: host, ast: usize, stripped: []u8) -> none ! failure =
+    try scan(ast, false)
+    for i in usize(1)..<type_count do
+        continue when types[i].k <> alias_type
+        target_id := owned(types[i].node)
+        if types[target_id].k == record_type or types[target_id].k == enum_type then
+            types[i].tag = target_id
+            if types[target_id].alias == 0 then types[target_id].alias = i end if
+        end if
+    end for
+    for i in usize(0)..<selected do try select_entry(i) end for
+    for group in usize(0)..<3 do
+        for i in functions[0..<callable] do
+            continue when command_group(i) <> group
+            if group == 1 then
+                selected_type[i] = try type_of(selected_node[i])
+                try support(selected_type[i], contexts[i], false)
+            else
+                selected_type[i] = try signature_type(i)
+                for t in parameters(selected_type[i]) do try register_type(t, true) end for
+            end if
+            try register_type(if group == 1 then selected_type[i] else types[selected_type[i]].child end if, true)
+        end for
+    end for
+    mut at: usize = 0
+    while at < needed do
+        t := pending[at]
+        inc at
+        if types[t].k == record_type then
+            try classify(t)
+            for field in inner(types[t].node) do
+                if eq(kind(field), "FieldDecl") then try register_type(try type_of(field), true) end if
+            end for
+        elsif types[t].k == alias_type then try register_type(types[t].child, true) end if
+        types[t].order = if types[t].k == enum_type then try label(t) elsif types[t].k == record_type then display(t) else types[t].s end if
+    end while
+    sort.sort_by(pending[0..<needed], false, ordered)
+    sort.sort_by(functions[0..<callable], false, by_name)
+    mut enums: usize = 0
+    while enums < needed and group_of(pending[enums]) == 0 do inc enums end while
+    if enums > 0 then try probe(h, stripped, pending[0..<enums]) end if
+    for t in pending[0..<needed] do
+        continue when types[t].choice > 0
+        owner: []u8 = if types[t].k == record_type then "record" elsif types[t].k == enum_type then "enum" else "typedef" end if
+        try claim(try label(t), try cat([owner, " dependency ", try repr(display(t))]))
+    end for
+    try render()
+end declarations

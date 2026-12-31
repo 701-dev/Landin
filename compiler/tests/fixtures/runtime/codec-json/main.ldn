@@ -240,6 +240,27 @@ documents: () -> (ok: bool) ! data.full | data.refused | data.missing =
     ok = data.named(try data.text_of(t, try data.item(t, root, 7)), "1e400")
 end documents
 
+indented: () -> (ok: bool) ! data.full | data.refused =
+    mut out: [64]u8 = zeroed
+    mut writer := json.write_indented(out, 2)
+    w := addr writer
+    try json.write_begin_record(w, 1)
+    try json.write_key(w, "a")
+    try json.write_begin_list(w, 3)
+    try json.write_begin_record(w, 0)
+    try json.write_end_record(w)
+    try json.write_begin_list(w, 0)
+    try json.write_end_list(w)
+    try json.write_text(w, "a,b")
+    try json.write_end_list(w)
+    try json.write_end_record(w)
+    ok = false
+    return when not data.named(out[0..<json.written(w)], "{\n  \"a\": [\n    {},\n    [],\n    \"a,b\"\n  ]\n}")
+    writer = json.write_indented(out[0..<2], 255)
+    try json.write_begin_list(w, 1)
+    json.write_nothing(w) else (e) ok = e == data.full end
+end indented
+
 public main: () -> (code: i32) =
     code = 3
     passed := cancellation() else false
@@ -259,5 +280,7 @@ public main: () -> (code: i32) =
     return when not (strict() else false)
     code = 7
     return when not (documents() else false)
+    code = 8
+    return when not (indented() else false)
     code = 42
 end main

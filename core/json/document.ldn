@@ -14,7 +14,12 @@ document_value: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize
         end if
         at := data.nodes_used(target)
         object := what == data.record
-        mut frame := if object then try begin_record(self) else try begin_list(self) end if
+        --  peek left us at the opening byte. Each recursive call holds
+        --  its own frame, independent of the streaming reader's limit.
+        mut frame: data.frame = (count: data.unknown, note: self.val.at)
+        inc self.val.at
+        inc self.val.depth
+        self.val.fresh = true
         if object then try data.tree.begin_record(target, data.unknown)
         else try data.tree.begin_list(target, data.unknown) end if
         while try more(self, frame) do
@@ -51,13 +56,14 @@ end document_value
 
 --- Append one complete JSON document to a tree and return its root.
 --- Reject repeated decoded names within an object and more than maximum
---- open containers (at most 128). Check trailing input. Each number is a
+--- open containers (at most 2,000). Each level uses a recursive call.
+--- Check trailing input. Each number is a
 --- data.bytes node holding its original decimal spelling, even when it
 --- exceeds machine range. On failure discard the partial tree.
 public read_document: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize)
                       -> (root: usize) ! data.refused | data.full =
     root = data.nodes_used(target)
-    try document_value(self, target, maximum)
+    try document_value(self, target, if maximum > 2000 then 2000 else maximum end if)
     try finish(self)
 end read_document
 

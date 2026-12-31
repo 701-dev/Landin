@@ -3478,3 +3478,55 @@ and 8 MiB of paths and text. The server packs live documents together
 and rechecks a module for semantic queries. The comparison measures
 neither edit cost nor the benefit of Ada's retained checked modules and
 shared syntax cache. Ada still supplies the installed `refine lsp`.
+
+### C bindings command
+
+The [independent executable](../../compiler/landin/native_bindings/main.ldn)
+uses the same host file, child process and publication interfaces as
+the independent driver. Its [Clang adapter](../../compiler/landin/bindings/clang.ldn)
+checks the target triple and ABI macros, preprocesses only under the
+specified roots and reads the JSON syntax tree. A second query gives the
+compatible C integer types of the selected enums. Line markers and the
+dependency list from validating the adapters both contribute to the set
+of files protected from replacement.
+
+The [comparison](../../compiler/landin/bindings_cases.py) runs the Ada
+and Landin split executables in the same directory. It compares exit
+status, both output streams and the bytes of all four files, including
+the hashes in the JSON manifest. It also checks diagnostic colour on a
+pseudo-terminal with `TERM` unset, `xterm` or `dumb`, and with `NO_COLOR`
+empty or nonempty. Short diagnostics stay plain on a terminal and
+through a pipe even with `--color=always`.
+
+The comparison compiles the new Landin declarations
+with the fixture program and links that assembly with the new adapters
+and C peer. The executable returns 42 without output. A malformed policy,
+a stale selection, an output hard-linked to a transitive include, a child
+that fails or dies by signal and cancellation during a Clang call all
+leave the previous files intact.
+
+Run the JSON depth test and comparisons manually from the checkout root
+in the pinned shell on Linux x86-64. The gate runs the installed Ada command.
+The [generator cases](../../bindings/test.py) also regenerate the two
+Cortex-M fixtures from pinned headers.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+"$refine" test --root=. --library=. core/json
+out=$(mktemp -d)
+python3 compiler/landin/bindings_cases.py --refine "$refine" "$out/pairs"
+python3 bindings/test.py --refine "$out/pairs/libexec/landin/refine-bindings"
+```
+
+The independent command runs once per process. Its fixed workspaces
+include 128 MiB of Clang output, 4,194,304 JSON nodes shared by the
+policy and Clang replies, 64 MiB of decoded text and 256 MiB for
+retained input and generated text. It accepts up to 8,192 policy
+declarations. Both commands limit policies to 64 open JSON containers
+and Clang syntax trees to 2,000. The latter includes unselected header
+declarations, with a container for each node and one for its children.
+The fixed workspaces can fill before the reader reaches its depth
+limit. With a 985-term sum in an inline function, the Landin command
+exited 71 for exhausted host resources while Ada generated the files.
+Ada still supplies the installed `refine-bindings`.

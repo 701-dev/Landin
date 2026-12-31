@@ -1,0 +1,88 @@
+variable: (i: usize) -> none ! failure =
+    n := entries[i]
+    node := selected_node[i]
+    c := name(n)
+    l := labels[i]
+    ctx := contexts[i]
+    t := selected_type[i]
+    for child in inner(node) do
+        if ends(kind(child), "Attr") then try unsupported([ctx, ": unsupported variable attribute ", kind(child)]) end if
+    end for
+    note := get(n, "value")
+    if references(t) then
+        if note == 0 then try unsupported([ctx, ": value is missing required pointer policy"]) end if
+        try annotation(note, try cat([ctx, " value"]))
+        if count(get(note, "from")) > 0 then try unsupported([ctx, " value: from must be empty"]) end if
+    elsif note <> 0 then try unsupported([ctx, ": stale value policy for non-reference object"]) end if
+    writable := truth(n, "writable")
+    storage := str(n, "storage")
+    tls := get(node, "tls") > 0
+    if tls and target >= 3 then
+        try unsupported([ctx, ": a _Thread_local object is reached through the C library's thread pointer, and ", targets[target], " is freestanding, with no C library; select an object that is not thread-local"])
+    end if
+    if is_callback(t) and types[t].k <> alias_type then try unsupported([ctx, ": callback object adapter requires a named function-pointer typedef"]) end if
+    if writable then try storable(t, note, try cat([ctx, " value"])) end if
+    if writable and qualified(t) then try unsupported([ctx, ": const object cannot be writable"]) end if
+    mut initialized := false
+    for d in declarations_by_id[0..<total] do
+        continue when not eq(kind(d), "VarDecl") or not eq(name(d), c)
+        if not eq(str(d, "storageClass"), "extern") then try unsupported([ctx, ": variable policy requires only external header declarations"]) end if
+        if get(d, "init") > 0 then initialized = true end if
+    end for
+    if initialized then try unsupported([ctx, ": initialized variable definition in a header is unsupported"]) end if
+    if eq(storage, "define") then
+        if qualified(t) then try unsupported([ctx, ": zero-initialized const definition is unsupported"]) end if
+        if note <> 0 and not nullable(note) then try unsupported([ctx, ": zero-initialized pointer/callback definition must be nullable"]) end if
+        try line(definitions, [if tls then "_Thread_local " else "" end if, try declarator(t, c), ";"])
+    end if
+    if types[resolve(t)].k == array_type then try unsupported([ctx, ": array object adapters are unsupported"]) end if
+    m := try declaration("variable", c, l)
+    symbols_meta := try obj()
+    try put(m, "accessors", symbols_meta)
+    try field(m, "storage", storage)
+    try boolean(m, "writable", writable)
+    try boolean(m, "thread_local", tls)
+    try field(m, "c_type", try c_text(t))
+    try put(m, "policy", try policy_meta(note))
+    site := try cat([l, "_value"])
+    value_type: []u8 = if opaque(t) then "opaque-object" else try ldn(t, note, site) end if
+    try field(m, "landin_type", value_type)
+    cell := is_callback(t) and nullable(note)
+    local_value := try local("value")
+    plain := try c_text(try qualify(t, false))
+    if not writable then try put(symbols_meta, "write", 0) end if
+    if cell or indirect(t) then
+        if cell then _ = try cell_tag(t, try cat([ctx, " value"])) end if
+        cr: []u8 = if writable then "void *" else "const void *" end if
+        try adapter(symbols_meta, c, l, "address", cr, "", try cat(["return (", cr, ")&", c, ";"]), "", try cat(["(address: ", try address(t, writable), ")"]))
+    else
+        pt := try pointer_to(if writable then t else try qualify(t, true) end if, "")
+        try adapter(symbols_meta, c, l, "address", try c_text(pt), "", try cat(["return &", c, ";"]), "", try cat(["(address: ptr ", if writable then "mut " else "" end if, value_type, ")"]))
+    end if
+    if indirect(t) then
+        try adapter(symbols_meta, c, l, "read", "void", try cat(["void *", local_value]), try cat(["*(", plain, " *)", local_value, " = ", c, ";"]), try cat(["value: ", try address(t, true)]), "none")
+        if writable then
+            try adapter(symbols_meta, c, l, "write", "void", try cat(["const void *", local_value]), try cat([c, " = *(const ", plain, " *)", local_value, ";"]), try cat([escape(t, note, false), "value: ", try address(t, false)]), "none")
+        end if
+        return
+    end if
+    guard: []u8 = if cell then try cat(["if (", c, " == 0) __builtin_trap();\n    "]) else "" end if
+    try adapter(symbols_meta, c, l, "read", plain, "", try cat([guard, "return ", c, ";"]), "", try cat(["(value: ", value_type, ")"]))
+    mut write: []u8 = ""
+    if writable then
+        write = try symbol(c, "write")
+        try field(symbols_meta, "write", write)
+        try c_function("void", write, try declarator(t, local_value), try cat([c, " = ", local_value, ";"]))
+    end if
+    if cell then
+        mut clear: []u8 = ""
+        if writable then
+            clear = try symbol(c, "clear")
+            try c_function("void", clear, "", try cat([c, " = 0;"]))
+        end if
+        try optional(symbols_meta, "clear", clear)
+        try adapter(symbols_meta, c, l, "present", "_Bool", "", try cat(["return ", c, " != 0;"]), "", "(present: bool)")
+        if writable then try external(clear, try cat([l, "_clear"]), "", "none", true) end if
+    end if
+    if writable then try external(write, try cat([l, "_write"]), try parameter(t, "value", note, l, false), "none", true) end if
+end variable

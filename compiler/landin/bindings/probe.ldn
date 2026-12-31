@@ -1,0 +1,74 @@
+import core/json
+import core/mem
+import core/text
+
+constant_value: (n: usize) -> (s: []u8) =
+    s = ""
+    if eq(kind(n), "ConstantExpr") and get(n, "value") <> 0 then s = str(n, "value") return end if
+    for i in inner(n) do
+        s = constant_value(i)
+        return when lenof s <> 0
+    end for
+end constant_value
+
+probe_prefix: () -> (s: []u8) ! mem.out_of_memory =
+    s = "landin_enum_probe_"
+    for i in identifiers[0..<names] do
+        while starts(name(i), s) do s = try cat([s, "x_"]) end while
+    end for
+end probe_prefix
+
+probe: (h: host, s: []u8, enums: []usize) -> none ! failure =
+    prefix := try probe_prefix()
+    mut source := s
+    mut queries := text.over(buffer)
+    mut inserted: [32768]usize = zeroed
+    for t, i in enums do
+        number := try num(i)
+        mut c := try c_name(t)
+        if lenof c == 0 then
+            pos := (text.parse_usize(raw(get(get(types[t].node, "loc"), "offset"))) else lenof s)
+            if pos > lenof s or not starts(s[pos..<lenof s], "enum") then try refused(["Clang did not provide a usable anonymous enum location"]) end if
+            tag_name := try cat([" ", prefix, "tag_", number])
+            mut offset := pos + 4
+            for j in usize(0)..<i do
+                if inserted[j] > 0 and inserted[j] <= offset then prior := try num(j) offset += lenof prefix + 5 + lenof prior end if
+            end for
+            inserted[i] = offset
+            source = try cat([source[0..<offset], tag_name, source[offset..<lenof source]])
+            c = try cat(["enum", tag_name])
+        end if
+        try text.append(queries, try cat(["enum { ", prefix, "type_", number, " = "]))
+        for j in usize(0)..<11 do
+            if j > 0 then try text.append(queries, " + ") end if
+            try text.append(queries, try cat([try num(j + 1), " * __builtin_types_compatible_p(", c, ", ", c_types[j], ")"]))
+        end for
+        try text.append(queries, " };\n")
+    end for
+    path := try work_path("enum-probe.i")
+    try write(h.fs, path, try cat([source, "\n", text.used(queries)]))
+    filter := try cat([prefix, "type_"])
+    result := try run(h, ["-Xclang", "-ast-dump=json", "-Xclang", try cat(["-ast-dump-filter=", filter]), "-fsyntax-only", path], "probing enum types")
+    mut rest := strip(result)
+    while lenof rest > 0 do
+        mut reader := json.read(rest, scratch)
+        json.skip(addr reader) else (e)
+            _ = e
+            f := json.fault(addr reader)
+            try refused(["Clang emitted invalid enum probe AST: ", f.reason])
+        end
+        stop := json.position(addr reader)
+        n := try parse_json(rest[0..<stop.offset], false)
+        rest = strip(rest[stop.offset..<lenof rest])
+        if not eq(kind(n), "EnumConstantDecl") then try refused(["Clang emitted an unexpected enum probe declaration"]) end if
+        key_name := name(n)
+        mut at := lenof enums
+        if starts(key_name, filter) then at = (text.parse_usize(key_name[lenof filter..<lenof key_name]) else lenof enums) end if
+        if at >= lenof enums or types[enums[at]].child <> 0 then try refused(["Clang emitted an unexpected enum probe constant"]) end if
+        code := text.parse_usize(constant_value(n)) else usize(0)
+        if code > 0 and code <= 11 then types[enums[at]].child = try parse_type(c_types[code - 1]) end if
+    end while
+    for t in enums do
+        if types[t].child == 0 then try unsupported(["enum ", try repr(display(t)), ": unsupported Clang compatible integer type"]) end if
+    end for
+end probe

@@ -1,0 +1,198 @@
+import core/mem
+import core/text
+
+word_size: () -> (n: usize) =
+    n = if target >= 3 then 4 else 8 end if
+end word_size
+
+maximum: () -> (n: usize) =
+    n = if target >= 3 then 4294967295 else 18446744073709551615 end if
+end maximum
+
+too_large: (what: []u8) -> none ! failure =
+    try unsupported([what, " is larger than any object of the target, which holds at most ", try num(maximum()), " bytes"])
+end too_large
+
+add_size: (a: usize, b: usize, what: []u8) -> (n: usize) ! failure =
+    if b > maximum() - a then try too_large(what) end if
+    n = a + b
+end add_size
+
+align: (value: usize, alignment: usize, what: []u8) -> (n: usize) ! failure =
+    n = try add_size(value, (alignment - value % alignment) % alignment, what)
+end align
+
+layout: (t: usize) -> none ! failure =
+    r := resolve(t)
+    x := types[r]
+    return when x.alignment > 0
+    mut size := word_size()
+    if x.k == builtin then
+        widths: [15]usize = [1, 1, 1, 2, 2, 4, 4, size, size, 8, 8, 4, 8, 1, 0]
+        size = widths[x.first]
+    elsif x.k == enum_type or x.k == array_type then
+        child := resolve(x.child)
+        try layout(child)
+        size = types[child].size
+        types[r].alignment = types[child].alignment
+        if x.k == array_type then
+            if x.extent > 0 and size > maximum() / x.extent then try too_large(try cat(["array type ", try repr(x.s)])) end if
+            size *= x.extent
+        end if
+        types[r].size = size
+        return
+    elsif x.k == record_type then try render_record(r) return end if
+    types[r].size = size
+    types[r].alignment = size
+end layout
+
+size_assertions: (c: []u8, t: usize, what: []u8) -> none ! mem.out_of_memory =
+    try line(assertions, ["_Static_assert(sizeof(", c, ") == ", try num(types[t].size), ", \"", c, " size disagrees with ", what, "\");"])
+    try line(assertions, ["_Static_assert(_Alignof(", c, ") == ", try num(types[t].alignment), ", \"", c, " alignment disagrees with ", what, "\");"])
+end size_assertions
+
+successor: (s: []u8) -> (v: []u8) ! failure =
+    mut b := text.over(pool[used..<lenof pool])
+    if starts(s, "-") then
+        n := (text.parse_i64(s) else begin fail mem.out_of_memory end)
+        try text.append_i64(b, n + 1)
+    else
+        n := (text.parse_u64(s) else begin fail mem.out_of_memory end)
+        fail mem.out_of_memory when n == 18446744073709551615
+        try text.append_u64(b, n + 1)
+    end if
+    v = pool[used..<used + text.length(b)]
+    used += lenof v
+end successor
+
+render_enum: (t: usize) -> none ! failure =
+    x := types[t]
+    ctx := if x.choice > 0 then contexts[x.choice - 1] else try cat(["enum dependency ", try repr(display(t))]) end if
+    for alias in types[1..<type_count] do
+        if alias.k == alias_type and alias.tag == t then try unattributed(alias.node, ctx) end if
+    end for
+    for i in inner(x.node) do
+        if ends(kind(i), "Attr") then try unsupported([ctx, ": enum packing or fixed-underlying attribute ", kind(i), " is unsupported"]) end if
+    end for
+    if lenof first_constant(t) == 0 then try unsupported(["enum ", try repr(display(t)), ": empty enum is unsupported"]) end if
+    try layout(t)
+    l := try label(t)
+    c := try c_name(t)
+    underlying := try c_text(x.child)
+    if lenof c > 0 then
+        try line(assertions, ["_Static_assert(__builtin_types_compatible_p(", c, ", ", underlying, "), \"", c, " compatible type disagrees with its generated integer alias\");"])
+        try size_assertions(c, t, "its generated integer alias")
+    end if
+    m := try declaration("enum", c, l)
+    try field(m, "underlying_c_type", underlying)
+    try field(m, "representation", "integer-alias")
+    try number(m, "size", types[t].size)
+    try number(m, "alignment", types[t].alignment)
+    try boolean(m, "selected", x.choice > 0)
+    constants := try list()
+    mut block := text.over(buffer)
+    try text.append(block, try cat(["public ", l, ": type = ", try ldn(x.child, 0, l)]))
+    mut previous: []u8 = "-1"
+    for i in inner(x.node) do
+        continue when not eq(kind(i), "EnumConstantDecl")
+        id := try sanitize(name(i))
+        try claim(id, try cat([ctx, " constant"]))
+        value := constant_value(i)
+        previous = if lenof value == 0 then try successor(previous) else value end if
+        try text.append(block, try cat(["\npublic ", id, ": ", l, " = ", previous]))
+        j := try obj()
+        try field(j, "c_name", name(i))
+        try field(j, "landin_name", id)
+        try put(j, "value", try new_meta(6, previous))
+        try put(constants, "", j)
+    end for
+    try put(m, "constants", constants)
+    try line(blocks, [text.used(block)])
+end render_enum
+
+render_alias: (t: usize) -> none ! failure =
+    x := types[t]
+    ctx := try cat(["typedef ", try repr(x.s)])
+    try unattributed(x.node, ctx)
+    try support(x.child, ctx, false)
+    l := try label(t)
+    try line(blocks, ["public ", l, ": type = ", try ldn(x.child, 0, l)])
+    m := try declaration("alias", x.s, l)
+    try field(m, "representation", "type-alias")
+    try field(m, "c_type", try c_text(x.child))
+    try boolean(m, "selected", x.choice > 0)
+end render_alias
+
+render_record: (t: usize) -> none ! failure =
+    return when types[t].emitted
+    if types[t].busy then try unsupported(["recursive by-value record dependency"]) end if
+    types[t].busy = true
+    x := types[t]
+    for i in inner(x.node) do
+        continue when not eq(kind(i), "FieldDecl")
+        child := element(node_type[i])
+        if types[child].k == record_type and types[child].needed then try render_record(child) end if
+    end for
+    types[t].busy = false
+    types[t].emitted = true
+    l := try label(t)
+    c := try c_name(t)
+    m := try declaration("record", c, l)
+    try boolean(m, "selected", x.choice > 0)
+    if not truth(x.node, "completeDefinition") then
+        try line(blocks, ["-- ", l, " is an incomplete C-owned object; pointers to it are opaque byte pointers."])
+        try field(m, "representation", "incomplete-opaque")
+        return
+    end if
+    if not x.native then try opaque_record(t, c, l, m) return end if
+    form: []u8 = if x.packed then "layout(c, packed)" else "layout(c)" end if
+    mut body := try cat(["public ", l, ": type = ", form, " struct"])
+    fields := try list()
+    offsets_meta := try obj()
+    mut flexible: []u8 = ""
+    mut size: usize = 0
+    mut alignment: usize = 1
+    ctx := try cat(["record ", try repr(display(t))])
+    for i in inner(x.node) do
+        continue when not eq(kind(i), "FieldDecl")
+        id := node_type[i]
+        r := resolve(id)
+        try layout(r)
+        a := if x.packed then usize(1) else types[r].alignment end if
+        if a > alignment then alignment = a end if
+        where := try cat([ctx, " field ", try repr(name(i))])
+        size = try align(size, a, where)
+        try number(offsets_meta, name(i), size)
+        size = try add_size(size, types[r].size, where)
+        if types[r].k == array_type and types[r].extent == 0 then flexible = name(i) end if
+        clean := try sanitize(name(i))
+        note := field_note(t, i)
+        body = try cat([body, "\n    ", clean, ": ", try ldn(id, note, try cat([l, "_", clean]))])
+        item := try obj()
+        try field(item, "c_name", name(i))
+        try field(item, "landin_name", clean)
+        try field(item, "c_type", try c_text(id))
+        try put(item, "policy", try policy_meta(note))
+        try put(fields, "", item)
+    end for
+    try line(blocks, [body, "\nend ", l])
+    types[t].size = try align(size, alignment, ctx)
+    types[t].alignment = alignment
+    try size_assertions(c, t, try cat(["Landin ", form]))
+    mut offset: usize = 0
+    for i in inner(x.node) do
+        continue when not eq(kind(i), "FieldDecl")
+        r := resolve(node_type[i])
+        if not x.packed then offset = try align(offset, types[r].alignment, ctx) end if
+        try line(assertions, ["_Static_assert(__builtin_offsetof(", c, ", ", name(i), ") == ", try num(offset), ", \"", c, ".", name(i), " offset disagrees with Landin ", form, "\");"])
+        offset += types[r].size
+    end for
+    try field(m, "representation", "native-layout-c")
+    try number(m, "size", types[t].size)
+    try number(m, "alignment", alignment)
+    try boolean(m, "packed", x.packed)
+    try boolean(m, "pointer_only", x.indirect)
+    try optional(m, "flexible_member", flexible)
+    try put(m, "fields", fields)
+    try put(m, "offsets", offsets_meta)
+end render_record

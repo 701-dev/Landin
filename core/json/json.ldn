@@ -576,15 +576,24 @@ writer_state: type = struct
     stack: [limit]u8
     first: bool
     keyed: bool
+    indent: u8
 end writer_state
 
---- A compact JSON writer over caller storage, with up to 128 open containers.
+--- A JSON writer over caller storage, with up to 128 open containers.
 public writer: type = writer_state
 
 --- Start a single value. On failure discard the partial output.
 public write: (output: []mut u8) -> (result: writer from output) =
-    result = (out: output, len: 0, depth: 0, stack: zeroed, first: true, keyed: false)
+    result = (out: output, len: 0, depth: 0, stack: zeroed, first: true, keyed: false, indent: 0)
 end write
+
+--- Start a document with each member or element on a new line, indented
+--- by width spaces per level. Zero selects compact output. Empty objects
+--- and arrays stay on one line. Neither form adds a trailing newline.
+public write_indented: (output: []mut u8, width: u8) -> (result: writer from output) =
+    result = write(output)
+    result.indent = width
+end write_indented
 
 --- Number of bytes emitted so far.
 public written: (self: ptr writer) -> (count: usize) =
@@ -596,6 +605,16 @@ put: (self: ptr mut writer, b: u8) -> none ! data.full =
     self.val.out[self.val.len] = b
     inc self.val.len
 end put
+
+indent_line: (self: ptr mut writer) -> none ! data.full =
+    return when self.val.indent == 0
+    try put(self, 10)
+    mut remaining := self.val.depth * usize(self.val.indent)
+    while remaining > 0 do
+        try put(self, 32)
+        dec remaining
+    end while
+end indent_line
 
 separate: (self: ptr mut writer, is_key: bool) -> none ! data.refused | data.full =
     if self.val.keyed then
@@ -611,6 +630,7 @@ separate: (self: ptr mut writer, is_key: bool) -> none ! data.refused | data.ful
         if not self.val.first then
             try put(self, u8(','))
         end if
+        try indent_line(self)
     end if
     self.val.first = false
 end separate
@@ -661,6 +681,7 @@ put_end: (self: ptr mut writer, closer: u8) -> none ! data.refused | data.full =
     opener := self.val.stack[self.val.depth - 1]
     fail data.refused when (opener == u8('{')) <> (closer == u8('}'))
     dec self.val.depth
+    if not self.val.first then try indent_line(self) end if
     self.val.first = false
     try put(self, closer)
 end put_end
@@ -692,6 +713,7 @@ public write_key: (self: ptr mut writer, name: []u8) -> none ! data.refused | da
     try separate(self, true)
     try quoted(self, name)
     try put(self, u8(':'))
+    if self.val.indent > 0 then try put(self, 32) end if
     self.val.keyed = true
 end write_key
 

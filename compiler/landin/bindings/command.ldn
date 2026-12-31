@@ -1,0 +1,220 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/processes
+import compiler/landin/publication
+import compiler/landin/responses
+import compiler/landin/sources
+import core/json
+import core/mem
+import core/text/scanning
+
+public result: type = struct
+    status: i32
+    out: []u8
+    err: []u8
+end result
+
+host: type = struct
+    fs: any files.filesystem
+    tools: any processes.runner
+    adapter: any publication.adapter
+end host
+
+usage: []u8 = "--clang=CLANG [--sysroot=DIR] --policy=POLICY.json --out-dir=DIR [LOGICAL=]HEADER.h ..."
+summary: []u8 = "Generate Landin bindings and C adapters for C headers"
+options: [13][]u8 = ["--help", "--verbose", "--quiet", "--color", "--diagnostics", "--target", "--policy", "--out-dir", "--clang", "--sysroot", "--include-dir", "--system-include-dir", "--define"]
+short: [3][]u8 = ["-h", "-v", "-q"]
+mut values: [13][]u8 = [of ""]
+mut supplied: [13]bool = zeroed
+mut args: [8192][]u8 = [of ""]
+mut operands: [8192][]u8 = [of ""]
+mut headers: usize = 0
+mut dirs: [2][8192][]u8 = [of [of ""]]
+mut sizes: [2]usize = zeroed
+mut defines: [8192][]u8 = [of ""]
+mut defined: usize = 0
+mut expanded: [4194304]u8 = zeroed
+
+help: () -> none ! mem.out_of_memory =
+    output = try cat(["usage: refine bindings ", usage, "\n\n", summary, "\n\nOptions:\n",
+                      "  -h, --help                Print this command's help and exit\n",
+                      "  -v, --verbose             Accepted as every command takes it; adds nothing here\n",
+                      "  -q, --quiet               Suppress progress, retaining warnings and errors\n",
+                      "  --color VALUE             Diagnostic color: auto (default), always, never\n",
+                      "  --diagnostics VALUE       Diagnostic format on standard error: human (default), short, json\n",
+                      "  --target VALUE            Select a target; default is this compiler's host\n",
+                      "  --policy VALUE            The policy that selects what is generated, and how\n",
+                      "  --out-dir VALUE           Directory the outputs are written under\n",
+                      "  --clang VALUE             The Clang that reads the headers, by path or name\n",
+                      "  --sysroot DIR             The target's system root; an empty one will do\n",
+                      "  --include-dir DIR         Search DIR for quoted and angled headers (repeatable)\n",
+                      "  --system-include-dir DIR  Search DIR for system headers (repeatable)\n",
+                      "  --define VALUE            Define NAME, or NAME=VALUE, for Clang (repeatable)\n\n",
+                      "Options follow the command's name. Values may use a space or\n'='. Use '--' before literal operands; @FILE reads a response\nfile. Single-valued options may be given once.\n",
+                      "refine bindings runs refine-bindings, shipped beside refine and built from\nthe same sources.\n\n",
+                      "Example: refine bindings --clang=clang-19 --target=linux-x86-64\n  --sysroot=sysroot --policy=policy.json --out-dir=generated\n  --system-include-dir=\"$(clang-19 -print-resource-dir)/include\"\n  api/public.h=include/public.h\n",
+                      "A header is LOGICAL=PATH, or PATH, whose last name is then\nits logical one: the relative name exports.h includes it\nby. Clang reads the headers and nothing else: it gets\n-nostdinc, the roots and defines named here, and an\nenvironment of PATH, HOME and the temporary directory\nalone. --sysroot is required for a hosted target and\nrefused for cortex-m0, which is freestanding: name its\nClang's own headers with --system-include-dir.\n",
+                      "Four files are written: bindings.ldn, adapters.c,\nexports.h and bindings.json; each is written beside its\ndestination and read back, and adapters.c compiled,\nbefore any is replaced. The complete policy reference:\nhttps://www.701.dev/bindings.html\n"])
+end help
+
+offer: (candidate: []u8, last: []u8) -> none ! mem.out_of_memory =
+    if starts(candidate, last) then output = try cat([output, candidate, "\n"]) end if
+end offer
+
+complete: (words: [][]u8) -> none ! mem.out_of_memory =
+    n := lenof words
+    return when n == 0
+    last := words[n - 1]
+    mut prev: []u8 = if n > 1 then words[n - 2] else "" end if
+    mut prefix: []u8 = ""
+    if not among(prev, "--color --diagnostics") then
+        return when not starts(last, "-")
+        split := mem.find(last, 61)
+        if split == lenof last then
+            for i in usize(0)..<lenof options do
+                try offer(options[i], last)
+                if i < 3 then try offer(short[i], last) end if
+            end for
+            return
+        end if
+        prefix = last[0..<split + 1]
+        prev = last[0..<split]
+    end if
+    choices: [6][]u8 = ["auto", "always", "never", "human", "short", "json"]
+    return when not among(prev, "--color --diagnostics")
+    first: usize = if eq(prev, "--color") then 0 else 3 end if
+    for part in choices[first..<first + 3] do try offer(try cat([prefix, part]), last) end for
+end complete
+
+hint: (word: []u8) -> (s: []u8) ! mem.out_of_memory =
+    mut best: []u8 = ""
+    mut bound := lenof word / 3
+    if bound == 0 then bound = 1 end if
+    mut head := bound + 1
+    mut rows: [256]usize = zeroed
+    for candidate in options do
+        continue when lenof word > lenof candidate + bound or lenof candidate > lenof word + bound
+        distance := try_distance(word, candidate, rows)
+        continue when distance > bound or distance >= lenof candidate or distance >= lenof word
+        mut prefix := distance
+        if lenof word < lenof candidate then prefix = try_distance(word, candidate[0..<lenof word], rows) end if
+        if lenof best == 0 or distance < bound or prefix < head or (prefix == head and before(candidate, best)) then
+            best = candidate
+            bound = distance
+            head = prefix
+        end if
+    end for
+    s = if lenof best == 0 then "" else try cat(["; did you mean ", best, "?"]) end if
+end hint
+
+try_distance: (a: []u8, b: []u8, rows: []mut usize) -> (n: usize) =
+    n = scanning.alignment_distance(a, b, rows) else lenof a
+end try_distance
+
+problem: (parts: [][]u8) -> none ! mem.out_of_memory =
+    if lenof reason == 0 then reason = try cat(parts) end if
+end problem
+
+parse: (n: usize) -> none ! failure =
+    mut literal := false
+    mut i: usize = 0
+    while i < n do
+        word := args[i]
+        inc i
+        if literal or not starts(word, "-") then
+            if lenof word == 0 then try problem(["empty operand"]) end if
+            operands[headers] = word
+            inc headers
+            continue
+        elsif eq(word, "--") then literal = true continue
+        elsif eq(word, "-vv") then supplied[1] = true continue end if
+        split := mem.find(word, 61)
+        stem := word[0..<split]
+        mut j: usize = 0
+        while j < lenof options and not eq(options[j], stem) and (j >= 3 or not eq(short[j], stem)) do inc j end while
+        if j == lenof options then try problem(["unknown option: ", word, try hint(stem)]) continue end if
+        opt := options[j]
+        if j < 3 then
+            if split < lenof word then try problem(["option takes no value: ", opt])
+            else supplied[j] = true end if
+            continue
+        end if
+        mut v: []u8 = ""
+        if split < lenof word then v = word[split + 1..<lenof word]
+        elsif i < n and not starts(args[i], "-") then v = args[i] inc i end if
+        if lenof v == 0 or (j == 3 and not among(v, "auto always never")) or (j == 4 and not among(v, "human short json")) then
+            suffix: []u8 = if j == 3 then "; it takes auto, always or never" elsif j == 4 then "; it takes human, short or json" else "" end if
+            try problem([opt, if lenof v == 0 then " needs a value" else try cat([" does not take `", v, "`"]) end if, suffix])
+        end if
+        if j < 10 and supplied[j] then try problem([opt, " may be given once"]) end if
+        supplied[j] = true
+        values[j] = v
+        if j == 12 then defines[defined] = v inc defined
+        elsif j >= 10 then dirs[j - 10][sizes[j - 10]] = v inc sizes[j - 10] end if
+    end while
+    if supplied[1] and supplied[2] then try problem(["--quiet and --verbose cannot be combined"]) end if
+    fail reported when lenof reason > 0
+end parse
+
+mut paths_storage: [8388608]u8 = zeroed
+mut offsets: [65536]usize = zeroed
+mut identities: [131072]u64 = zeroed
+
+dispatch: (h: host, hash: []u8, default_target: []u8, argv: [][]u8) -> none ! failure =
+    if lenof argv == 1 and eq(argv[0], "--describe") then
+        output = try cat(["{\"format\":\"landin-command-1\",\"name\":\"bindings\",\"summary\":\"", summary, "\",\"source_digest\":\"", hash, "\",\"codes\":[]}\n"])
+        return
+    elsif lenof argv > 0 and eq(argv[0], "--complete") then
+        first: usize = if lenof argv > 1 and eq(argv[1], "--") then 2 else 1 end if
+        try complete(argv[first..<lenof argv])
+        return
+    end if
+    mut spans: [8192]sources.span = zeroed
+    mut consumed: [8192]responses.input = zeroed
+    mut r: responses.expansion = (bytes: expanded[0..<lenof expanded], arguments: spans[0..<8192], inputs: consumed[0..<8192], count: 0, consumed: 0, problem: "", subject: zeroed)
+    responses.expand(h.fs, argv, r) else begin fail mem.out_of_memory end
+    if lenof r.problem > 0 then try bad([r.problem, expanded[r.subject.first..<r.subject.limit]]) end if
+    for i in usize(0)..<r.count do args[i] = expanded[spans[i].first..<spans[i].limit] end for
+    try parse(r.count)
+    if supplied[0] then try help() return end if
+    if headers == 0 then try bad(["bindings binds at least one header: refine bindings ", usage]) end if
+    if not supplied[6] or not supplied[7] or not supplied[8] then
+        try bad(["bindings needs the Clang that reads the headers, the policy and where to write: refine bindings ", usage])
+    end if
+    mut p: publication.inputs = (bytes: paths_storage[0..<lenof paths_storage], used: 0, starts: offsets[0..<lenof offsets], count: 0, identities: identities[0..<lenof identities], pairs: 0)
+    for input in consumed[0..<r.consumed] do
+        publication.protect(p, expanded[input.path.first..<input.path.limit], input.object) else begin fail mem.out_of_memory end
+    end for
+    try initialize()
+    try generate(h, p, if supplied[5] then values[5] else default_target end if)
+end dispatch
+
+diagnostic: (automatic_color: bool) -> (s: []u8) ! mem.out_of_memory =
+    if eq(values[4], "json") then
+        mut w := json.write(pool[used..<lenof pool])
+        json.write_text_lossy(addr w, reason) else (e) _ = e fail mem.out_of_memory end
+        message := pool[used..<used + json.written(addr w)]
+        used += lenof message
+        s = try cat(["{\"schema\":1,\"kind\":\"diagnostic\",\"code\":\"", category, "\",\"severity\":\"error\",\"message\":", message, ",\"line\":1,\"byte_column\":1,\"labels\":[{\"path\":null,\"path_hex\":\"\",\"first_byte\":0,\"last_byte\":0,\"message\":", message, ",\"primary\":true}],\"notes\":[],\"fixes\":[]}\n"])
+    else
+        automatic := automatic_color and (not supplied[3] or eq(values[3], "auto"))
+        color := not eq(values[4], "short") and (automatic or eq(values[3], "always"))
+        start := used
+        used = diagnostics.escaped(pool, used, reason)
+        fail mem.out_of_memory when used > lenof pool
+        s = try cat([if color then "\x1b[31merror\x1b[0m" else "error" end if, "[", category, "]: ", pool[start..<used], "\n"])
+    end if
+end diagnostic
+
+public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
+                hash: []u8, default_target: []u8, argv: [][]u8, automatic_color: bool) -> (r: result) =
+    h: host = (fs: fs, tools: tools, adapter: adapter)
+    r = (status: 71, out: "", err: "refine-bindings: host resources exhausted\n")
+    dispatch(h, hash, default_target, argv) else (e)
+        return when e == mem.out_of_memory
+        message := diagnostic(automatic_color) else begin return end
+        r = (status: if eq(category, "L0002") then 2 else 1 end if, out: "", err: message)
+        return
+    end
+    r = (status: 0, out: output, err: "")
+end invoke

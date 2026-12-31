@@ -2635,6 +2635,12 @@ unsaved files with their imports and answers requests for hover,
 definitions, formatting and fixes. It rechecks a module for a semantic
 query. Ada still runs the installed language server.
 
+The independent [C bindings command](../roadmap/inputs/backends.md#c-bindings-command)
+reads headers with Clang and generates Landin declarations, C adapters,
+an export header and JSON metadata. It checks the adapters with Clang
+and protects the headers read during generation before replacing the
+four files together. Ada still supplies the installed command.
+
 The independent driver can [format and repair sources](../roadmap/inputs/backends.md#source-formatting-and-exact-fixes).
 `fmt` walks directories, checks the layout or prints a single file.
 Before rewriting a file, it checks that the result parses and retains
@@ -2675,8 +2681,8 @@ the reader's reason and byte offset. The independent dispatcher allows
 Installed library lookup accepts any of the five roots alone.
 A local package with the Landin dispatcher and the four Ada tools
 matched the reference on generated bindings, SVD output, site lookup
-and four GDB transcripts. The project commands, language server
-and split tools still run only in Ada.
+and four GDB transcripts. The `svd`, `site` and `dap` split commands
+still run only in Ada.
 The distributed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

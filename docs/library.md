@@ -3317,9 +3317,12 @@ to a writer and once into a tree:
   Unicode escapes, decodes into the scratch bytes you supplied. Give it
   room for the longest decoded string and copy it before the next reader
   call.
-- Unpaired surrogates are refused. Objects can have repeated names. Both
-  reader and writer allow up to 128 open containers.
-- `json.write(output)` starts a compact document. Take the first
+- Unpaired surrogates are refused. The streaming reader and writer allow
+  repeated names and up to 128 open containers.
+- `json.write(output)` starts a compact document. For one member or element
+  per line, use `json.write_indented(output, width)` with a positive `u8`
+  number of spaces per level. Zero keeps the compact form. Neither writer
+  adds a final newline. Take the first
   `json.written(addr writer)` bytes on success.
 - Use `json.write_text(addr writer, value)` for UTF-8. Like `json.write_key`,
   it refuses malformed UTF-8 and writes control bytes as six-byte Unicode
@@ -3337,7 +3340,9 @@ For a protocol that requires unique names and exact number spellings,
 use `root := try json.read_document(addr source, addr tree, maximum)`.
 It checks trailing input itself and refuses a repeated name in the same
 object after decoding escapes. The last argument limits open containers
-to the smaller of `maximum` and 128. Zero permits a scalar root only.
+to the smaller of `maximum` and 2,000, counting any already open.
+Zero permits a scalar root only. Each level uses a recursive call, so
+choose a limit that fits the available stack.
 On failure discard the partial tree.
 
 In this mode every number occupies a `data.bytes` node, a kind JSON
