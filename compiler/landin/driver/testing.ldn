@@ -49,7 +49,7 @@ test_count: (n: usize) -> (s: []u8) ! failure =
     s = try projects.cat([try projects.number(n), if n == 1 then " test" else " tests" end if])
 end test_count
 
-test_program: (host: context, item: projects.tested, chosen: []test_case, opts: test_options,
+test_program: (host: context, h: projects.host, item: projects.tested, chosen: []test_case, opts: test_options,
                protected: publication.inputs, base: []u8) -> (status: i32) ! failure =
     entry := try projects.cat([base, "/entry/main.ldn"])
     program := try projects.cat([base, "/tests"])
@@ -100,7 +100,7 @@ test_program: (host: context, item: projects.tested, chosen: []test_case, opts: 
             ", not run: this compiler runs programs for ", native, "; --runner=COMMAND runs the image as COMMAND IMAGE\n"])
         return
     end if
-    status = try run_tests(host, item.logical, chosen, opts, program)
+    status = try run_tests(h, item.logical, chosen, opts, program)
 end test_program
 
 cleanup_tests: (host: context, base: []u8) -> none =
@@ -134,7 +134,7 @@ test_one: (host: context, h: projects.host, operand: []u8, opts: test_options, k
     end if
     base := path[0..<made.size]
     defer cleanup_tests(host, base)
-    status = try test_program(host, item, chosen, opts, protected, base)
+    status = try test_program(host, h, item, chosen, opts, protected, base)
 end test_one
 
 test_command: (host: context, h: projects.host, operands: [][]u8, keys: [][]u8, values: [][]u8,
@@ -178,7 +178,8 @@ test_command: (host: context, h: projects.host, operands: [][]u8, keys: [][]u8, 
         inputs = discovered[0..<lenof items]
     end if
     --  Ada prints compilation reports first, followed by discovery
-    --  errors sorted together. Structured diagnostics retain label order.
+    --  and runner errors sorted together. Structured diagnostics keep
+    --  their order within each group.
     mut pending: [4194304]u8 = zeroed
     mut used: [1]usize = zeroed
     mut discovery_host := h

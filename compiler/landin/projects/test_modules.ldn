@@ -1,31 +1,13 @@
 import compiler/landin/files
 import compiler/landin/modules
 import core/mem
+import core/text/paths
 
 public tested: type = struct
     dir: []u8
     logical: []u8
     root: []u8
 end tested
-
-public trimmed: (path: []u8) -> (s: []u8 from path) =
-    mut n := lenof path
-    while n > 1 and path[n - 1] == 47 do dec n end while
-    mut i: usize = 0
-    while i + 2 < n and path[i] == 46 and path[i + 1] == 47 do i += 2 end while
-    s = path[i..<n]
-end trimmed
-
-parent_dir: (s: []u8) -> (path: []u8 from s) =
-    slash := files.split(s)
-    if slash == 0 then path = "."
-    elsif slash == 1 then path = "/"
-    else path = s[0..<slash - 1] end if
-end parent_dir
-
-public child_path: (dir: []u8, leaf: []u8) -> (path: []u8) ! failure =
-    path = try cat([dir, if lenof dir > 0 and dir[lenof dir - 1] == 47 then "" else "/" end if, leaf])
-end child_path
 
 below_root: (dir: []u8, base: []u8) -> (path: []u8 from dir) =
     path = "/"
@@ -48,7 +30,7 @@ package_module: (h: host, dir: []u8, roots: [][]u8) -> (logical: []u8) ! failure
             m := modules.mapped(root, "")
             continue when m.directory == 0
             name := root[0..<m.directory - 1]
-            base := trimmed(root[m.directory..<lenof root])
+            base := paths.trimmed(root[m.directory..<lenof root])
             if pass == 0 then
                 below := below_root(dir, base)
                 if lenof below == 0 then logical = try cat([name]) return end if
@@ -65,7 +47,7 @@ package_module: (h: host, dir: []u8, roots: [][]u8) -> (logical: []u8) ! failure
                         break
                     end if
                     break when modules.among(here, "/ .")
-                    here = parent_dir(here)
+                    here = paths.parent(here)
                 end for
             else
                 continue when lenof base == 0
@@ -81,11 +63,11 @@ package_module: (h: host, dir: []u8, roots: [][]u8) -> (logical: []u8) ! failure
 end package_module
 
 public resolve_test: (h: host, operand: []u8, roots: [][]u8, lib: []u8) -> (item: tested) ! failure =
-    raw := trimmed(operand)
+    raw := paths.trimmed(operand)
     named := if starts(raw, "/") then try cat([raw]) else try joined(".", raw) end if
     n := lenof named
     source := n > 4 and modules.same(named[n - 4..<n], ".ldn") and not predicate(h, files.directory, named)
-    dir := if source then parent_dir(named) else named end if
+    dir := if source then paths.parent(named) else named end if
     item = (dir: dir, logical: "", root: "")
     if not (lenof operand > 2 and starts(operand, "./")) and modules.import_path(dir) and modules.library_root(dir[0..<mem.find(dir, 47)]) then
         if lenof lib == 0 then try bad(h, ["test of ", dir, " needs the library, and none was found beside refine; name it with --library=DIR"]) end if
@@ -105,7 +87,7 @@ public resolve_test: (h: host, operand: []u8, roots: [][]u8, lib: []u8) -> (item
             for root in roots do
                 m := modules.mapped(root, dir)
                 continue when not m.serves
-                base := trimmed(root[m.directory..<lenof root])
+                base := paths.trimmed(root[m.directory..<lenof root])
                 under := if m.consumed == lenof dir then try cat([base]) else try child_path(base, dir[m.consumed..<lenof dir]) end if
                 continue when not predicate(h, files.directory, under)
                 item.dir = under
@@ -121,17 +103,21 @@ public resolve_test: (h: host, operand: []u8, roots: [][]u8, lib: []u8) -> (item
     for root in roots do
         m := modules.mapped(root, "")
         continue when m.directory > 0
-        below := below_root(dir, trimmed(root))
+        below := below_root(dir, paths.trimmed(root))
         if modules.import_path(below) then item.logical = below return end if
     end for
     last := dir[files.split(dir)..<lenof dir]
     if modules.among(last, ". ..") then
         cwd := try read(h, files.working_directory, "")
-        item.dir = if modules.same(last, ".") then cwd else parent_dir(parent_dir(cwd)) end if
+        --  Match test's parent selection on the full spelling, even
+        --  when several leading .. segments survived the lexical join.
+        spelled := try child_path(cwd, dir)
+        item.dir = if modules.same(last, ".") then paths.parent(spelled)
+            else paths.parent(paths.parent(paths.parent(spelled))) end if
     end if
     item.logical = item.dir[files.split(item.dir)..<lenof item.dir]
     if not modules.import_path(item.logical) then
         try bad(h, ["the module directory ", operand, " is named ", item.logical, ", which no import can name; a module's directory is named as an import segment is, a lower-case letter followed by letters, digits and _ [1420]"])
     end if
-    item.root = parent_dir(item.dir)
+    item.root = paths.parent(item.dir)
 end resolve_test

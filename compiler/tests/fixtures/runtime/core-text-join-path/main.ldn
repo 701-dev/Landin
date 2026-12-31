@@ -4,12 +4,17 @@ matches: (base: []u8, child: []u8, expected: []u8) -> (yes: bool) =
     mut buffer: [32]u8 = zeroed
     yes = false
     size := paths.join(base, child, buffer) else begin return end
-    return when size <> lenof expected
-    for i in usize(0)..<size do
-        return when buffer[i] <> expected[i]
+    yes = same(buffer[0..<size], expected)
+end matches
+
+same: (actual: []u8, expected: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof actual <> lenof expected
+    for i in usize(0)..<lenof actual do
+        return when actual[i] <> expected[i]
     end for
     yes = true
-end matches
+end same
 
 public main: () -> (code: i32) =
     code = 1
@@ -19,6 +24,20 @@ public main: () -> (code: i32) =
     return when not matches("a", "/b", "a/b")
     return when not matches("a", "..", ".")
     return when not matches("", "", ".")
+    return when not same(paths.trimmed("././a/../b//"), "a/../b")
+    return when not same(paths.trimmed("./"), ".")
+    return when not same(paths.trimmed("///"), "/")
+    return when not same(paths.parent("name"), ".")
+    return when not same(paths.parent("/name"), "/")
+    return when not same(paths.parent("a/b/"), "a/b")
+    mut raw: [6]u8 = zeroed
+    count := paths.child("a/", "../b", raw) else begin return end
+    return when not same(raw[0..<count], "a/../b")
+    written := paths.child(".", "a", raw) else begin return end
+    return when not same(raw[0..<written], "./a")
+    _ = paths.child("a", "12345", raw) else begin code = 2 end
+    return when code <> 2
+    code = 1
     mut buffer: [3]u8 = zeroed
     n := paths.join("a", "b", buffer) else begin return end
     return when n <> 3

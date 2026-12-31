@@ -12,7 +12,10 @@ import core/mem
 import core/text/locations
 import core/text/scanning
 
-failure: type = syntax.no_room | syntax.invalid_tree | scanner.exhausted |
+--  A caller compiling several programs can retain a completed report
+--  and continue. Exhaustion while writing it is still a hard failure.
+public reported: atom
+failure: type = reported | syntax.no_room | syntax.invalid_tree | scanner.exhausted |
     scanning.full | scanning.absent | locations.outside | mem.out_of_bounds
 
 folder: type = struct
@@ -43,11 +46,11 @@ path_text: (out: hosted.output, path: []u8) -> none ! syntax.no_room =
     fail syntax.no_room when out.used[0] > lenof out.bytes
 end path_text
 
-refuse: (errors: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_room =
+refuse: (errors: hosted.output, message: []u8, path: []u8) -> none ! syntax.no_room | reported =
     try hosted.append(errors, message)
     try path_text(errors, path)
     try hosted.append(errors, "\n")
-    fail syntax.no_room
+    fail reported
 end refuse
 
 --  Match the loader's short directory hint for a missing named file.
@@ -181,7 +184,7 @@ public discover: (fs: any files.filesystem, work: modules.workspace, names: scan
                   roots: [][]u8, library: []u8, startup: []u8, tests_of: []u8, slots: []mut sources.record,
                   data: []mut u8, lines: []mut usize, entries: []mut modules.entry,
                   paths: []mut usize, objects: []mut files.identity, errors: hosted.output)
-                 -> (tree: modules.host from slots, lines, entries, paths) ! syntax.no_room =
+                 -> (tree: modules.host from slots, lines, entries, paths) ! syntax.no_room | reported =
     fail syntax.no_room when lenof errors.used == 0 or lenof operands == 0
     before := errors.used[0]
     if lenof roots > lenof paths then
@@ -215,7 +218,8 @@ public discover: (fs: any files.filesystem, work: modules.workspace, names: scan
                      count: 0, imports: seen[0..<1024], followed: 0,
                      listing: listing[0..<131072],
                      scratch: scratch[0..<1048576], errors: errors)
-    id := walk(s, work, operands, startup) else begin
+    id := walk(s, work, operands, startup) else (e)
+        fail reported when e == reported
         if before == errors.used[0] then
             try refuse(errors, "refine: source discovery exceeded its workspace for ", operands[0])
         end if

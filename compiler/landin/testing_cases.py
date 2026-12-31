@@ -51,6 +51,10 @@ test_ok: (inout each: test.case) -> none =
 end test_ok
 '''
     write(work / 'plain/only_test.ldn', good)
+    for folder in ('unreadable', 'restricted/m'):
+        write(work / folder / 'a_test.ldn', good)
+        write(work / folder / 'b_test.ldn', good.replace('test_ok', 'test_two'))
+    write(work / 'restricted/landin.package', 'package demo/restricted\nkind library\n')
     write(work / 'imported/help.ldn', 'public one: u64 = 1\n')
     write(work / 'imported/broken_test.ldn', 'not a declaration\n')
     write(work / 'uses/only_test.ldn', 'import imported\n' + good.replace(
@@ -147,7 +151,17 @@ def cases():
     yield 'both', '.', 1, ['--list', '--diagnostics=json', 'both']
     yield 'compile-error', '.', 1, ['broken']
     yield 'runner', '.', 0, ['--runner=./runner  native   a b', 'plain']
-    yield 'missing-runner', '.', 1, ['--runner=no-such-test-runner', 'plain']
+    missing = ['--runner=no-such-test-runner', 'plain']
+    yield 'missing-runner', '.', 1, missing
+    yield 'runner-discovery', '.', 2, [*missing, 'absent']
+    yield 'runner-compile', '.', 1, [*missing, 'broken']
+    yield 'runner-json', '.', 2, ['--diagnostics=json', *missing, 'broken', 'absent']
+    yield 'unreadable', '.', 1, ['unreadable'], 'unreadable/b_test.ldn'
+    yield 'unreadable-mixed', '.', 2, ['absent', 'unreadable', 'plain'], 'unreadable/b_test.ldn'
+    yield 'unreadable-json', '.', 2, ['--diagnostics=json', 'broken', 'unreadable', 'absent'], 'unreadable/b_test.ldn'
+    yield 'unreadable-import', '.', 1, ['--root=.', 'uses'], 'imported/help.ldn'
+    yield 'unreadable-project', 'restricted', 1, [], 'restricted/m/b_test.ldn'
+    yield 'parents', 'p/a/sub', 2, ['--list', '../..']
     yield 'stop', '.', 1, ['--runner=./runner stop', 'geometry']
     yield 'report', '.', 1, ['--runner=./runner report', 'plain']
     yield 'cancel', '.', 130, ['--runner=./runner cancel', 'plain', 'geometry']
@@ -194,7 +208,7 @@ def main():
     failures = []
     for side, source in [('ada', args.refine), ('landin', args.driver)]:
         shutil.copy2(source, out / 'bin' / side)
-    for name, cwd, status, words in cases():
+    for name, cwd, status, words, *inaccessible in cases():
         answers = []
         for side in ('ada', 'landin'):
             folder = out / name / side
@@ -206,8 +220,20 @@ def main():
             cmd = [out / 'bin' / side]
             if name != 'response':
                 cmd.append('test')
-            result = subprocess.run([*cmd, *words], cwd=work / cwd, env=env,
-                                    capture_output=True, timeout=90)
+            # Leave one readable declaration for discovery. The loader
+            # must still report the inaccessible source during compilation.
+            denied = work / inaccessible[0] if inaccessible else None
+            if denied:
+                mode = denied.stat().st_mode
+                denied.chmod(0)
+            try:
+                result = subprocess.run([*cmd, *words], cwd=work / cwd, env=env,
+                                        capture_output=True, timeout=90)
+            finally:
+                if denied:
+                    denied.chmod(mode)
+            if denied:
+                assert b'L0003' in result.stderr, (name, side, result)
             (folder / 'stdout').write_bytes(result.stdout)
             (folder / 'stderr').write_bytes(result.stderr)
             (folder / 'status').write_text(str(result.returncode) + '\n')

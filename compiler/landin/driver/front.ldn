@@ -20,7 +20,7 @@ import compiler/landin/toolchain
 import core/text/locations
 import core/text/scanning
 
-failure: type = projects.failure | stage_reports.failure | toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
+failure: type = driver_inputs.reported | projects.failure | stage_reports.failure | toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
     scanning.absent | scanning.full | locations.outside | scanner.exhausted |
     modules.invalid_source | resolution.unsupported | checking.unsupported |
     lowering.unsupported | optimization.invalid_rewrite | responses.space
@@ -127,6 +127,7 @@ end diagnose_checks
 mut tokens: [262144]scanner.token = zeroed
 mut spaces: [262144]scanner.space = zeroed
 mut layout: [262144]parser.line_fact = zeroed
+source_capacity: usize = 257
 node_capacity: usize = 524288
 --  Row zero and persistent copies of generic bodies follow the node budget.
 instance_reserve: usize = 131073
@@ -161,12 +162,12 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         path: hosted.output = (bytes: library_path[0..<lenof library_path], used: used[0..<1])
         try library_root(host, r.library, path)
     end if
-    mut objects: [257]files.identity = zeroed
+    mut objects: [source_capacity]files.identity = zeroed
     mut names_data: [1048576]u8 = zeroed
     mut heads: [8193]usize = zeroed
     mut words: [32768]scanning.entry = zeroed
     names: scanning.table = (slots: words[0..<32768], data: names_data[0..<lenof names_data], index: heads[0..<8193])
-    mut slots: [257]sources.record = zeroed
+    mut slots: [source_capacity]sources.record = zeroed
     mut bytes: [8388608]u8 = zeroed
     mut lines: [262144]usize = zeroed
     mut entries: [1024]modules.entry = zeroed
@@ -192,8 +193,8 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
         publication.protect(r.protected, original.name, objects[i]) else begin fail syntax.no_room end
     end for
-    mut trees: [257]syntax.tree = zeroed
-    store: syntax.forest = (trees: trees[0..<257], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
+    mut trees: [source_capacity]syntax.tree = zeroed
+    store: syntax.forest = (trees: trees[0..<source_capacity], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
     mut overrides: [256]modules.setting = zeroed
     for i in usize(0)..<lenof r.settings do
         value := r.settings[i]
@@ -203,12 +204,12 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         overrides[i].name = try scanning.intern(names, value[0..<j])
         overrides[i].text = try scanning.intern(names, value[j + 1..<lenof value])
     end for
-    mut units: [257]modules.unit = zeroed
-    mut owners: [257]modules.file = zeroed
+    mut units: [source_capacity]modules.unit = zeroed
+    mut owners: [source_capacity]modules.file = zeroed
     mut reports: [4096]modules.issue = zeroed
     mut progress: [1]modules.counts = zeroed
     mut options: [4096]modules.option_row = zeroed
-    g: modules.graph = (units: units[0..<257], files: owners[0..<257], nodes: states[0..<lenof states], reports: reports[0..<4096], used: progress[0..<1])
+    g: modules.graph = (units: units[0..<source_capacity], files: owners[0..<source_capacity], nodes: states[0..<lenof states], reports: reports[0..<4096], used: progress[0..<1])
     mut cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
         overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
     observers: [1]any modules.listener = [any(addr r.watch)]
@@ -261,7 +262,7 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, des
         fail refused
     end if
     files := cfg.g.used[0].files
-    mut ordered: [257]sources.record = zeroed
+    mut ordered: [source_capacity]sources.record = zeroed
     for i in usize(0)..<files do
         ordered[i] = fs.slots[cfg.g.files[i].snapshot - 1]
     end for
@@ -287,7 +288,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     --  helper types above the last source node.
     row_limit := last.start + last.nodes + instance_reserve
     mut work: [2049]checking.instance = zeroed
-    mut tables: [257]checking.conformance = zeroed
+    mut tables: [source_capacity]checking.conformance = zeroed
     mut selections: [8193]checking.selection = zeroed
     mut cells: [65537]checking.cell = zeroed
     mut contexts: [4096]checking.issue_context = zeroed
@@ -295,7 +296,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     mut fills: [1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<257], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.

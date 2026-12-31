@@ -78,6 +78,13 @@ public joined: (base: []u8, leaf: []u8) -> (path: []u8) ! syntax.no_room =
     path = pool[first..<used]
 end joined
 
+public child_path: (dir: []u8, leaf: []u8) -> (path: []u8) ! syntax.no_room =
+    first := used
+    size := paths.child(dir, leaf, pool[used..<lenof pool]) else begin fail syntax.no_room end
+    used += size
+    path = pool[first..<used]
+end child_path
+
 public predicate: (h: host, op: files.operation, path: []u8) -> (yes: bool) =
     r := files.ask(h.fs, op, path)
     yes = r.flag

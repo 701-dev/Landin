@@ -6,15 +6,17 @@ import compiler/landin/projects
 import compiler/landin/syntax
 import core/mem
 import core/text
+import core/text/paths
 import strings/hex
 
 --  Only the caller rows may be present. Their file ids need not be
 --  consecutive or in source order. Decode the byte spelling, even when
 --  it is not UTF-8.
-test_paths: (host: context, program: []u8, library: []u8, names: []mut []u8) -> none ! failure =
+test_paths: (host: projects.host, program: []u8, library: []u8, names: []mut []u8) -> none ! failure =
     mut bytes: [1048576]u8 = zeroed
     mut path: [8192]u8 = zeroed
     r := host.fs.request(files.snapshot, try projects.cat([program, ".sources.json"]), "", 0, bytes)
+    fail syntax.no_room when r.status == files.exhausted
     return when r.status <> files.ok
     mut at: usize = 0
     prefix: []u8 = "/landin-library/"
@@ -25,7 +27,8 @@ test_paths: (host: context, program: []u8, library: []u8, names: []mut []u8) -> 
         key := text.find_bytes(line, "\"file_id\": ") else begin continue end
         first := text.offset(key) + 11
         id := text.parse_usize(line[first..<first + mem.find(line[first..<lenof line], 44)]) else begin continue end
-        continue when id == 0 or id > lenof names
+        continue when id == 0
+        fail syntax.no_room when id > lenof names
         start := text.find_bytes(line, "\"path_hex\":\"") else begin continue end
         i := text.offset(start) + 12
         n := hex.decode(line[i..<i + mem.find(line[i..<lenof line], 34)], path) else begin continue end
@@ -33,7 +36,7 @@ test_paths: (host: context, program: []u8, library: []u8, names: []mut []u8) -> 
         if lenof library > 0 and begins(raw, prefix) then
             names[id - 1] = try projects.child_path(library, raw[lenof prefix..<n])
         else
-            names[id - 1] = try projects.cat([projects.trimmed(raw)])
+            names[id - 1] = try projects.cat([paths.trimmed(raw)])
         end if
     end while
 end test_paths
@@ -186,8 +189,8 @@ hosted_results: (o: hosted.output, logical: []u8, tests: []test_case, paths: [][
     else status = 0 end if
 end hosted_results
 
-run_tests: (host: context, logical: []u8, tests: []test_case, opts: test_options, program: []u8) -> (status: i32) ! failure =
-    mut paths: [257][]u8 = [of ""]
+run_tests: (host: projects.host, logical: []u8, tests: []test_case, opts: test_options, program: []u8) -> (status: i32) ! failure =
+    mut paths: [source_capacity][]u8 = [of ""]
     if not opts.firmware then try test_paths(host, program, opts.library, paths) end if
     mut words: [8192][]u8 = [of ""]
     mut count: usize = 0
