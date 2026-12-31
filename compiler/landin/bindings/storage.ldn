@@ -172,7 +172,8 @@ end initialize
 
 parse_json: (s: []u8, policy: bool) -> (root: usize) ! failure =
     mut r := json.read(s, scratch)
-    root = json.read_document(addr r, addr docs[0], 128) else (e)
+    maximum: usize = if policy then 64 else 2000 end if
+    root = json.read_document(addr r, addr docs[0], maximum) else (e)
         fail mem.out_of_memory when e == data.full
         f := json.fault(addr r)
         if policy and eq(f.reason, "a member is named twice") and f.offset < lenof s then
@@ -181,7 +182,11 @@ parse_json: (s: []u8, policy: bool) -> (root: usize) ! failure =
             rest := s[f.offset + 1..<lenof s]
             try invalid(["policy: duplicate JSON key ", try repr(rest[0..<mem.find(rest, 34)])])
         end if
-        what := try cat([f.reason, " at byte ", try num(f.offset)])
+        mut why := f.reason
+        if eq(why, "nesting limit exceeded") then
+            why = try cat(["nested deeper than ", try num(maximum)])
+        end if
+        what := try cat([why, " at byte ", try num(f.offset)])
         if policy then try invalid(["policy is not valid UTF-8 JSON: ", what]) end if
         try refused(["Clang emitted invalid JSON AST: ", what])
         fail reported

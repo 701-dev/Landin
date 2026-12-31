@@ -98,7 +98,7 @@ hint: (word: []u8) -> (s: []u8) ! mem.out_of_memory =
         continue when distance > bound or distance >= lenof candidate or distance >= lenof word
         mut prefix := distance
         if lenof word < lenof candidate then prefix = try_distance(word, candidate[0..<lenof word], rows) end if
-        if distance < bound or prefix < head or (prefix == head and before(candidate, best)) then
+        if lenof best == 0 or distance < bound or prefix < head or (prefix == head and before(candidate, best)) then
             best = candidate
             bound = distance
             head = prefix
@@ -189,7 +189,7 @@ dispatch: (h: host, hash: []u8, default_target: []u8, argv: [][]u8) -> none ! fa
     try generate(h, p, if supplied[5] then values[5] else default_target end if)
 end dispatch
 
-diagnostic: (fs: any files.filesystem, terminal: bool) -> (s: []u8) ! mem.out_of_memory =
+diagnostic: (automatic_color: bool) -> (s: []u8) ! mem.out_of_memory =
     if eq(values[4], "json") then
         mut w := json.write(pool[used..<lenof pool])
         json.write_text_lossy(addr w, reason) else (e) _ = e fail mem.out_of_memory end
@@ -197,13 +197,7 @@ diagnostic: (fs: any files.filesystem, terminal: bool) -> (s: []u8) ! mem.out_of
         used += lenof message
         s = try cat(["{\"schema\":1,\"kind\":\"diagnostic\",\"code\":\"", category, "\",\"severity\":\"error\",\"message\":", message, ",\"line\":1,\"byte_column\":1,\"labels\":[{\"path\":null,\"path_hex\":\"\",\"first_byte\":0,\"last_byte\":0,\"message\":", message, ",\"primary\":true}],\"notes\":[],\"fixes\":[]}\n"])
     else
-        mut color := eq(values[3], "always")
-        if terminal and (not supplied[3] or eq(values[3], "auto")) then
-            mut bytes: [256]u8 = zeroed
-            no := fs.request(files.variable, "NO_COLOR", "", 0, bytes)
-            term := fs.request(files.variable, "TERM", "", 0, bytes)
-            color = no.status == files.missing and not eq(bytes[0..<term.size], "dumb")
-        end if
+        color := eq(values[3], "always") or (automatic_color and (not supplied[3] or eq(values[3], "auto")))
         start := used
         used = diagnostics.escaped(pool, used, reason)
         fail mem.out_of_memory when used > lenof pool
@@ -212,12 +206,12 @@ diagnostic: (fs: any files.filesystem, terminal: bool) -> (s: []u8) ! mem.out_of
 end diagnostic
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
-                hash: []u8, default_target: []u8, argv: [][]u8, terminal: bool) -> (r: result) =
+                hash: []u8, default_target: []u8, argv: [][]u8, automatic_color: bool) -> (r: result) =
     h: host = (fs: fs, tools: tools, adapter: adapter)
     r = (status: 71, out: "", err: "refine-bindings: host resources exhausted\n")
     dispatch(h, hash, default_target, argv) else (e)
         return when e == mem.out_of_memory
-        message := diagnostic(fs, terminal) else begin return end
+        message := diagnostic(automatic_color) else begin return end
         r = (status: if eq(category, "L0002") then 2 else 1 end if, out: "", err: message)
         return
     end

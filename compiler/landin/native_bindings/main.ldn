@@ -8,6 +8,16 @@ import hosted/blocking
 import hosted/heap
 import platform/posix
 
+--  NO_COLOR suppresses automatic colour even when its value is empty.
+automatic_color: (system: blocking.host) -> (yes: bool) =
+    yes = false
+    return when not posix.is_terminal(posix.standard_error)
+    _ = io.variable_named(system, text.os_string_over("NO_COLOR")) else begin
+        term := io.variable_named(system, text.os_string_over("TERM")) else text.os_string_over("")
+        yes = not text.equal_bytes(text.os_string_bytes(term), "dumb")
+    end
+end automatic_color
+
 public main: () -> (code: i32) =
     system := blocking.new()
     disk: native_files.host = (memory: heap.new())
@@ -28,7 +38,7 @@ public main: () -> (code: i32) =
     return when not tools.begin_invocation()
     defer tools.end_invocation()
     result := bindings.invoke(any(addr disk), tools, any(addr disk), source_digest, default_target,
-                              argv[0..<count], posix.is_terminal(posix.standard_error))
+                              argv[0..<count], automatic_color(system))
     code = result.status
     if lenof result.out > 0 then
         io.write(system, io.out(system), result.out) else (e)

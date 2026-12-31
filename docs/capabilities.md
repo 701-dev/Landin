@@ -2681,7 +2681,8 @@ the reader's reason and byte offset. The independent dispatcher allows
 Installed library lookup accepts any of the five roots alone.
 A local package with the Landin dispatcher and the four Ada tools
 matched the reference on generated bindings, SVD output, site lookup
-and four GDB transcripts.
+and four GDB transcripts. The `svd`, `site` and `dap` split commands
+still run only in Ada.
 The distributed `refine` still uses Ada for these passes.
 
 The recurring gate runs Linux, macOS and Windows programs natively, FreeBSD

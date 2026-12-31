@@ -34,6 +34,25 @@ def build(refine, out):
     return split
 
 
+def terminal_run(command, root, env, term, no_color):
+    for key, value in [('TERM', term), ('NO_COLOR', no_color)]:
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+    master, slave = os.openpty()
+    with os.fdopen(master, 'rb') as reader, os.fdopen(slave, 'wb') as terminal:
+        result = subprocess.run(command, cwd=root, env=env, stdout=subprocess.PIPE,
+                                stderr=terminal, timeout=90)
+        # Each probe emits one short line. Keep the slave open while
+        # draining it so the last read cannot report a terminal hangup.
+        os.set_blocking(master, False)
+        result.stderr = reader.read()
+        if not result.stderr:
+            raise AssertionError('no diagnostic on the terminal')
+        return result
+
+
 def compare(refine, split, out):
     sys.path.insert(0, str(ROOT))
     from bindings import test as cases
@@ -62,7 +81,7 @@ def compare(refine, split, out):
     def snapshot():
         return {p.name: p.read_bytes() for p in folder.iterdir()} if folder.exists() else {}
 
-    def pair(label, args, expected=None, *, fresh=False, stale=False):
+    def pair(label, args, expected=None, *, fresh=False, stale=False, terminal=None):
         before = snapshot()
         results = []
         for binary, implementation in [(ada, 'ada'), (split, 'landin')]:
@@ -70,8 +89,12 @@ def compare(refine, split, out):
                 shutil.rmtree(folder.parent)
             if stale:
                 (folder / 'exports.h').write_text('stale\n')
-            result = subprocess.run([binary, *args], cwd=root, capture_output=True,
-                                    env=dict(os.environ, TMPDIR=str(temp)), timeout=90)
+            env = dict(os.environ, TMPDIR=str(temp))
+            if terminal is None:
+                result = subprocess.run([binary, *args], cwd=root, capture_output=True,
+                                        env=env, timeout=90)
+            else:
+                result = terminal_run([binary, *args], root, env, *terminal)
             for name in ('stdout', 'stderr'):
                 (out / f'{label}.{implementation}.{name}').write_bytes(getattr(result, name))
             if list(temp.iterdir()):
@@ -92,6 +115,12 @@ def compare(refine, split, out):
         records.append(dict(name=label, status=status))
 
     (root / 'arguments').write_text('--help\n')
+    for label, term, no_color in [('xterm', 'xterm', None), ('unset', None, None),
+                                  ('dumb', 'dumb', None), ('empty', 'xterm', ''),
+                                  ('disabled', 'xterm', '1')]:
+        for mode in ('default', 'auto', 'never', 'always'):
+            flags = [] if mode == 'default' else [f'--color={mode}']
+            pair(f'tty-{label}-{mode}', [*flags, '--oops'], 2, terminal=(term, no_color))
     for label, args in [('describe', ['--describe']), ('help', ['--help']),
                         ('expand', ['@arguments']), ('verbose', ['-vv', '-h']),
                         ('complete', ['--complete', '--', '--']),
@@ -99,7 +128,8 @@ def compare(refine, split, out):
                         ('attached', ['--complete', '--', '--color=a'])]:
         pair(label, args, 0)
     for label, args in [('empty', []), ('missing', ['api.h']),
-                        ('typo', ['--polcy']), ('duplicate', ['--target=a', '--target=b']),
+                        ('typo', ['--polcy']), ('help-typo', ['--hlp']),
+                        ('duplicate', ['--target=a', '--target=b']),
                         ('quiet', ['-q', '-v']), ('json', ['--diagnostics=json', '--oops']),
                         ('short', ['--diagnostics=short']), ('color', ['--color=always']),
                         ('missing-value', ['--target', '--help']),
@@ -112,6 +142,16 @@ def compare(refine, split, out):
                         ('alias', [*command, f'other.h={header}']),
                         ('logical', [*command[:-1], f'../bad.h={header}'])]:
         pair(label, args)
+    # Unselected declarations still contribute to the translation unit's
+    # AST. A node and its sequence of children each cost a JSON container.
+    original_header = header.read_bytes()
+    header.write_bytes(original_header + b'enum Deep { MASK = ' + b'|'.join([b'1'] * 70)
+                       + b' };\nstatic inline int parens(int x) { return '
+                       + b'(' * 80 + b'x' + b')' * 80 + b'; }\n'
+                       + b'static inline int sum(int x) { return '
+                       + b'+'.join([b'x'] * 300) + b'; }\n')
+    pair('deep-header', command, 0, fresh=True)
+    header.write_bytes(original_header)
     pair('generate', command, 0, fresh=True)
     if set(snapshot()) != set(cases.GENERATED):
         raise AssertionError('incomplete output set')
@@ -138,6 +178,8 @@ def compare(refine, split, out):
     original = policy.read_bytes()
     for label, text in [('invalid', '{'), ('duplicate-key', '{"abi":1,"abi":2}'),
                         ('escaped-duplicate', r'{"abi":1,"a\u0062i":2}'),
+                        ('policy-64', '[' * 64 + ']' * 64),
+                        ('policy-65', '[' * 65 + ']' * 65),
                         ('wrong-shape', '[]'), ('missing-fields', '{}')]:
         policy.write_text(text)
         pair(label, command)
