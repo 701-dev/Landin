@@ -6907,7 +6907,7 @@ supplies the installed command. Gate 52987318807 passed.
 
 ### R37.379 — SVD generation and installed command parity
 
-Status: planned
+Status: active
 Depends on: R37.378
 
 Port the SVD command, then package the independent compiler, library,
