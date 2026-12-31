@@ -6844,7 +6844,7 @@ supplies the installed server. Gate 52950969738 passed.
 
 ### R37.376 — C bindings command
 
-Status: planned
+Status: active
 Depends on: R37.375
 
 Port the bindings executable and its Clang adapter. Preserve the split
