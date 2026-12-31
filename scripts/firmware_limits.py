@@ -89,6 +89,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -268,6 +269,46 @@ def fixtures_of(rows, old_rows, paths, every=False, root=ROOT):
     return out
 
 
+def build_images(build, work, jobs):
+    """Keep the large Xtensa assemblies alone in the run's memory scope.
+
+    Several profiles of this fixture together exhausted a 24 GiB scope.
+    Drain the pool first, including on retries, preserving verdict order.
+    """
+    serial = [i for i, (name, place, *_) in enumerate(work)
+              if name == "runtime/r450-review-backend-large-routine"
+              and place.startswith("xtensa-")]
+    heavy = set(serial)
+    ordinary = [i for i in range(len(work)) if i not in heavy]
+    results = [None] * len(work)
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        for i, result in zip(ordinary, pool.map(build, (work[i] for i in ordinary))):
+            results[i] = result
+    for i in serial:
+        results[i] = build(work[i])
+    return results
+
+
+def failure(error):
+    """Explain a lane's negative subprocess exit without assuming OOM."""
+    text = str(error).splitlines()[0][:300]
+    killed = re.search(r"(?:exited|exit) -(\d+)", text)
+    if killed:
+        number = int(killed[1])
+        try:
+            label = signal.Signals(number).name
+        except ValueError:
+            label = str(number)
+        text += " (killed by signal %s)" % label
+        import host_slots
+        figures = host_slots.scope_figures(host_slots.own_cgroup())
+        if isinstance(figures.get("memory_max"), int):
+            text += ", memory cap %d bytes" % figures["memory_max"]
+            if figures.get("oom_kills"):
+                text += " (OOM kills recorded in this scope)"
+    return text
+
+
 class Judge:
     """Builds images with the lanes' own code and judges them."""
 
@@ -277,6 +318,7 @@ class Judge:
         import backend_corpus  # noqa: E402
         import run as cortex_run  # noqa: E402
         self.backend, self.corpus, self.cortex_run = backend, backend_corpus, cortex_run
+        self.library = library
         backend.use_library(library)
         self.refine, self.tools, self.output, self.keep = refine, tools, output, keep
         self.rows = backend_corpus.inventory()
@@ -335,7 +377,7 @@ class Judge:
             else:
                 said = item + self.cortex_image(out, name, level, optimize, specialize)
         except Exception as error:  # noqa: BLE001 - reported as an error verdict
-            return item + ("error", "%s (in %s)" % (str(error).splitlines()[0][:300], out))
+            return item + ("error", "%s (in %s)" % (failure(error), out))
         if not self.keep:
             shutil.rmtree(out, ignore_errors=True)
         return said
@@ -423,7 +465,8 @@ class Judge:
         out.mkdir(parents=True)
         lane = None if place == "reference" else place
         try:
-            self.corpus.execute(out, self.tools, self.refine, selected=[name], lane=lane)
+            self.corpus.execute(out, self.tools, self.refine, selected=[name], lane=lane,
+                                library=self.library)
         except Exception as error:  # noqa: BLE001
             #  A stale verdict is the corpus's own refusal; any other
             #  failure leaves the question open.
@@ -527,7 +570,7 @@ class ProgramLanes:
         except Exception as error:  # noqa: BLE001 - the lane fails it, whatever it is
             overflow = overflow_said(out)
             return item + ("over" if overflow else "error",
-                           "%s (in %s)" % (overflow or str(error).splitlines()[0][:300], out))
+                           "%s (in %s)" % (overflow or failure(error), out))
         if not self.keep:
             shutil.rmtree(out, ignore_errors=True)
         return item + ("fits", "")
@@ -731,12 +774,15 @@ def main(argv=None):
     lane_refine.argument(parser, required=False, environment=True,
                          help="the refine to build with: $LANDIN_REFINE, else the"
                               " debug build ./scripts/dev-build.sh makes")
-    lane_refine.library_argument(parser)
+    lane_refine.library_argument(
+        parser, help="library for corpus images and stack confirmation runs. For a --base"
+                     " run that builds board ports or programs, use refine in its build"
+                     " directory because those builds need its own library.")
     parser.add_argument("--tools", type=Path, help="the locked embedded tools' root")
     parser.add_argument("--output", type=Path, help="a new directory for the images")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2),
                         help="images built at once (default: half the host's processors;"
-                             " a compile past its 60 s limit on a loaded host is not judged)")
+                             " large Xtensa stress images always build alone)")
     parser.add_argument("--keep", action="store_true",
                         help="keep every image's directory, not only those whose build"
                              " failed")
@@ -832,17 +878,17 @@ def main(argv=None):
         print("firmware limits: %s changed, so the board ports are built for their maps"
               % boarded, flush=True)
         program_findings += ProgramLanes(refine, tools, output.resolve(), args.keep).boards()
-    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        verdicts = list(pool.map(judge_.one, work))
+    verdicts = build_images(judge_.one, work, args.jobs)
     #  A build that timed out among many is built again among few.
     again = [index for index, one in enumerate(verdicts)
              if one[5] == "error" and "timed out" in one[6]]
     if again:
+        retry_jobs = max(1, min(args.jobs, RETRY_JOBS))
         print("firmware limits: %d image(s) timed out; building them again, %d at a time"
-              % (len(again), RETRY_JOBS), flush=True)
-        with ThreadPoolExecutor(max_workers=RETRY_JOBS) as pool:
-            for index, one in zip(again, pool.map(judge_.one, [work[i] for i in again])):
-                verdicts[index] = one
+              % (len(again), retry_jobs), flush=True)
+        retry = build_images(judge_.one, [work[i] for i in again], retry_jobs)
+        for index, one in zip(again, retry):
+            verdicts[index] = one
     (output / "verdicts.json").write_text(json.dumps(
         [dict(zip(("fixture", "place", "level", "optimize", "specialize", "verdict", "what"),
                   one)) for one in verdicts], indent=2) + "\n")
@@ -868,8 +914,7 @@ def main(argv=None):
     for note in notes:
         print("note: " + note)
     if unjudged:
-        print("firmware limits: %d image(s) not judged, a build failing for another reason"
-              " than capacity, a timeout on a loaded host among them (--jobs fewer):"
+        print("firmware limits: %d image(s) not judged (see build errors below):"
               % len(unjudged))
         for one in unjudged:
             print("  " + one)

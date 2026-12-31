@@ -2707,13 +2707,6 @@ def member_head(batch, name, worktree):
             problems.append("%s's branch %s is not in this clone" % (
                 name, member["branch"]))
             return "item", member["branch"], None, problems
-        if not member.get("work"):
-            items, _ = roadmap_items(git("show", head + ":ROADMAP.md",
-                                         cwd=worktree))
-            if items.get(name, {}).get("status") != "complete":
-                problems.append("%s is not complete in its own ROADMAP.md at"
-                                " %s: its closing commit is part of what it"
-                                " brings" % (name, head[:12]))
         return "item", member["branch"], head, problems
     if any(state["branch"] == name and state["phase"] != "finished"
            for state in running_states()):
@@ -2885,6 +2878,24 @@ def batch_form(arguments):
     return 0
 
 
+def parallel_problems(member, head, paths):
+    """A planned item leaves its shared roadmap close to the integrator."""
+    directory = Path(member["worktree"])
+    problems = []
+    if not paths:
+        problems.append("no change to add to the batch")
+    if (not directory.is_dir() or
+            git("rev-parse", "HEAD", cwd=directory, check=False) != head or
+            git("status", "--porcelain", cwd=directory, check=False) != ""):
+        problems.append("commit the item in a clean worktree at %s" % head[:12])
+    # Even outside review.always, require a pass on the actual commit.
+    review = passing_review(member, head)
+    if not review or review["commit"] != head:
+        problems.append("a planned item needs a review of %s: `item.py review %s`"
+                        % (head[:12], member["item"]))
+    return problems
+
+
 def batch_add(arguments):
     batch = load(arguments.name)
     if not is_batch(batch):
@@ -2906,6 +2917,7 @@ def batch_add(arguments):
     batch_head = git("rev-parse", "HEAD", cwd=worktree)
     existing_by_name = {one["name"]: one for one in members}
     planned = []
+    deferred = set()
     refused = {}
     seen_operands = set()
     for wanted in arguments.members:
@@ -2933,8 +2945,8 @@ def batch_add(arguments):
             #  Measure from the batch's head when that holds the member's
             #  merge base with the target, so a member that merged the batch
             #  brings no earlier member's or rig change it did not make.
-            alone = alone_paths(member_change_paths(worktree, landing,
-                                                    batch_head, head))
+            paths = member_change_paths(worktree, landing, batch_head, head)
+            alone = alone_paths(paths)
             other_count = len(members) - (1 if existing is not None else 0)
             if alone and (other_count or len(arguments.members) > 1):
                 problems.append(
@@ -2948,7 +2960,17 @@ def batch_add(arguments):
             if kind == "item":
                 member_state = load(wanted)
                 why_review = review_reason(member_state, head)
-                if why_review and not passing_review(member_state, head):
+                if not member_state.get("work"):
+                    items, _ = roadmap_items(roadmap_at(head, worktree))
+                    status = items.get(wanted, {}).get("status")
+                    if status == "planned":
+                        problems.extend(parallel_problems(member_state, head, paths))
+                        deferred.add(wanted)
+                    elif status != "complete":
+                        problems.append("%s is not complete in its own ROADMAP.md at"
+                                        " %s: its closing commit is part of what it"
+                                        " brings" % (wanted, head[:12]))
+                if wanted not in deferred and why_review and not passing_review(member_state, head):
                     problems.append(
                         "it needs a review (%s): `item.py review %s`"
                         % (why_review, wanted))
@@ -3026,6 +3048,8 @@ def batch_add(arguments):
     for wanted, why_not in refused.items():
         print("not added: %s: %s" % (wanted, why_not))
     print(batch_text(batch))
+    for wanted in sorted(deferred - refused.keys()):
+        print("close %s in the batch's ROADMAP.md before pushing" % wanted)
     if members:
         print("push it once, %s(`item.py push %s%s --watch`); route a failed"
               " job with `item.py batch route %s --run RUN`" % (

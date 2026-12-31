@@ -19,3 +19,13 @@ error[L0331]: this call returns nothing, so its `else` has no result to stand in
 6 | attempt: (flag: bool) -> none ! oops =
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this signature returns none
   = note: [1030]: `else none` ignores the error, and `else (problem) ... end` handles it in a block; neither yields a value
+error[L0301]: this expression has no answer from which to infer a value type
+  --> ../tests/fixtures/negative/none-call-else-value/main.ldn:24:24
+   |
+24 |     attempt(true) else -begin return end
+   |                        ^^^^^^^^^^^^^^^^^
+  --> ../tests/fixtures/negative/none-call-else-value/main.ldn:24:5
+   |
+24 |     attempt(true) else -begin return end
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the call it is written in
+  = note: [1880]/D124: an answerless value needs a sibling or enclosing type context
