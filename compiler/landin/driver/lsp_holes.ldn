@@ -1,0 +1,91 @@
+import compiler/landin/parser
+import compiler/landin/scanner
+import compiler/landin/syntax
+
+--  D253. Work on the compiler's copy only. Keeping every line ending
+--  and byte offset lets replies use the editor's original snapshot.
+stand_in: (body: []mut u8) -> (fits: bool) =
+    fits = false
+    for i in usize(0)..<lenof body do
+        if body[i] == 10 or body[i] == 13 then
+            if i + 1 < lenof body then
+                b := body[i + 1]
+                return when b <> 32 and b <> 9 and b <> 10 and b <> 13
+            end if
+        else
+            body[i] = 32
+        end if
+    end for
+    words: [4][]u8 = ["loop", "do", "end", "loop"]
+    mut start: usize = 0
+    for word in words do
+        inc start
+        loop do
+            return when start + lenof word >= lenof body
+            mut n: usize = 0
+            while n < lenof word and body[start + n] == 32 do inc n end while
+            break when n == lenof word
+            start += n + 1
+        end loop
+        for b in word do
+            body[start] = b
+            inc start
+        end for
+    end for
+    fits = true
+end stand_in
+
+token_from: (seq: []scanner.token, offset: usize) -> (low: usize) =
+    low = 0
+    mut high := lenof seq
+    while low < high do
+        mid := (low + high) / 2
+        if seq[mid].first < offset then low = mid + 1 else high = mid end if
+    end while
+end token_from
+
+recover_bodies: (store: syntax.forest, t: syntax.tree, seq: []scanner.token, issues: []parser.report,
+                 source: []mut u8) -> (ok: bool) ! failure =
+    ok = false
+    return when lenof issues == 0
+    mut covered: usize = 0
+    for i in usize(1)..t.nodes do
+        n := try syntax.element(store, t, i)
+        continue when n.kind <> syntax.k_function_declaration or n.unsound == 0 or n.slots < 3
+        continue when n.name == 0 or n.external <> 0 or n.machine <> 0
+        mut signature := n.after
+        mut eligible := true
+        for j in usize(1)..n.slots do
+            child := try syntax.slot(store, t, i, j)
+            continue when child == 0
+            part := try syntax.element(store, t, child)
+            if j == 3 then
+                if part.unsound == 0 then eligible = false end if
+            else
+                if part.unsound <> 0 or part.kind == syntax.k_inferred_error_set
+                  or part.kind == syntax.k_type_formal or part.kind == syntax.k_fixed_formal then
+                    eligible = false
+                end if
+                if part.limit > signature then signature = part.limit end if
+            end if
+        end for
+        continue when not eligible
+        mut opening := token_from(seq, signature)
+        mut closing := token_from(seq, n.limit)
+        while opening < closing and seq[opening].kind <> scanner.equal do inc opening end while
+        continue when opening + 1 >= closing
+        dec closing
+        if seq[closing].kind == scanner.identifier then dec closing end if
+        continue when seq[closing].kind <> scanner.kw_end or closing <= opening
+        first := seq[opening].limit
+        last := seq[closing].limit
+        prior := covered
+        for issue in issues do
+            if issue.first >= first and issue.first < last and issue.limit <= last then inc covered end if
+        end for
+        if covered > prior then
+            return when not stand_in(source[first..<seq[closing].first])
+        end if
+    end for
+    ok = covered == lenof issues
+end recover_bodies

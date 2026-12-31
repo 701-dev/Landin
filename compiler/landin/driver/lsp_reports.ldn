@@ -1,0 +1,177 @@
+--  Read the driver's structured reports, preserving byte spans and
+--  edit groups until the editor's position encoding is applied.
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/data
+import core/json
+
+report_span: (m: ptr data.tree, at: usize) -> (s: sources.span) =
+    s = (first: usize(number_at(m, member(m, at, "first_byte"))),
+         limit: usize(number_at(m, member(m, at, "last_byte"))))
+end report_span
+
+editor_uri: (o: hosted.output, a: editor_analysis, path: []u8) -> none ! failure =
+    try write_uri(o, a.view.disk, a.view.state, path, a.view.preferred)
+end editor_uri
+
+report_range: (o: hosted.output, a: editor_analysis, m: ptr data.tree, at: usize) -> none ! failure =
+    path := property(m, at, "path")
+    span := report_span(m, at)
+    try write_range(o, loaded_text(a, path), span.first, span.limit, a.view.state.bytes)
+end report_range
+
+editor_diagnostic: (o: hosted.output, a: editor_analysis, m: ptr data.tree, at: usize) -> none ! failure =
+    labels := member(m, at, "labels")
+    primary := data.first(m, labels)
+    code := property(m, at, "code")
+    try hosted.append(o, "{\"range\":")
+    try report_range(o, a, m, primary)
+    try hosted.append(o, ",\"severity\":")
+    try hosted.append(o, if modules.same(property(m, at, "severity"), "warning") then "2" else "1" end if)
+    try hosted.append(o, ",\"code\":")
+    try json_text(o, code)
+    try hosted.append(o, ",\"codeDescription\":{\"href\":\"https://www.701.dev/diagnostics.html#l")
+    try hosted.append(o, code[1..<lenof code])
+    try hosted.append(o, "\"},\"source\":\"refine\",\"message\":")
+    mut message: [65536]u8 = zeroed
+    mut used: [1]usize = zeroed
+    body: hosted.output = (bytes: message[0..<lenof message], used: used[0..<1])
+    try hosted.append(body, property(m, at, "message"))
+    notes := member(m, at, "notes")
+    mut i := data.first(m, notes)
+    while i < data.after(m, notes) do
+        try hosted.append(body, "\nnote: ")
+        try hosted.append(body, word_at(m, i))
+        i = data.after(m, i)
+    end while
+    try json_text(o, message[0..<used[0]])
+    i = data.after(m, primary)
+    if i < data.after(m, labels) then
+        try hosted.append(o, ",\"relatedInformation\":[")
+        while i < data.after(m, labels) do
+            try hosted.append(o, "{\"location\":{\"uri\":")
+            try editor_uri(o, a, property(m, i, "path"))
+            try hosted.append(o, ",\"range\":")
+            try report_range(o, a, m, i)
+            try hosted.append(o, "},\"message\":")
+            try json_text(o, property(m, i, "message"))
+            try hosted.append(o, "}")
+            i = data.after(m, i)
+            if i < data.after(m, labels) then try hosted.append(o, ",") end if
+        end while
+        try hosted.append(o, "]")
+    end if
+    try hosted.append(o, "}")
+end editor_diagnostic
+
+workspace_edit: (o: hosted.output, a: editor_analysis, m: ptr data.tree, edits: usize) -> none ! failure =
+    mut i := data.first(m, edits)
+    while i < data.after(m, edits) do
+        path := property(m, i, "path")
+        mut j := data.first(m, edits)
+        while j < i and not modules.same(property(m, j, "path"), path) do j = data.after(m, j) end while
+        if j == i then
+            if i > data.first(m, edits) then try hosted.append(o, ",") end if
+            try editor_uri(o, a, path)
+            try hosted.append(o, ":[")
+            while j < data.after(m, edits) do
+                if modules.same(property(m, j, "path"), path) then
+                    if j > i then try hosted.append(o, ",") end if
+                    span := report_span(m, j)
+                    try write_edit(o, loaded_text(a, path), span.first, span.limit, a.view.state.bytes, property(m, j, "replacement"))
+                end if
+                j = data.after(m, j)
+            end while
+            try hosted.append(o, "]")
+        end if
+        i = data.after(m, i)
+    end while
+end workspace_edit
+
+editor_actions: (a: editor_analysis, m: ptr data.tree, at: usize, primary: usize) -> none ! failure =
+    s := report_span(m, primary)
+    if a.part.first == a.part.limit then
+        return when a.part.first < s.first or a.part.first >= s.limit
+    else return when a.part.limit <= s.first or a.part.first >= s.limit end if
+    o := a.answer
+    fixes := member(m, at, "fixes")
+    mut i := data.first(m, fixes)
+    while i < data.after(m, fixes) do
+        if o.used[0] > 1 then try hosted.append(o, ",") end if
+        try hosted.append(o, "{\"title\":")
+        try json_text(o, property(m, i, "message"))
+        try hosted.append(o, ",\"kind\":\"quickfix\",\"diagnostics\":[")
+        try editor_diagnostic(o, a, m, at)
+        try hosted.append(o, "],\"isPreferred\":")
+        try hosted.append(o, if modules.same(property(m, i, "applicability"), "exact") then "true" else "false" end if)
+        try hosted.append(o, ",\"edit\":{\"changes\":{")
+        try workspace_edit(o, a, m, member(m, i, "edits"))
+        try hosted.append(o, "}}}")
+        i = data.after(m, i)
+    end while
+end editor_actions
+
+editor_reports: (host: context, a: editor_analysis) -> none ! failure =
+    mut nodes: [131072]data.node = zeroed
+    mut bytes: [4194304]u8 = zeroed
+    mut scratch: [4194304]u8 = zeroed
+    mut tree := data.over(nodes, bytes)
+    m := addr tree
+    report := host.errors.bytes[0..<host.errors.used[0]]
+    mut start: usize = 0
+    actions := lenof a.method > 0
+    while start < lenof report do
+        stop := line_end(report, start)
+        mut reader := json.read(report[start..<stop], scratch)
+        start = stop + 1
+        at := data.read(addr reader, m) else begin fail invalid end
+        fail invalid when not has_kind(m, member(m, at, "labels"), data.list)
+        first := data.first(m, member(m, at, "labels"))
+        if not actions and lenof property(m, first, "path") == 0 then
+            o := host.trace
+            try hosted.append(o, property(m, at, "code"))
+            try hosted.append(o, ": ")
+            try hosted.append(o, property(m, at, "message"))
+            try tell_editor(host, false, o.bytes[0..<o.used[0]])
+            o.used[0] = 0
+        end if
+    end while
+    if actions then try hosted.append(a.answer, "[") end if
+    e := a.view.state
+    for i in usize(0)..<a.count do
+        path := loaded_path(a, i)
+        id := lookup_path(host.fs, e, path, a.view.preferred)
+        continue when actions and id <> a.view.preferred
+        o := host.output
+        if not actions then
+            try publication_start(host)
+            try editor_uri(o, a, path)
+            if id < lenof e.docs and e.docs[id].version >= 0 then
+                try hosted.append(o, ",\"version\":")
+                try integer_json(o, e.docs[id].version)
+            end if
+            try hosted.append(o, ",\"diagnostics\":[")
+        end if
+        mut prior := false
+        mut at: usize = 0
+        while at < data.nodes_used(m) do
+            primary := data.first(m, member(m, at, "labels"))
+            if modules.same(property(m, primary, "path"), path) then
+                if actions then try editor_actions(a, m, at, primary)
+                else
+                    if prior then try hosted.append(o, ",") end if
+                    prior = true
+                    try editor_diagnostic(o, a, m, at)
+                end if
+            end if
+            at = data.after(m, at)
+        end while
+        if not actions then
+            try hosted.append(o, "]}}")
+            try send_frame(host)
+        end if
+    end for
+    if actions then try hosted.append(a.answer, "]") end if
+end editor_reports

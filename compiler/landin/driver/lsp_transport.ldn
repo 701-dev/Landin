@@ -1,0 +1,221 @@
+--  One reader owns read-ahead across frames. Oversized bodies are
+--  drained without consuming any part of the next message.
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/processes
+import compiler/landin/syntax
+import core/data
+import core/json
+import core/mem
+import core/text
+
+channel_failure: atom
+
+wire: type = struct
+    channel: any processes.channel
+    buffer: []mut u8
+    first: usize
+    limit: usize
+end wire
+
+broken_frame: (w: wire, reason: []u8) -> none ! failure =
+    w.channel.log(reason) else begin fail channel_failure end
+    fail invalid
+end broken_frame
+
+refill: (inout w: wire, ended: []u8) -> none ! failure =
+    return when w.first < w.limit
+    w.first = 0
+    w.limit = (w.channel.read(w.buffer) else begin fail channel_failure end)
+    if w.limit == 0 then try broken_frame(w, ended) end if
+end refill
+
+header_length: (inout w: wire) -> (size: usize) ! failure =
+    mut bytes: [4100]u8 = zeroed
+    mut count: usize = 0
+    mut start: usize = 0
+    mut seen := false
+    size = 0
+    loop do
+        if count > 4096 and w.first == w.limit then
+            try broken_frame(w, "refine lsp: a header block is longer than 4096 bytes")
+        end if
+        try refill(w, if count == 0 then "refine lsp: the input ended" else "refine lsp: the input ended inside a header" end if)
+        c := w.buffer[w.first]
+        inc w.first
+        --  Header tests only match ASCII. Keep opaque extension bytes
+        --  outside those matches without requiring a UTF-8 header.
+        bytes[count] = if c >= 128 then 127 else text.ascii_folded(c) end if
+        inc count
+        break when count >= 4 and bytes[count - 4] == 13 and bytes[count - 3] == 10 and bytes[count - 2] == 13 and c == 10
+        if count == lenof bytes then try broken_frame(w, "refine lsp: a header block is longer than 4096 bytes") end if
+    end loop
+    while start < count - 2 do
+        mut stop := start
+        while bytes[stop] <> 13 or bytes[stop + 1] <> 10 do inc stop end while
+        line := bytes[start..<stop]
+        start = stop + 2
+        colon := mem.find(line, 58)
+        if colon == lenof line then try broken_frame(w, "refine lsp: a header line has no ':'") end if
+        name := text.trim_scalar((text.from_bytes(line[0..<colon]) else begin fail invalid end), 32)
+        value := text.trim_scalar((text.from_bytes(line[colon + 1..<lenof line]) else begin fail invalid end), 32)
+        if modules.same(text.bytes(name), "content-length") then
+            if seen then try broken_frame(w, "refine lsp: Content-Length is given twice") end if
+            seen = true
+            size = (text.parse_usize(text.bytes(value)) else 2147483648)
+            if lenof value > 10 or size > 2147483647 then
+                try broken_frame(w, "refine lsp: Content-Length is not a decimal length")
+            end if
+        elsif modules.same(text.bytes(name), "content-type") then
+            if not text.starts_with(value, "application/vscode-jsonrpc") or
+              (text.contains(value, "charset") and not text.contains(value, "utf-8") and not text.contains(value, "utf8")) then
+                try broken_frame(w, "refine lsp: Content-Type is not JSON-RPC in UTF-8")
+            end if
+        end if
+    end while
+    if not seen then try broken_frame(w, "refine lsp: a message has no Content-Length") end if
+end header_length
+
+receive_frame: (inout w: wire, bytes: []mut u8) -> (size: usize) ! failure =
+    size = try header_length(w)
+    mut at: usize = 0
+    while at < size do
+        try refill(w, "refine lsp: the input ended inside a message")
+        mut n := w.limit - w.first
+        if n > size - at then n = size - at end if
+        if size <= lenof bytes then
+            mem.copy(bytes[at..<at + n], w.buffer[w.first..<w.first + n]) else (err) _ = err fail invalid end
+        end if
+        w.first += n
+        at += n
+    end while
+end receive_frame
+
+send_frame: (host: context) -> none ! failure =
+    mut bytes: [64]u8 = zeroed
+    mut used: [1]usize = zeroed
+    head: hosted.output = (bytes: bytes[0..<64], used: used[0..<1])
+    try hosted.append(head, "Content-Length: ")
+    try hosted.decimal(head, u128(host.output.used[0]))
+    try hosted.append(head, "\r\n\r\n")
+    host.channel.write(bytes[0..<used[0]]) else begin fail channel_failure end
+    host.channel.write(host.output.bytes[0..<host.output.used[0]]) else begin fail channel_failure end
+    host.output.used[0] = 0
+end send_frame
+
+--  A missing member stays missing through nested lookups.
+member: (m: ptr data.tree, at: usize, key: []u8) -> (id: usize) =
+    id = data.unknown
+    return when at == data.unknown
+    id = data.member(m, at, key) else data.unknown
+end member
+
+has_kind: (m: ptr data.tree, at: usize, k: data.kind) -> (yes: bool) =
+    yes = at <> data.unknown and data.kind_of(m, at) == k
+end has_kind
+
+word_at: (m: ptr data.tree, at: usize) -> (s: []u8 from m) =
+    s = ""
+    if has_kind(m, at, data.text) then s = (data.text_of(m, at) else "") end if
+end word_at
+
+property: (m: ptr data.tree, at: usize, key: []u8) -> (s: []u8 from m) =
+    s = word_at(m, member(m, at, key))
+end property
+
+number_at: (m: ptr data.tree, at: usize) -> (n: i64) =
+    n = 0
+    return when at == data.unknown
+    if data.kind_of(m, at) == data.bytes then n = (json.safe_integer(m, at) else 0)
+    else n = (data.integer_of(m, at) else 0) end if
+end number_at
+
+integer_json: (o: hosted.output, n: i64) -> none ! failure =
+    if n < 0 then
+        try hosted.append(o, "-")
+        try hosted.decimal(o, u128(-(n + 1)) + 1)
+    else try hosted.decimal(o, u128(n)) end if
+end integer_json
+
+integer_id: (m: ptr data.tree, id: usize) -> (yes: bool) =
+    yes = false
+    return when id == data.unknown
+    _ = json.safe_integer(m, id) else begin return end
+    yes = true
+end integer_id
+
+response_start: (o: hosted.output, m: ptr data.tree, id: usize) -> none ! failure =
+    try hosted.append(o, "{\"jsonrpc\":\"2.0\",\"id\":")
+    if has_kind(m, id, data.text) then try json_text(o, word_at(m, id))
+    elsif integer_id(m, id) then
+        try hosted.append(o, (data.text_of(m, id) else begin fail invalid end))
+    else try hosted.append(o, "null") end if
+end response_start
+
+rpc_error: (host: context, m: ptr data.tree, id: usize, code: usize, reason: []u8) -> none ! failure =
+    o := host.output
+    o.used[0] = 0
+    try response_start(o, m, id)
+    try hosted.append(o, ",\"error\":{\"code\":-")
+    try hosted.decimal(o, u128(code))
+    try hosted.append(o, ",\"message\":")
+    try json_text(o, reason)
+    try hosted.append(o, "}}")
+    try send_frame(host)
+end rpc_error
+
+send_result: (host: context, m: ptr data.tree, id: usize, result: []u8) -> none ! failure =
+    o := host.output
+    try response_start(o, m, id)
+    try hosted.append(o, ",\"result\":")
+    try hosted.append(o, result)
+    try hosted.append(o, "}")
+    try send_frame(host)
+end send_result
+
+tell_editor: (host: context, warning: bool, message: []u8) -> none ! failure =
+    o := host.output
+    try hosted.append(o, "{\"jsonrpc\":\"2.0\",\"method\":\"window/")
+    try hosted.append(o, if warning then "logMessage\",\"params\":{\"type\":2" else "showMessage\",\"params\":{\"type\":1" end if)
+    try hosted.append(o, ",\"message\":")
+    try json_text(o, message)
+    try hosted.append(o, "}}")
+    try send_frame(host)
+end tell_editor
+
+--  Grow on demand, retaining only the high-water mark for this session.
+--  A frame has room for at most one node per input byte. Its decoded
+--  strings, keys and number tokens together cannot exceed its byte count.
+read_message: (memory: any mem.allocator, inout nodes: mem.storage(data.node), strings: []mut u8,
+               bytes: []u8, scratch: []mut u8)
+              -> (problem: []u8 from scratch, tree: data.tree from nodes, strings) ! failure =
+    problem = ""
+    mut want := mem.length(nodes)
+    if want == 0 then want = 256 end if
+    loop do
+        if want > mem.length(nodes) then
+            mem.reserve_storage(nodes, memory, want) else (err) _ = err fail syntax.no_room end
+            empty: data.node = zeroed
+            mem.admit_copies(nodes, empty, want - mem.length(nodes)) else (err) _ = err fail syntax.no_room end
+        end if
+        tree = data.over(mem.used(nodes), strings)
+        mut reader := json.read(bytes, scratch)
+        _ = json.read_document(addr reader, addr tree, 64) else (err)
+            if err == data.full then
+                fail syntax.no_room when want >= lenof bytes
+                want *= 2
+                continue
+            end if
+            fault := json.fault(addr reader)
+            reason := fault.reason
+            if modules.same(reason, "nesting limit exceeded") then
+                problem = "nested deeper than 64"
+                return
+            end if
+            mem.copy(scratch, reason) else (e) _ = e fail syntax.no_room end
+            problem = scratch[0..<lenof reason]
+            return
+        end
+        return
+    end loop
+end read_message

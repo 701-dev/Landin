@@ -2701,7 +2701,7 @@ Ada continues to drive production builds.
 
 The [native entry](../../compiler/landin/native_driver/main.ldn)
 passes arguments, stream buffers, a filesystem, a process runner, a
-publication adapter and a meter to the [driver](../../compiler/landin/driver/arguments.ldn).
+publication adapter, meter, byte channel and allocator to the [driver](../../compiler/landin/driver/arguments.ldn).
 The Ada compiler builds the executable. Once started, it reads Landin
 source and runs the Landin stages directly. Only the platform primitives
 used by the host probes need a C archive. The test runner builds that
@@ -3424,3 +3424,57 @@ report missing sections. Once offline verification finishes, the same
 64 MiB buffer that held package contents holds rendered fragments and
 pages. Ada builds the independent driver and supplies the installed
 `refine doc`.
+
+### Language server
+
+Both drivers matched the 59 recorded sessions. They also agreed on
+status and both output streams in 29 further comparisons, including
+an open document over 1 MiB, shared and valid concept return sources,
+untitled document order, malformed headers, invalid code action ranges
+and channel failures. End of input between or within messages returns
+1. Reading from a directory or writing to `/dev/full` returns 71.
+
+The [JSON document reader](../../docs/library.md#corejson) rejects
+repeated member names and enforces the server's 64-container limit.
+It keeps number spellings, including `-0`, without rounding. A large
+number in an ignored field is valid. In a request ID the same number
+can make the request invalid. A separate probe keeps input open after
+shutdown and waits for diagnostics on both an open and a change before
+sending the exit notification.
+
+The [native comparison](../../compiler/landin/server_cases.py) runs every
+[recorded session](../../compiler/tests/server/) through both executables
+over pipes. Each run gets a private workspace. The transcript fixes the
+order and bytes of the replies, including diagnostic versions, edits,
+locations and hover text, and the exit status. Only paths to the
+workspace and checkout library are substituted. The runner stages the
+independent executable in a temporary build directory so both drivers
+find the same library beside their builds.
+
+Run from the checkout root in the pinned shell on Linux x86-64.
+
+```sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/driver_cases.py --refine "$refine" --build-only "$out/pairs"
+python3 compiler/landin/server_cases.py --refine "$refine" --driver "$out/pairs/independent"
+```
+
+The [session](../../compiler/landin/driver/lsp_session.ldn) applies
+incremental changes in order. A malformed range discards the entire
+notification. Open buffers overlay the filesystem during module
+discovery. A burst of changes publishes once input is idle. A request
+finishes before the next message is read, so a late cancellation has no
+pending work and a reused request ID is safe. For a syntax error confined
+to a routine body, the server can check a copy with a loop in its place.
+The original byte offsets and line breaks still locate subsequent errors.
+
+The independent server keeps up to 256 open documents in 64 MiB shared
+by their URIs, paths and text. It reserves three more 64 MiB buffers for
+the incoming frame, JSON scratch space and decoded strings and numbers.
+The JSON node table grows with the largest message seen in a session.
+A compilation holds up to 257 sources
+and 8 MiB of paths and text. The server packs live documents together
+and rechecks a module for semantic queries. The comparison measures
+neither edit cost nor the benefit of Ada's retained checked modules and
+shared syntax cache. Ada still supplies the installed `refine lsp`.

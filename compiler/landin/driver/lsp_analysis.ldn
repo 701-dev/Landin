@@ -1,0 +1,158 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/data
+import core/mem
+import core/text/paths
+import core/text/scanning
+
+--  The checker lends its tables to navigation before releasing them.
+--  Retain source bytes for the spans that survive in the report.
+editor_analysis: type = struct
+    view: overlay
+    method: []u8
+    part: sources.span
+    answer: hosted.output
+    slots: []mut sources.record
+    bytes: []mut u8
+    count: usize
+    holes: bool
+    unused: []mut bool
+end editor_analysis
+
+wants_navigation: (a: editor_analysis) -> (yes: bool) =
+    yes = modules.among(a.method, "textDocument/hover textDocument/definition")
+end wants_navigation
+
+loaded_path: (a: editor_analysis, i: usize) -> (path: []u8 from a) =
+    slot := a.slots[i]
+    path = a.bytes[slot.name_at..<slot.text_at]
+end loaded_path
+
+loaded_text: (a: editor_analysis, path: []u8) -> (s: []u8 from a) =
+    s = ""
+    for i in usize(0)..<a.count do
+        if modules.same(path, loaded_path(a, i)) then
+            slot := a.slots[i]
+            s = a.bytes[slot.text_at..<slot.text_end]
+            return
+        end if
+    end for
+end loaded_text
+
+retain_sources: (inout a: editor_analysis, fs: modules.host, bytes: []u8, names: scanning.table, imports: []usize) -> none ! failure =
+    return when lenof fs.slots == 0
+    a.count = lenof fs.slots
+    for i in usize(0)..<a.count do a.slots[i] = fs.slots[i] end for
+    mem.copy(a.bytes, bytes[0..<fs.slots[a.count - 1].text_end]) else begin fail syntax.no_room end
+    return when lenof a.method > 0
+    e := a.view.state
+    g := e.docs[a.view.preferred].group
+    for i in usize(0)..<a.count do
+        path := loaded_path(a, i)
+        try remember_dependency(e.groups[g], path, false)
+        if not modules.same(entry_path(e, a.view.preferred), path) then
+            try remember_dependency(e.groups[g], paths.parent(path), true)
+        end if
+    end for
+    mut buffer: [8192]u8 = zeroed
+    for key in imports do
+        break when key == 0
+        name := try scanning.spelling(names, key)
+        for root in fs.roots do
+            n := paths.child(try scanning.spelling(names, root), name, buffer) else begin fail syntax.no_room end
+            try remember_dependency(e.groups[g], buffer[0..<n], true)
+        end for
+    end for
+end retain_sources
+
+--  Workspace options can apply to some open modules and not others.
+--  Only the absent override diagnostic changes into a session log.
+editor_options: (a: editor_analysis, cfg: modules.request) -> none =
+    mut n: usize = 0
+    for issue in cfg.g.reports[0..<cfg.g.used[0].reports] do
+        if issue.code == 2 and issue.source == 0 and issue.first < lenof cfg.overrides then
+            a.unused[issue.first] = true
+            dec cfg.g.used[0].errors
+        else
+            cfg.g.reports[n] = issue
+            inc n
+        end if
+    end for
+    cfg.g.used[0].reports = n
+end editor_options
+
+analyze_document: (host: context, initial: request, e: editor, id: usize, method: []u8, part: sources.span) -> none ! failure =
+    mut slots: [source_capacity]sources.record = zeroed
+    mut retained: [8388608]u8 = zeroed
+    mut unused: [256]bool = zeroed
+    view: overlay = (disk: host.fs, state: e, preferred: id)
+    mut work: [1]editor_analysis = [(view: view, method: method, part: part, answer: host.trace,
+        slots: slots[0..<source_capacity], bytes: retained[0..<lenof retained], count: 0, holes: false, unused: unused[0..<256])]
+    mut h := host
+    h.fs = any(addr view)
+    mut r := initial
+    r.analysis = work[0..<1]
+    r.mode = "check"
+    r.optimize = "none"
+    r.plan.target = e.target
+    r.plan.level = e.level
+    r.plan.static_link = false
+    r.plan.native = modules.same(e.target, native)
+    r.cpu = try select_level(host.errors, e.target, e.level)
+    r.firmware_entry = portion(e.config.bytes, e.firmware)
+    r.source = entry_path(e, id)
+    operands: [1][]u8 = [r.source]
+    r.operands = operands[0..<1]
+    mut roots: [256][]u8 = [of ""]
+    if not e.docs[id].standalone then
+        for i in usize(0)..<e.folders do roots[i] = portion(e.config.bytes, e.roots[i]) end for
+        r.roots = roots[0..<e.folders]
+    end if
+    mut settings: [256][]u8 = [of ""]
+    for i in usize(0)..<e.options do settings[i] = portion(e.config.bytes, e.settings[i]) end for
+    r.settings = settings[0..<e.options]
+    host.errors.used[0] = 0
+    host.trace.used[0] = 0
+    diagnostics.collect(true)
+    defer diagnostics.collect(false)
+    _ = compile(h, r) else (reason)
+        fail reason when reason == syntax.no_room
+        1
+    end
+    if not wants_navigation(work[0]) then
+        try present(host.errors, host.rules, "json", host.trace)
+        try editor_reports(host, work[0])
+    end if
+    host.errors.used[0] = 0
+    if lenof method == 0 then
+        for i in usize(0)..<e.options do
+            continue when not unused[i] or e.warned[i]
+            e.warned[i] = true
+            setting := settings[i]
+            try hosted.append(host.errors, "refine: the build option ")
+            try hosted.append(host.errors, "`")
+            try hosted.append(host.errors, setting[0..<mem.find(setting, 61)])
+            try hosted.append(host.errors, "` is not declared by the module of ")
+            try hosted.append(host.errors, doc_uri(e, id))
+            try hosted.append(host.errors, " and is not applied to it; a module that declares it is checked with it")
+            try tell_editor(host, true, host.errors.bytes[0..<host.errors.used[0]])
+            host.errors.used[0] = 0
+        end for
+    end if
+end analyze_document
+
+editor_query: (host: context, r: request, e: editor, id: usize, m: ptr data.tree, method: []u8, params: usize) -> none ! failure =
+    s := doc_text(e, id)
+    mut part: sources.span = zeroed
+    if modules.same(method, "textDocument/codeAction") then
+        part = (read_range(m, member(m, params, "range"), s, e.bytes) else begin return end)
+    else
+        p := (read_place(m, member(m, params, "position")) else begin return end)
+        part.first = byte_at(s, p, e.bytes)
+    end if
+    try analyze_document(host, r, e, id, method, part)
+end editor_query

@@ -36,6 +36,7 @@ request: type = struct
     tests_of: []u8
     project: bool
     doc: usize
+    analysis: []mut editor_analysis
     ram: bool
     dry: bool
     panic: bool
@@ -85,6 +86,7 @@ context: type = struct
     fs: any files.filesystem
     meter: any processes.meter
     channel: any processes.channel
+    memory: any mem.allocator
     tools: any processes.runner
     adapter: any publication.adapter
     output: hosted.output
@@ -164,7 +166,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut reservation: [1]usize = [4096]
     mut r: request = (plan: p, source: "", operands: [], roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
-        args: [], cpu: 0, project: project, tests_of: tests_of, doc: doc, ram: false, dry: false, panic: false, color: forced_color(args), verbose: false)
+        args: [], cpu: 0, project: project, tests_of: tests_of, doc: doc, analysis: [], ram: false, dry: false, panic: false, color: forced_color(args), verbose: false)
     mut command: []u8 = ""
     mut misplaced: []u8 = ""
     mut misplaced_value: []u8 = ""
@@ -450,6 +452,17 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         status = try explain(host, r.library, operands[0..<files_given], full)
         if status > 0 and modules.same(usage_style(args), "human") then try sort_answers(errors) end if
         return
+    elsif modules.same(command, "lsp") then
+        status = serve(host, r) else (reason)
+            if reason == channel_failure then
+                host.channel.log("refine: host resources exhausted") else (err) _ = err end
+            end if
+            if reason == channel_failure then 71 else 1 end if
+        end
+        host.output.used[0] = 0
+        host.errors.used[0] = 0
+        host.trace.used[0] = 0
+        return
     elsif modules.same(command, "targets") then
         try targets(host.output, structured)
         return
@@ -654,13 +667,13 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
 end dispatch
 
 public invoke: (fs: any files.filesystem, tools: any processes.runner, adapter: any publication.adapter,
-                meter: any processes.meter, channel: any processes.channel, build: identity, explanations: []explanation, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
+                meter: any processes.meter, channel: any processes.channel, memory: any mem.allocator, build: identity, explanations: []explanation, args: [][]u8, output: hosted.output, errors: hosted.output) -> (status: i32) =
     mut actions: [10000]u8 = zeroed
     mut bytes: [2097152]u8 = zeroed
     mut used: [1]usize = zeroed
     trace: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
     rules: policy = (actions: actions[0..<lenof actions])
-    host: context = (build: build, rules: rules, trace: trace, explanations: explanations, fs: fs, tools: tools, meter: meter, channel: channel, adapter: adapter, output: output, errors: errors)
+    host: context = (build: build, rules: rules, trace: trace, explanations: explanations, fs: fs, tools: tools, meter: meter, channel: channel, memory: memory, adapter: adapter, output: output, errors: errors)
     status = 1
     return when not tools.begin_invocation()
     defer tools.end_invocation()

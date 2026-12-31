@@ -1,3 +1,5 @@
+import compiler/landin/firmware
+import core/text
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
@@ -83,6 +85,9 @@ check_device: (c: directive_context, r: request, d: device) -> none ! failure =
     end if
     try check_boot(c, r, d, core)
     if modules.among(r.plan.target, "cortex-m0 rv32 xtensa") then try check_regions(c, d) end if
+    if modules.same(r.plan.target, "cortex-m0") and d.named.id <> 0 and d.vectors.id <> 0 then
+        try check_vectors(c, d, core)
+    end if
 end check_device
 
 dimension: (c: directive_context, s: directive_site, index: usize) -> (size: usize) ! failure =
@@ -202,3 +207,38 @@ check_regions: (c: directive_context, d: device) -> none ! failure =
         end for
     end for
 end check_regions
+
+check_vectors: (c: directive_context, d: device, core: []u8) -> none ! failure =
+    mut slots: [512]bool = zeroed
+    (cpu, count) := try cortex_vectors(c, d, slots)
+    o := c.errors
+    for t in c.cfg.store.trees[0..<c.cfg.g.used[0].files] do
+        for i in usize(1)..t.nodes do
+            n := c.cfg.store.items[t.start + i - 1]
+            continue when n.kind <> syntax.k_function_declaration or n.machine == 0 or n.vector_end == 0
+            continue when c.cfg.g.nodes[t.start + i - 1].inactive <> 0
+            site: directive_site = (source: t.source, id: i)
+            snap := try snapshot_at(c, site)
+            index := (text.parse_usize(snap.text[n.vector..<n.vector_end]) else begin continue end)
+            continue when index < 2 or index >= lenof slots or firmware.slot_allowed(cpu, slots[0..<count], index)
+            try module_prefix(o, 347)
+            try hosted.append(o, "vector slot ")
+            try hosted.decimal(o, u128(index))
+            try hosted.append(o, " is reserved in ")
+            try hosted.append(o, try field_text(c, d.named, 1))
+            try hosted.append(o, ", so no handler takes it\n")
+            try site_label(c, site, true, "")
+            try site_label(c, site, false, "the declaration it places")
+            try hosted.append(o, "  = note: [1990]/D544: a ")
+            try hosted.append(o, core)
+            try hosted.append(o, " takes handlers at core slots ")
+            if cpu < firmware.m3 then try hosted.append(o, "2, 3, 11, 14 and 15")
+            elsif cpu == firmware.m33 then try hosted.append(o, "2 to 7, 11, 12, 14 and 15")
+            else try hosted.append(o, "2 to 6, 11, 12, 14 and 15") end if
+            try hosted.append(o, " and at 16 + IRQ for each interrupt the description names; its ")
+            try hosted.decimal(o, u128(count))
+            try hosted.append(o, "-word table holds every other slot as zero\n")
+            fail refused
+        end for
+    end for
+end check_vectors

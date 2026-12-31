@@ -3333,6 +3333,23 @@ to a writer and once into a tree:
   float reader and writer use `core/text` for binary64 round trips.
 - JSON has no representation for infinities, NaNs or byte strings.
 
+For a protocol that requires unique names and exact number spellings,
+use `root := try json.read_document(addr source, addr tree, maximum)`.
+It checks trailing input itself and refuses a repeated name in the same
+object after decoding escapes. The last argument limits open containers
+to the smaller of `maximum` and 128. Zero permits a scalar root only.
+On failure discard the partial tree.
+
+In this mode every number occupies a `data.bytes` node, a kind JSON
+otherwise never uses. Read its decimal token with `data.text_of`.
+For example, `-0` keeps its sign and `1e400` needs no conversion to
+binary64. A quoted number remains `data.text`. Use
+`json.safe_integer(addr tree, at)` for a field that requires an integer
+token between −9,007,199,254,740,991 and 9,007,199,254,740,991 inclusive.
+It returns `data.refused` for other values, including fractions and
+exponents. Choose the ordinary reader for conversion to a JSON writer,
+which cannot write byte strings.
+
 [Executable example](../compiler/tests/fixtures/runtime/codec-json/main.ldn)
 shows both immediate and retained use.
 

@@ -224,6 +224,24 @@ unique_part: (w: table, parent: usize, first: usize, index: usize) -> (ok: bool)
     end while
 end unique_part
 
+--  A concept entry can validate the names before substitution supplies
+--  the result type. Shared returns name the same clause only once.
+valid_sources: (w: table, result: usize) -> (valid: bool) ! syntax.no_room =
+    valid = true
+    for j in usize(2)..w.store.items[result - 1].slots do
+        source := child(w, result, j)
+        pos := w.meanings[source - 1].parameter
+        prior := source_clause(w, result, pos)
+        if pos == 0 or (w.rows[result].identity <> 0 and not carries(w, w.rows[result].identity, false, 0)) then
+            try report(w, 339, source, result, false, false)
+            valid = false
+        elsif prior <> source then
+            try report(w, 339, source, prior, false, false)
+            valid = false
+        end if
+    end for
+end valid_sources
+
 signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: bool) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
     first: usize = first_parameter(item)
@@ -270,20 +288,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
             if try describe_part(w, result, written, enclosing, true) == 0 then
                 valid = false
             end if
-            mut j: usize = 2
-            while j <= w.store.items[result - 1].slots do
-                source: usize = child(w, result, j)
-                pos: usize = w.meanings[source - 1].parameter
-                prior: usize = source_clause(w, result, pos)
-                if pos == 0 or (w.rows[result].identity <> 0 and not carries(w, w.rows[result].identity, false, 0)) then
-                    try report(w, 339, source, result, false, false)
-                    valid = false
-                elsif prior <> source then
-                    try report(w, 339, source, prior, false, false)
-                    valid = false
-                end if
-                inc j
-            end while
+            if not try valid_sources(w, result) then valid = false end if
             if item.kind == syntax.k_function_declaration then
                 try routine_storage(w, result)
                 if w.rows[w.rows[result].identity].progress == 3 then valid = false end if

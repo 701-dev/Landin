@@ -196,6 +196,50 @@ else
     end cancellation
 end if
 
+document_fault: (input: []u8, maximum: usize, reason: []u8, offset: usize) -> (ok: bool) =
+    mut nodes: [12]data.node = zeroed
+    mut store: [64]u8 = zeroed
+    mut scratch: [16]u8 = zeroed
+    mut source := json.read(input, scratch)
+    mut target := data.over(nodes, store)
+    ok = false
+    _ = json.read_document(addr source, addr target, maximum) else begin
+        problem := json.fault(addr source)
+        ok = data.named(problem.reason, reason) and problem.offset == offset
+        return
+    end
+end document_fault
+
+documents: () -> (ok: bool) ! data.full | data.refused | data.missing =
+    ok = false
+    return when not document_fault("{\"a\":0,\"\\u0061\":2}", 1, "a member is named twice", 7)
+    return when not document_fault("[{\"\":0,\"\":1}]", 2, "a member is named twice", 7)
+    return when not document_fault("[{}]", 1, "nesting limit exceeded", 1)
+    return when not document_fault("[]", 0, "nesting limit exceeded", 0)
+    return when not document_fault("0 1", 0, "text follows the value", 2)
+    return when not document_fault("1e+", 0, "a number needs a digit here", 3)
+    mut nodes: [16]data.node = zeroed
+    mut store: [192]u8 = zeroed
+    mut scratch: [16]u8 = zeroed
+    mut source := json.read("[{\"x\":-0},{\"x\":\"1\"},9007199254740991,-9007199254740991,9007199254740992,-9007199254740992,1.0,1e400,123456789012345678901234567890]", scratch)
+    mut target := data.over(nodes, store)
+    t := addr target
+    root := try json.read_document(addr source, t, 2)
+    zero := try data.member(t, try data.item(t, root, 0), "x")
+    return when try json.safe_integer(t, zero) <> 0 or not data.named(try data.text_of(t, zero), "-0")
+    string := try data.member(t, try data.item(t, root, 1), "x")
+    return when data.kind_of(t, string) <> data.text
+    return when try json.safe_integer(t, try data.item(t, root, 2)) <> 9007199254740991
+    return when try json.safe_integer(t, try data.item(t, root, 3)) <> -9007199254740991
+    for i in usize(4)..8 do
+        at := try data.item(t, root, i)
+        return when data.kind_of(t, at) <> data.bytes
+        _ = json.safe_integer(t, at) else begin continue end
+        return
+    end for
+    ok = data.named(try data.text_of(t, try data.item(t, root, 7)), "1e400")
+end documents
+
 public main: () -> (code: i32) =
     code = 3
     passed := cancellation() else false
@@ -213,5 +257,7 @@ public main: () -> (code: i32) =
     return when not (lossy() else false)
     code = 6
     return when not (strict() else false)
+    code = 7
+    return when not (documents() else false)
     code = 42
 end main

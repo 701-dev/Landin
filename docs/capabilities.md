@@ -1422,6 +1422,8 @@ module, and no `core` module is in an import cycle or reaches half of
   `core/cbor` and `core/msgpack`. All three read and write the shared
   value types, subject to the [format limits](library.md).
   JSON checks UTF-8 and surrogate pairs and uses `core/text` for floats.
+  Its [document reader](library.md#corejson) can require unique object
+  names, bound nesting and retain exact number spellings.
   Its [lossy text writer](library.md#corejson) escapes each invalid byte
   as `\ufffd`. The ordinary writer still refuses malformed UTF-8.
   `core/yaml` sends plain-text block mappings and sequences to a
@@ -2626,6 +2628,12 @@ declarations that each module's page shows. On Linux x86-64 the
 comparison with Ada checks the generated files, links and diagnostics,
 including the fate of earlier pages after cancellation or a failed
 directory replacement.
+
+The independent driver can [serve editor requests](../roadmap/inputs/backends.md#language-server)
+over standard input and output. It applies incremental edits, checks
+unsaved files with their imports and answers requests for hover,
+definitions, formatting and fixes. It rechecks a module for a semantic
+query. Ada still runs the installed language server.
 
 The independent driver can [format and repair sources](../roadmap/inputs/backends.md#source-formatting-and-exact-fixes).
 `fmt` walks directories, checks the layout or prints a single file.

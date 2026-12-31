@@ -1,0 +1,286 @@
+import compiler/landin/diagnostics
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/data
+import core/mem
+
+setting_error: (o: hosted.output, message: []u8, value: []u8) -> none ! failure =
+    try hosted.append(o, if o.used[0] == 0 then "refine: " else "\n" end if)
+    try hosted.append(o, message)
+    try hosted.append(o, value)
+end setting_error
+
+add_folder: (inout e: editor, bad: hosted.output, uri: []u8) -> none ! failure =
+    at := e.config.used[0]
+    n := file_path(uri, e.config.bytes[at..<lenof e.config.bytes], true)
+    if n == 0 then
+        try setting_error(bad, "a root is not a file URI: ", uri)
+    elsif e.folders < lenof e.roots then
+        e.roots[e.folders] = (first: at, limit: at + n)
+        e.config.used[0] += n
+        inc e.folders
+    else try setting_error(bad, "too many roots", "") end if
+end add_folder
+
+initialize_editor: (host: context, inout e: editor, m: ptr data.tree, id: usize, params: usize) -> none ! failure =
+    caps := member(m, params, "capabilities")
+    enc := member(m, member(m, caps, "general"), "positionEncodings")
+    if has_kind(m, enc, data.list) then
+        mut i := data.first(m, enc)
+        while i < data.after(m, enc) do
+            if modules.same(word_at(m, i), "utf-8") then e.bytes = true end if
+            i = data.after(m, i)
+        end while
+    end if
+    watched := member(m, member(m, member(m, caps, "workspace"), "didChangeWatchedFiles"), "dynamicRegistration")
+    if watched <> data.unknown then e.registered = (data.boolean_of(m, watched) else false) end if
+    bad := host.errors
+    options := member(m, params, "initializationOptions")
+    roots := member(m, options, "roots")
+    folders := member(m, params, "workspaceFolders")
+    explicit := has_kind(m, roots, data.list)
+    list := if explicit then roots else folders end if
+    if has_kind(m, list, data.list) then
+        mut i := data.first(m, list)
+        while i < data.after(m, list) do
+            value := if explicit then i else member(m, i, "uri") end if
+            if has_kind(m, value, data.text) then try add_folder(e, bad, word_at(m, value))
+            elsif explicit then try setting_error(bad, "a root is not a string", "") end if
+            i = data.after(m, i)
+        end while
+    elsif has_kind(m, member(m, params, "rootUri"), data.text) then
+        try add_folder(e, bad, property(m, params, "rootUri"))
+    end if
+    target_id := member(m, options, "target")
+    if has_kind(m, target_id, data.text) then
+        value := word_at(m, target_id)
+        mut known := false
+        for name in described do
+            if modules.same(name, value) then e.target = name known = true end if
+        end for
+        if not known then try setting_error(bad, "unknown target: ", value) end if
+    elsif target_id <> data.unknown then try setting_error(bad, "a target is a string", "") end if
+    e.level = default_level(e.target)
+    level := member(m, options, "level")
+    if has_kind(m, level, data.text) then
+        value := word_at(m, level)
+        mut known := false
+        for name in levels_of(e.target) do
+            if modules.same(name, value) then e.level = name known = true end if
+        end for
+        if not known then
+            try setting_error(bad, "error[L0009]: unknown level for ", e.target)
+            try hosted.append(bad, ": ")
+            try hosted.append(bad, value)
+        end if
+    elsif level <> data.unknown then try setting_error(bad, "a level is a string", "") end if
+    given := member(m, options, "options")
+    if has_kind(m, given, data.record) then
+        mut i := data.first(m, given)
+        while i < data.after(m, given) do
+            start := e.config.used[0]
+            key := data.key_of(m, i)
+            try hosted.append(e.config, key)
+            try hosted.append(e.config, "=")
+            try hosted.append(e.config, word_at(m, i))
+            if e.options == lenof e.settings or not valid_setting(e.config.bytes[start..<e.config.used[0]], []) then
+                try setting_error(bad, "invalid build option: ", key)
+                e.config.used[0] = start
+            else
+                e.settings[e.options] = (first: start, limit: e.config.used[0])
+                inc e.options
+            end if
+            i = data.after(m, i)
+        end while
+    elsif given <> data.unknown then try setting_error(bad, "options are an object", "") end if
+    entry := member(m, options, "firmwareEntry")
+    if has_kind(m, entry, data.text) then
+        value := word_at(m, entry)
+        if lenof value == 0 then try setting_error(bad, "firmwareEntry is empty", "")
+        elsif not modules.among(e.target, "cortex-m0 rv32 xtensa") then
+            try setting_error(bad, "firmwareEntry requires a firmware target; see refine targets", "")
+        else e.firmware = try keep_bytes(e.config, value) end if
+    elsif entry <> data.unknown then try setting_error(bad, "firmwareEntry is a string", "") end if
+    o := host.output
+    try response_start(o, m, id)
+    try hosted.append(o, ",\"result\":{\"capabilities\":{\"positionEncoding\":")
+    try json_text(o, if e.bytes then "utf-8" else "utf-16" end if)
+    try hosted.append(o, ",\"textDocumentSync\":{\"openClose\":true,\"change\":2},\"definitionProvider\":true,\"hoverProvider\":true,")
+    try hosted.append(o, "\"documentFormattingProvider\":true,\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\"]}},\"serverInfo\":{\"name\":\"refine\"}}}")
+    try send_frame(host)
+    e.started = true
+    if bad.used[0] > 0 then try tell_editor(host, false, bad.bytes[0..<bad.used[0]]) end if
+    bad.used[0] = 0
+end initialize_editor
+
+notify_editor: (host: context, inout e: editor, m: ptr data.tree, method: []u8, params: usize, scratch: []mut u8) -> none ! failure =
+    if e.registered and modules.same(method, "initialized") then
+        e.registered = false
+        try hosted.append(host.output, "{\"jsonrpc\":\"2.0\",\"id\":\"refine-watch\",\"method\":\"client/registerCapability\",\"params\":{\"registrations\":[{\"id\":\"refine-ldn-files\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{\"watchers\":[{\"globPattern\":\"**/*.ldn\"}]}}]}}")
+        try send_frame(host)
+        return
+    elsif modules.same(method, "workspace/didChangeWatchedFiles") then
+        list := member(m, params, "changes")
+        return when not has_kind(m, list, data.list)
+        mut i := data.first(m, list)
+        while i < data.after(m, list) do
+            n := file_path(property(m, i, "uri"), scratch, true)
+            if n > 0 then mark_changed(host.fs, e, scratch[0..<n]) end if
+            i = data.after(m, i)
+        end while
+        return
+    end if
+    --  Requests finish synchronously. A late cancellation has no
+    --  pending request and must leave a reused id alone.
+    item := member(m, params, "textDocument")
+    uri := property(m, item, "uri")
+    return when lenof uri == 0
+    version := number_at(m, member(m, item, "version"))
+    mut id := lookup_uri(e, uri)
+    if modules.same(method, "textDocument/didOpen") then
+        return when not has_kind(m, member(m, item, "text"), data.text)
+        before := e.held.used[0]
+        id = open_document(e, uri, property(m, item, "text"), version) else (reason)
+            e.held.used[0] = before
+            fail reason
+        end
+    elsif id == lenof e.docs then return
+    elsif modules.same(method, "textDocument/didChange") then
+        return when not try change_document(e, id, m, member(m, params, "contentChanges"), version, scratch)
+    elsif modules.same(method, "textDocument/didClose") then
+        try close_document(host, e, id)
+        return
+    else return end if
+    e.groups[e.docs[id].group].failed = false
+    e.groups[e.docs[id].group].stale = true
+    mark_changed(host.fs, e, doc_path(e, id))
+end notify_editor
+
+handle_request: (host: context, r: request, inout e: editor, m: ptr data.tree,
+                 id: usize, method: []u8, params: usize) -> none ! failure =
+    if modules.same(method, "initialize") then
+        if e.started then try rpc_error(host, m, id, 32600, "already initialized")
+        else try initialize_editor(host, e, m, id, params) end if
+    elsif not e.started then try rpc_error(host, m, id, 32002, "the server is not initialized")
+    elsif e.stopping then try rpc_error(host, m, id, 32600, "the server is shutting down")
+    elsif modules.same(method, "shutdown") then
+        try publish_stale(host, r, e)
+        e.stopping = true
+        try send_result(host, m, id, "null")
+    elsif not modules.among(method, "textDocument/formatting textDocument/hover textDocument/definition textDocument/codeAction") then
+        try hosted.append(host.errors, "unsupported: ")
+        try hosted.append(host.errors, method)
+        try rpc_error(host, m, id, 32601, host.errors.bytes[0..<host.errors.used[0]])
+    else
+        uri := property(m, member(m, params, "textDocument"), "uri")
+        index := lookup_uri(e, uri)
+        if index == lenof e.docs then
+            try rpc_error(host, m, id, 32602, "the document is not open")
+            return
+        end if
+        o := host.trace
+        o.used[0] = 0
+        if modules.same(method, "textDocument/formatting") then
+            try layout_edits(host, doc_path(e, index), doc_text(e, index), e.bytes, o)
+        else
+            try publish_stale(host, r, e)
+            try editor_query(host, r, e, index, m, method, params)
+        end if
+        if o.used[0] == 0 then
+            try hosted.append(o, if modules.same(method, "textDocument/codeAction") then "[]" else "null" end if)
+        end if
+        try send_result(host, m, id, o.bytes[0..<o.used[0]])
+    end if
+end handle_request
+
+body_limit: usize = 67108864
+
+serve: (host: context, r: request) -> (status: i32) ! failure =
+    mut frames: [65536]u8 = zeroed
+    mut w: wire = (channel: host.channel, buffer: frames[0..<lenof frames], first: 0, limit: 0)
+    mut storage := mem.allocate_bytes(host.memory, 4 * body_limit) else begin fail syntax.no_room end
+    defer mem.release_bytes(host.memory, storage)
+    workspace := mem.bytes(storage)
+    body := workspace[0..<body_limit]
+    scratch := workspace[body_limit..<2 * body_limit]
+    strings := workspace[2 * body_limit..<3 * body_limit]
+    held := workspace[3 * body_limit..<4 * body_limit]
+    mut nodes := mem.empty_storage(item: data.node)
+    defer mem.release_storage(nodes, host.memory)
+    mut docs: [256]document = zeroed
+    mut groups: [256]publication_set = zeroed
+    mut config: [1048576]u8 = zeroed
+    mut roots: [256]sources.span = zeroed
+    mut settings: [256]sources.span = zeroed
+    mut warned: [256]bool = zeroed
+    mut used: [2]usize = zeroed
+    mut e: editor = (docs: docs[0..<256], groups: groups[0..<256], held: (bytes: held[0..<lenof held], used: used[0..<1]),
+        config: (bytes: config[0..<lenof config], used: used[1..<2]), roots: roots[0..<256], settings: settings[0..<256],
+        warned: warned[0..<256], folders: 0, options: 0, firmware: zeroed, target: native, level: "",
+        bytes: false, registered: false, started: false, stopping: false)
+    status = 1
+    loop do
+        if w.first == w.limit then
+            pending := (host.channel.pending() else begin fail channel_failure end)
+            if not pending then try publish_stale(host, r, e) end if
+        end if
+        n := try receive_frame(w, body)
+        if n > lenof body then
+            host.channel.log("refine lsp: a message longer than 67108864 bytes was skipped") else (err) _ = err fail channel_failure end
+            continue
+        end if
+        if try handle_frame(host, r, e, nodes, strings, body[0..<n], scratch) then
+            if e.stopping then status = 0 end if
+            return
+        end if
+    end loop
+end serve
+
+handle_frame: (host: context, r: request, inout e: editor, inout nodes: mem.storage(data.node),
+               strings: []mut u8, body: []u8, scratch: []mut u8) -> (done: bool) ! failure =
+    done = false
+    host.errors.used[0] = 0
+    host.trace.used[0] = 0
+    (problem, tree) := try read_message(host.memory, nodes, strings, body, scratch)
+    m := addr tree
+    if lenof problem > 0 then
+        try rpc_error(host, m, data.unknown, 32700, problem)
+        return
+    elsif data.kind_of(m, 0) <> data.record then
+        try rpc_error(host, m, data.unknown, 32600, "a message is an object")
+        return
+    end if
+    id := member(m, 0, "id")
+    key := member(m, 0, "method")
+    method := word_at(m, key)
+    params := member(m, 0, "params")
+    if not modules.same(property(m, 0, "jsonrpc"), "2.0") or (id <> data.unknown and
+      not has_kind(m, id, data.text) and not integer_id(m, id)) then
+        try rpc_error(host, m, id, 32600, "not a JSON-RPC 2.0 message")
+    elsif not has_kind(m, key, data.text) then
+        if id == data.unknown then try rpc_error(host, m, id, 32600, "a message has no method") end if
+    elsif id <> data.unknown then
+        handle_request(host, r, e, m, id, method, params) else (reason)
+            if reason == channel_failure then
+                host.errors.used[0] = 0
+                try hosted.append(host.errors, "refine lsp: internal compiler defect answering ")
+                try hosted.append(host.errors, method)
+                try hosted.append(host.errors, ": the host refused a write")
+                host.channel.log(host.errors.bytes[0..<host.errors.used[0]]) else (err) _ = err end
+                fail reason
+            end if
+            try rpc_error(host, m, id, 32603, "refine: internal compiler defect")
+        end
+    elsif modules.same(method, "exit") then
+        done = true
+        return
+    elsif e.started then
+        notify_editor(host, e, m, method, params, scratch) else (reason)
+            fail reason when reason == channel_failure
+            host.output.used[0] = 0
+            try tell_editor(host, false, "refine: the editor workspace is full; close a document and retry")
+        end
+    end if
+end handle_frame

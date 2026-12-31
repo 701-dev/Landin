@@ -21,7 +21,7 @@ import compiler/landin/toolchain
 import core/text/locations
 import core/text/scanning
 
-failure: type = driver_inputs.reported | projects.failure | stage_reports.failure | toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
+failure: type = channel_failure | driver_inputs.reported | projects.failure | stage_reports.failure | toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
     scanning.absent | scanning.full | locations.outside | scanner.exhausted |
     modules.invalid_source | resolution.unsupported | checking.unsupported |
     lowering.unsupported | optimization.invalid_rewrite | responses.space
@@ -72,7 +72,8 @@ end target
 --  A failed parse publishes no tree. Recover its diagnostics while
 --  the original host snapshots and their paths are still available.
 syntax_failure: (cfg: modules.request, fs: modules.host, work: modules.workspace,
-                 errors: hosted.output) -> none ! failure =
+                 errors: hosted.output, recovered: []mut bool, bytes: []mut u8) -> (retry: bool) ! failure =
+    retry = false
     mut fixes: [12288]parser.line_edit = zeroed
     mut order: [4096]usize = zeroed
     for i in usize(0)..<cfg.g.used[0].files do
@@ -91,6 +92,13 @@ syntax_failure: (cfg: modules.request, fs: modules.host, work: modules.workspace
             cfg.store.trees[i].nodes = parsed.built.nodes
             errors.used[0] = try diagnostics.append_report(snap, seq, faults, cfg.store, parsed.built,
                 work.issues[0..<total], fixes, order, errors.bytes, errors.used[0], false)
+            slot := cfg.g.files[i].snapshot - 1
+            if lenof recovered > 0 and not recovered[slot] and lenof faults == 0 then
+                recovered[slot] = true
+                record := fs.slots[slot]
+                retry = try recover_bodies(cfg.store, parsed.built, seq, work.issues[0..<total],
+                                           bytes[record.text_at..<record.text_end])
+            end if
             return
         end if
     end for
@@ -187,7 +195,13 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut path: [65536]u8 = zeroed
     work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces], faults: faults[0..<4096],
         layout: layout[0..<lenof layout], declarations: declarations[0..<lenof declarations], issues: issues[0..<4096], path: path[0..<65536])
-    fs := try driver_inputs.discover(host.fs, work, names, r.operands, r.roots, r.library, startup, r.tests_of, slots, bytes, lines, entries, paths, objects, host.errors)
+    mut imports: [1024]usize = zeroed
+    --  Source retention starts after discovery. Lend its full capacity
+    --  to the reader for a large open buffer.
+    mut scratch: []mut u8 = []
+    if lenof r.analysis > 0 then scratch = r.analysis[0].bytes end if
+    fs := try driver_inputs.discover(host.fs, work, names, r.operands, r.roots, r.library, startup, r.tests_of, slots, bytes, lines, entries, paths, objects, host.errors, imports, scratch)
+    if lenof r.analysis > 0 then try retain_sources(r.analysis[0], fs, bytes, names, imports) end if
     --  Keep the identity returned by each read. A new lookup here or
     --  at publication would forget a source renamed during compilation.
     for i in usize(0)..<lenof fs.slots do
@@ -214,17 +228,26 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
         overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
     observers: [1]any modules.listener = [any(addr r.watch)]
-    modules.load_with_startup(fs, cfg, work, startup, observers) else (problem)
-        if problem == modules.invalid_source then
+    mut recovered: [source_capacity]bool = zeroed
+    scope := if lenof r.analysis > 0 then lenof recovered else 0 end if
+    loop do
+        modules.load_with_startup(fs, cfg, work, startup, observers) else (problem)
+            fail problem when problem <> modules.invalid_source
             try trace_sources(host, r, fs.slots[0..<progress[0].files], bytes)
-            try syntax_failure(cfg, fs, work, host.errors)
+            if try syntax_failure(cfg, fs, work, host.errors, recovered[0..<scope], bytes) then
+                r.analysis[0].holes = true
+                progress[0] = zeroed
+                for i in usize(0)..<lenof trees do trees[i] = zeroed end for
+                continue
+            end if
             try sample(r.watch, progress[0].files, modules.finished)
             try next_stage(r, "loading")
             try next_stage(r, "syntax")
             try failed_stage(host, r, cfg, fs, 0)
-        end if
-        fail problem
-    end
+            fail problem
+        end
+        break
+    end loop
     try trace_sources(host, r, fs.slots, bytes)
     for i in usize(0)..<progress[0].files do
         original := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, owners[i].snapshot)
@@ -234,6 +257,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try next_stage(r, "syntax")
     try package_imports(host, cfg, fs, r)
     try modules.configure(cfg)
+    if lenof r.analysis > 0 then editor_options(r.analysis[0], cfg) end if
     mut description: device = zeroed
     cfg.facts.vfp = try validate_directives(host, r, cfg, fs, description)
     try next_stage(r, "configuration")
@@ -260,7 +284,9 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, des
     if n.reports > 0 then try failed_stage(host, r, cfg, fs, n.declarations) end if
     if n.reports > 0 then
         try resolution_reports(host, cfg, fs, data, n)
-        fail refused
+        fail refused when lenof r.analysis == 0 or not wants_navigation(r.analysis[0])
+        for issue in cfg.g.reports[0..<n.reports] do fail refused when issue.code <> 201 end for
+        n.reports = 0
     end if
     files := cfg.g.used[0].files
     mut ordered: [source_capacity]sources.record = zeroed
@@ -301,8 +327,13 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.
-        fail problem when problem <> checking.unsupported or count[0] == 0
+        fail problem when problem <> checking.unsupported or (count[0] == 0 and (lenof r.analysis == 0 or not wants_navigation(r.analysis[0])))
     end
+    if lenof r.analysis > 0 and wants_navigation(r.analysis[0]) then
+        try navigate(r.analysis[0], w)
+        status = 0
+        return
+    end if
     try module_access(w)
     if count[0] == 0 and assertions then
         count[0] = try modules.layout_assertions(configuration)
@@ -310,6 +341,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     try next_stage(r, "checking")
     if count[0] > 0 then try failed_stage(host, r, configuration, fs, stop) end if
     try diagnose_checks(w, r, host.errors)
+    fail refused when lenof r.analysis > 0 and r.analysis[0].holes
     mut problems: []documenting.issue = []
     if r.doc > 0 and host.tools.cancellation() == 0 then
         problems = try documenting.collect(r.doc, w, data, n, configuration.g.used[0].units, tokens, spaces)
