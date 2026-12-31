@@ -1,0 +1,169 @@
+--  D192, D1292, D2291. Read the identity that survives stripping.
+--  Every offset is relative to the enclosing slice. Bound it before
+--  narrowing a 64-bit file field or adding any header-relative offset.
+import core/bits
+import core/mem
+import core/sha2
+import core/text
+import strings/hex
+
+public assembly: atom
+public elf: atom
+public executable: atom
+public symbols: atom
+public pe: atom
+public image: type = assembly | elf | executable | symbols | pe
+
+public identity: type = struct
+    kind: image
+    digest: [64]u8
+    present: bool
+    uuid: [16]u8
+    has_uuid: bool
+end identity
+
+public valid: (s: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof s <> 64
+    for c in s do
+        return when (c < 48 or c > 57) and (c < 97 or c > 102)
+    end for
+    yes = true
+end valid
+
+part: (bytes: []u8, at: u64, size: u64) -> (s: []u8 from bytes) ! mem.out_of_bounds =
+    fail mem.out_of_bounds when at > u64(lenof bytes) or size > u64(lenof bytes) - at
+    s = bytes[usize(at)..<usize(at + size)]
+end part
+
+name: (bytes: []u8) -> (s: []u8 from bytes) =
+    s = bytes[0..<mem.find(bytes, 0)]
+end name
+
+half: (bytes: []u8, offset: usize) -> (n: usize) ! mem.out_of_bounds =
+    mut at := offset
+    n = usize(try bits.read_u16(bytes, at, bits.little))
+end half
+
+word: (bytes: []u8, offset: usize) -> (n: u64) ! mem.out_of_bounds =
+    mut at := offset
+    n = u64(try bits.read_u32(bytes, at, bits.little))
+end word
+
+wide: (bytes: []u8, offset: usize) -> (n: u64) ! mem.out_of_bounds =
+    mut at := offset
+    n = try bits.read_u64(bytes, at, bits.little)
+end wide
+
+--  Keep "no identity" distinct from a foreign linker's shorter ID.
+record_id: (inout id: identity, value: []u8) -> none =
+    id.present = lenof value > 0
+    id.digest = zeroed
+    if lenof value == 64 then (mem.copy(id.digest, value) else none) end if
+end record_id
+
+section: (bytes: []u8, row: []u8, large: bool) -> (s: []u8 from bytes) ! mem.out_of_bounds =
+    if large then s = try part(bytes, try wide(row, 24), try wide(row, 32))
+    else s = try part(bytes, try word(row, 16), try word(row, 20)) end if
+end section
+
+elf_id: (bytes: []u8, inout id: identity) -> none ! mem.out_of_bounds =
+    id.kind = elf
+    fail mem.out_of_bounds when lenof bytes < 6 or bytes[5] <> 1
+    large := bytes[4] == 2
+    start := if large then try wide(bytes, 40) else try word(bytes, 32) end if
+    where := if large then usize(58) else usize(46) end if
+    size := try half(bytes, where)
+    count := try half(bytes, where + 2)
+    index := try half(bytes, where + 4)
+    fail mem.out_of_bounds when index >= count or size < (if large then 64 else 40 end if)
+    rows := try part(bytes, start, u64(count) * u64(size))
+    names := try section(bytes, rows[index * size..<(index + 1) * size], large)
+    mut note: []u8 = ""
+    for i in usize(0)..<count do
+        row := rows[i * size..<(i + 1) * size]
+        at := try word(row, 0)
+        continue when at >= u64(lenof names)
+        key := name(names[usize(at)..<lenof names])
+        if text.equal_bytes(key, ".landin_id") then
+            record_id(id, try section(bytes, row, large))
+        elsif text.equal_bytes(key, ".note.gnu.build-id") then
+            body := try section(bytes, row, large)
+            if try word(body, 8) == 3 then
+                skip := 12 + ((try word(body, 0) + 3) / 4) * 4
+                note = try part(body, skip, try word(body, 4))
+            end if
+        end if
+    end for
+    if not id.present and lenof note > 0 then
+        id.present = true
+        if lenof note == 32 then _ = (hex.encode(note, id.digest, hex.lower) else 0) end if
+    end if
+end elf_id
+
+mach_id: (bytes: []u8, inout id: identity) -> none ! mem.out_of_bounds =
+    kind := try word(bytes, 12)
+    count := try word(bytes, 16)
+    commands := try part(bytes, 32, try word(bytes, 20))
+    fail mem.out_of_bounds when try word(bytes, 4) <> 0x0100000c or (kind <> 2 and kind <> 10)
+    id.kind = if kind == 2 then executable else symbols end if
+    mut cursor: usize = 0
+    for i in u64(0)..<count do
+        _ = i
+        rest := commands[cursor..<lenof commands]
+        cmd := try word(rest, 0)
+        size := try word(rest, 4)
+        fail mem.out_of_bounds when size < 8 or size % 8 <> 0
+        record := try part(rest, 0, size)
+        if cmd == 0x1b and size == 24 then
+            try mem.copy(id.uuid, record[8..<24])
+            id.has_uuid = true
+        elsif cmd == 0x19 and size >= 72 then
+            n := try word(record, 64)
+            fail mem.out_of_bounds when n > (size - 72) / 80
+            for j in usize(0)..<usize(n) do
+                row := record[72 + 80 * j..<72 + 80 * (j + 1)]
+                if kind == 2 and text.equal_bytes(name(row[0..<16]), "__landin_id") and
+                  text.equal_bytes(name(row[16..<32]), "__TEXT") then
+                    record_id(id, try part(bytes, try word(row, 48), try wide(row, 40)))
+                end if
+            end for
+        end if
+        cursor += lenof record
+    end for
+end mach_id
+
+pe_id: (bytes: []u8, inout id: identity) -> none ! mem.out_of_bounds =
+    id.kind = pe
+    at := try word(bytes, 60)
+    header := try part(bytes, at, 24)
+    fail mem.out_of_bounds when try word(header, 0) <> 0x4550
+    count := try half(header, 6)
+    table := try part(bytes, at + 24 + u64(try half(header, 20)), u64(count) * 40)
+    for i in usize(0)..<count do
+        row := table[i * 40..<(i + 1) * 40]
+        continue when not text.equal_bytes(name(row[0..<8]), ".landin")
+        virtual := try word(row, 8)
+        raw := try word(row, 16)
+        length := if raw < virtual then raw else virtual end if
+        record_id(id, name(try part(bytes, try word(row, 20), length)))
+    end for
+end pe_id
+
+public identify: (bytes: []u8) -> (id: identity) ! mem.out_of_bounds =
+    id = (kind: assembly, digest: zeroed, present: false, uuid: zeroed, has_uuid: false)
+    if lenof bytes >= 4 and text.equal_bytes(bytes[0..<4], "\x7fELF") then
+        try elf_id(bytes, id)
+    elsif lenof bytes >= 4 and text.equal_bytes(bytes[0..<4], "\xcf\xfa\xed\xfe") then
+        try mach_id(bytes, id)
+    elsif lenof bytes >= 2 and text.equal_bytes(bytes[0..<2], "MZ") then
+        try pe_id(bytes, id)
+    else
+        mut state := sha2.new_256()
+        sha2.update_256(state, bytes)
+        mut raw: [32]u8 = zeroed
+        sha2.finalize_256(state, raw[0..<32])
+        _ = hex.encode(raw, id.digest, hex.lower) else 0
+        id.present = true
+    end if
+end identify

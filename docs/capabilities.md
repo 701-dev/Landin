@@ -2681,7 +2681,11 @@ the reader's reason and byte offset. The independent dispatcher allows
 Installed library lookup accepts any of the five roots alone.
 A local package with the Landin dispatcher and the four Ada tools
 matched the reference on generated bindings, SVD output, site lookup
-and four GDB transcripts. The `svd`, `site` and `dap` split commands
+and four GDB transcripts.
+The [Landin site command](../roadmap/inputs/backends.md#site-lookup)
+resolves panic sites and caller coordinates without reading the source.
+It checks the assembly hash or the linked image's build identity and,
+when given a dSYM, the Mach-O UUID. The `svd` and `dap` split commands
 still run only in Ada.
 The distributed `refine` still uses Ada for these passes.
 

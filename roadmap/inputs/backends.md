@@ -3530,3 +3530,53 @@ The fixed workspaces can fill before the reader reaches its depth
 limit. With a 985-term sum in an inline function, the Landin command
 exited 71 for exhausted host resources while Ada generated the files.
 Ada still supplies the installed `refine-bindings`.
+
+### Site lookup
+
+The [Landin split](../../compiler/landin/native_site/main.ldn) reads
+the arguments after `site`, including response files. Its
+[resolver](../../compiler/landin/driver/site_tables.ldn) needs the
+product and the source table. It returns path bytes separately from
+the line, byte column and check name so a debugger can present them
+itself. The source files can be absent.
+
+The [image reader](../../compiler/landin/site_images/identity.ldn)
+checks the SHA-256 of assembly, a firmware ELF's `.landin_id`, a
+hosted ELF's GNU build ID, a PE image's `.landin` or a thin arm64
+Mach-O executable's `__TEXT,__landin_id`. A separate dSYM must share
+the executable's UUID. A panic site selects one file range, with
+five checks per byte including the position at end of file. A caller
+needs only a unique file number. Its line and column pass through.
+
+Run the [comparison](../../compiler/landin/site_cases.py) from the
+checkout root on Linux x86-64 with the pinned tools. The split uses
+the independent driver's platform archive and build identity. The
+temporary installation puts both Landin binaries under one prefix.
+
+```sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/driver_cases.py --refine "$refine" --build-only "$out/pairs"
+python3 compiler/landin/site_cases.py --refine "$refine" --driver "$out/pairs/independent"
+```
+
+The comparison uses assembly, Cortex-M firmware, Linux ELF with and
+without symbols, Windows PE and thin arm64 Mach-O. LLVM's `ld64.lld`,
+`dsymutil` and `llvm-strip` produce the Mac files on Linux. A second
+link supplies a different build ID and UUID. All 154 pairs matched on
+both output streams and the exit status. The tests remove the caller
+sources and check the path bytes and coordinates of known calls.
+They cover overlapping file ranges, malformed line offsets, missing
+and corrupt tables, and absent, truncated and mismatched debug files.
+
+Both readers require the whole section header table of an ELF or PE
+image and the whole load command area of a Mach-O executable or dSYM.
+Even when the identity is readable, a missing last byte of that table
+or area gives L0689. A PE with zero sections carries no identity.
+The Landin command now sizes the default map path from the operand.
+A 70,000-byte program name reaches the file read and gives L0003.
+
+A caller line of 2,147,483,648 used to end the Ada command with status
+70 when it converted a valid `u32` to `Natural`. Both commands now print
+the full coordinate range and report L0690 above it. The distributed
+command remains Ada.

@@ -1,0 +1,274 @@
+--  D1292. A table answers only after its image, and any separate
+--  debug file, have been identified. No source file is opened.
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/site_images
+import compiler/landin/syntax
+import core/data
+import core/json
+import core/mem
+import core/text
+import strings/hex
+
+public site_answer: type = struct
+    code: []u8
+    line: i64
+    column: i64
+    reason: []u8
+end site_answer
+
+site_request: type = struct
+    fs: any files.filesystem
+    memory: any mem.allocator
+    artifact: []u8
+    table: []u8
+    default_map: bool
+    symbols: []u8
+    out: hosted.output
+    code: ptr mut usize
+end site_request
+
+site_error: (r: site_request, code: usize, parts: [][]u8) -> none ! failure =
+    r.code.val = code
+    for s in parts do try hosted.append(r.out, s) end for
+    fail refused
+end site_error
+
+bad_table: (r: site_request, why: []u8) -> none ! failure =
+    try site_error(r, 688, [r.table, " is not a source table refine wrote: ", why])
+end bad_table
+
+site_read: (r: site_request, path: []u8, what: []u8, inout storage: mem.byte_buffer)
+           -> (bytes: []u8 from storage) ! failure =
+    mut size: usize = 65536
+    loop do
+        storage = (mem.allocate_bytes(r.memory, size) else begin fail syntax.no_room end)
+        buffer := mem.bytes(storage)
+        read := r.fs.request(files.snapshot, path, "", 0, buffer)
+        if read.status == files.ok then
+            bytes = buffer[0..<read.size]
+            return
+        elsif read.status <> files.exhausted then
+            mut tail: []u8 = ""
+            if read.status == files.missing then
+                tail = ": it does not exist"
+                if r.default_map and modules.same(path, r.table) then
+                    tail = ": it does not exist; refine compile --panic-map writes it beside its output, and --map=FILE names one elsewhere"
+                end if
+            end if
+            try site_error(r, 3, ["cannot read ", what, " ", path, tail])
+        end if
+        mem.release_bytes(r.memory, storage)
+        fail syntax.no_room when size >= 2147483648
+        size *= 2
+    end loop
+end site_read
+
+site_image: (r: site_request, path: []u8, bytes: []u8) -> (id: site_images.identity) ! failure =
+    id = site_images.identify(bytes) else begin
+        try site_error(r, 689, [path, " is not a complete little-endian ELF, thin arm64 Mach-O or PE file, so it names no build"])
+        fail refused
+    end
+end site_image
+
+verify_image: (r: site_request, image: []u8, build: []u8, assembly: []u8) -> none ! failure =
+    id := try site_image(r, r.artifact, image)
+    digest := id.digest[0..<64]
+    if id.kind == site_images.assembly then
+        if not modules.same(digest, assembly) then
+            try site_error(r, 689, [r.artifact, " is not the build ", r.table, " was written with: it is neither an ELF, Mach-O or PE file nor the assembly whose SHA-256 the table records"])
+        end if
+    elsif id.kind == site_images.symbols then
+        try site_error(r, 689, [r.artifact, " is a dSYM's DWARF file; name the executable, and this file with --dsym"])
+    elsif not modules.same(digest, build) then
+        known := site_images.valid(digest)
+        what: []u8 = if not id.present then " carries no build identity" elsif known then " is build "
+                     else " carries a build identity refine did not write" end if
+        try site_error(r, 689, [r.artifact, what, if known then digest else "" end if,
+            ", and ", r.table, " was written with build ", build])
+    end if
+    return when lenof r.symbols == 0
+    mut storage := mem.allocate_bytes(r.memory, 0) else begin fail syntax.no_room end
+    defer mem.release_bytes(r.memory, storage)
+    symbols := try site_read(r, r.symbols, "the dSYM", storage)
+    debug := try site_image(r, r.symbols, symbols)
+    if id.kind <> site_images.executable or debug.kind <> site_images.symbols or
+      not id.has_uuid or not debug.has_uuid or not modules.same(id.uuid, debug.uuid) then
+        try site_error(r, 689, [r.symbols, " is not the dSYM of ", r.artifact, ": --dsym names the DWARF file whose UUID a Mach-O executable shares"])
+    end if
+end verify_image
+
+site_number: (s: []u8) -> (n: i64) =
+    n = -1
+    sixteen := lenof s > 2 and (begins(s, "0x") or begins(s, "0X"))
+    value := if sixteen then (text.parse_hex_u64(s[2..<lenof s]) else begin return end)
+             else (text.parse_u64(s) else begin return end) end if
+    --  The bootstrap checks the prefix before its final multiply.
+    return when value / (if sixteen then 16 else 10 end if) >= 9007199254740991 / 16
+    n = i64(value)
+end site_number
+
+site_field: (m: ptr data.tree, at: usize, key: []u8) -> (value: i64) =
+    value = -1
+    item := member(m, at, key)
+    if item <> data.unknown then value = (json.safe_integer(m, item) else -1) end if
+end site_field
+
+site_reasons: [5][]u8 = ["out_of_range", "overflow", "bad_conversion", "unreachable", "stack_exhausted"]
+
+site_position: (r: site_request, m: ptr data.tree, file: usize, relative: i64, inout result: site_answer) -> none ! failure =
+    lines := member(m, file, "line_offsets")
+    if not has_kind(m, lines, data.list) or data.count_of(m, lines) == 0 then
+        try bad_table(r, "a file with sites has no line_offsets")
+    end if
+    offset := relative / 5
+    result.reason = site_reasons[usize(relative % 5)]
+    mut previous: i64 = -1
+    mut i := data.first(m, lines)
+    mut line: i64 = 0
+    --  Check the whole list, even after locating the requested byte.
+    while i < data.after(m, lines) do
+        here := json.safe_integer(m, i) else -1
+        if here <= previous or (line == 0 and here <> 0) then
+            try bad_table(r, "a file's line_offsets do not ascend from zero")
+        end if
+        inc line
+        if here <= offset then
+            result.line = line
+            result.column = offset - here + 1
+        end if
+        previous = here
+        i = data.after(m, i)
+    end while
+end site_position
+
+site_lookup: (r: site_request, m: ptr data.tree, rows: usize, args: [][]u8, inout result: site_answer) -> none ! failure =
+    panic := lenof args == 1
+    value := site_number(args[0])
+    if panic then
+        if value < 0 or value >= 4294967296 then
+            try site_error(r, 690, ["`", args[0], "` is not a site: a panic handler's site is a u32"])
+        elsif value == 0 then
+            try site_error(r, 690, ["site 0 is the compiler's own guard, which no source operation has"])
+        end if
+    else
+        result.line = site_number(args[1])
+        result.column = site_number(args[2])
+        if value <= 0 or result.line <= 0 or result.column <= 0 then
+            try site_error(r, 690, ["a caller's coordinates are three positive numbers: its file, line and column"])
+        elsif value >= 4294967296 or result.line >= 4294967296 or result.column >= 4294967296 then
+            try site_error(r, 690, ["a caller's file, line and column must each fit in a u32"])
+        end if
+    end if
+    mut found := data.unknown
+    mut recorded := false
+    mut at := data.first(m, rows)
+    while at < data.after(m, rows) do
+        mut matches := false
+        if panic then
+            base := site_field(m, at, "panic_base")
+            size := site_field(m, at, "byte_length")
+            recorded = recorded or base >= 0
+            matches = base >= 0 and size >= 0 and value >= base and (value - base) / 5 <= size
+        else
+            matches = site_field(m, at, "file_id") == value
+        end if
+        if matches then
+            if found <> data.unknown then found = data.unknown break end if
+            found = at
+        end if
+        at = data.after(m, at)
+    end while
+    if found == data.unknown then
+        r.code.val = 690
+        try hosted.append(r.out, if panic then "site " else "file " end if)
+        try hosted.decimal(r.out, u128(value))
+        try hosted.append(r.out, if panic then " is in no file of " else " is not one file of " end if)
+        try hosted.append(r.out, r.table)
+        if panic and not recorded then try hosted.append(r.out, ", which records no sites: compile with --panic-map") end if
+        fail refused
+    end if
+    if panic then try site_position(r, m, found, value - site_field(m, found, "panic_base"), result) end if
+    key := member(m, found, "path_hex")
+    if not has_kind(m, key, data.text) then try bad_table(r, "a file has no path_hex") end if
+    path := word_at(m, key)
+    mut lower := true
+    for c in path do
+        if c >= 65 and c <= 70 then lower = false break end if
+    end for
+    if lenof path == 0 or not lower then
+        try bad_table(r, "a file's path_hex is not hexadecimal")
+    end if
+    r.out.used[0] = hex.decode(path, r.out.bytes) else (e)
+        fail syntax.no_room when e == mem.out_of_memory
+        try bad_table(r, "a file's path_hex is not hexadecimal")
+        fail refused
+    end
+end site_lookup
+
+read_sites: (r: site_request, args: [][]u8, inout result: site_answer) -> none ! failure =
+    mut program := mem.allocate_bytes(r.memory, 0) else begin fail syntax.no_room end
+    defer mem.release_bytes(r.memory, program)
+    image := try site_read(r, r.artifact, "the build", program)
+    mut table := mem.allocate_bytes(r.memory, 0) else begin fail syntax.no_room end
+    defer mem.release_bytes(r.memory, table)
+    source := try site_read(r, r.table, "the source table", table)
+    --  Decoded keys and tokens fit in the input extent. Keep room for
+    --  the reader's diagnostic even when the file itself is empty.
+    mut space := mem.allocate_bytes(r.memory, 2 * lenof source + 256) else begin fail syntax.no_room end
+    defer mem.release_bytes(r.memory, space)
+    bytes := mem.bytes(space)
+    mut nodes := mem.empty_storage(item: data.node)
+    defer mem.release_storage(nodes, r.memory)
+    (problem, tree) := try read_message(r.memory, nodes, bytes[0..<lenof source], source, bytes[lenof source..<lenof bytes])
+    if lenof problem > 0 then try bad_table(r, problem) end if
+    m := addr tree
+    rows := member(m, 0, "files")
+    build := property(m, 0, "build_id")
+    assembly := property(m, 0, "assembly_sha256")
+    if not has_kind(m, rows, data.list) or not site_images.valid(build) or not site_images.valid(assembly) then
+        try bad_table(r, "it needs build_id, assembly_sha256 and files")
+    end if
+    try verify_image(r, image, build, assembly)
+    try site_lookup(r, m, rows, args, result)
+end read_sites
+
+site_suffix: []u8 = ".sources.json"
+
+resolve_with_path: (fs: any files.filesystem, memory: any mem.allocator, artifact: []u8, map: []u8,
+                    symbols: []u8, args: [][]u8, out: hosted.output, path: []mut u8, inout result: site_answer)
+                   -> none ! syntax.no_room =
+    mut table := map
+    if lenof map == 0 then
+        mem.copy(path, artifact) else (e) _ = e fail syntax.no_room end
+        mem.copy(path[lenof artifact..<lenof path], site_suffix) else (e) _ = e fail syntax.no_room end
+        table = path
+    end if
+    mut code: usize = 0
+    r: site_request = (fs: fs, memory: memory, artifact: artifact, table: table,
+        default_map: lenof map == 0, symbols: symbols, out: out, code: addr code)
+    read_sites(r, args, result) else (e)
+        fail syntax.no_room when e <> refused
+        result.code = if code == 3 then "L0003" elsif code == 688 then "L0688"
+                      elsif code == 689 then "L0689" else "L0690" end if
+    end
+end resolve_with_path
+
+--  One site number or three caller coordinates. On success out holds
+--  the original path bytes. A refusal sets code and puts its message
+--  there instead, so a debugger can supply its own presentation.
+public resolve_site: (fs: any files.filesystem, memory: any mem.allocator, artifact: []u8, map: []u8,
+                      symbols: []u8, args: [][]u8, out: hosted.output) -> (result: site_answer) ! syntax.no_room =
+    result = (code: "", line: 0, column: 0, reason: "")
+    out.used[0] = 0
+    if lenof args <> 1 and lenof args <> 3 then
+        result.code = "L0002"
+        try hosted.append(out, "site resolves a site number, or a file number, a line and a column, against a build: refine site PROGRAM SITE")
+        return
+    end if
+    size := if lenof map == 0 then lenof artifact + lenof site_suffix else usize(0) end if
+    mut storage := mem.allocate_bytes(memory, size) else begin fail syntax.no_room end
+    defer mem.release_bytes(memory, storage)
+    try resolve_with_path(fs, memory, artifact, map, symbols, args, out, mem.bytes(storage), result)
+end resolve_site

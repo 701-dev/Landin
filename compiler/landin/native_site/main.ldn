@@ -1,0 +1,69 @@
+import compiler/landin/driver
+import compiler/landin/hosted
+import compiler/landin/native_files
+import compiler/landin/native_processes
+import compiler/landin/processes
+import core/io
+import core/text
+import hosted/blocking
+import hosted/heap
+
+mut output: [4194304]u8 = zeroed
+mut errors: [4194304]u8 = zeroed
+mut message: [4194304]u8 = zeroed
+
+auto_color: (system: blocking.host) -> (enabled: bool) =
+    enabled = false
+    return when not io.is_terminal(system, io.err(system))
+    _ = io.variable_named(system, text.os_string_over("NO_COLOR")) else begin
+        term := io.variable_named(system, text.os_string_over("TERM")) else text.os_string_over("")
+        enabled = not text.os_string_equal(term, "dumb")
+        return
+    end
+end auto_color
+
+public main: () -> (code: i32) =
+    system := blocking.new()
+    disk: native_files.host = (memory: heap.new())
+    host: native_processes.host = (memory: disk.memory)
+    tools: any processes.runner = any(addr host)
+    mut argv: [8192][]u8 = [of ""]
+    count := io.arguments_length(system)
+    code = 2
+    if count > lenof argv then
+        (io.write(system, io.err(system), "error[L0002]: response expansion exceeds 8192 arguments\n") else none)
+        return
+    end if
+    for i in usize(0)..<count do
+        arg := io.argument(system, i) else begin return end
+        argv[i] = text.os_string_bytes(arg)
+    end for
+    code = 71
+    return when not tools.begin_invocation()
+    defer tools.end_invocation()
+    mut used: [3]usize = zeroed
+    out: hosted.output = (bytes: output[0..<lenof output], used: used[0..<1])
+    err: hosted.output = (bytes: errors[0..<lenof errors], used: used[1..<2])
+    scratch: hosted.output = (bytes: message[0..<lenof message], used: used[2..<3])
+    code = driver.site_command(any(addr disk), any(addr disk.memory), identity.protocol, identity.digest,
+        argv[0..<count], auto_color(system), out, err, scratch) else begin
+        io.write(system, io.err(system), "refine-site: host resources exhausted\n") else none
+        return
+    end
+    io.write(system, io.out(system), output[0..<used[0]]) else begin
+        code = 71
+        if tools.cancellation() == 0 then
+            (io.write(system, io.err(system), "refine-site: cannot write to standard output\n") else none)
+        end if
+    end
+    io.write(system, io.err(system), errors[0..<used[1]]) else none
+    signal := tools.cancellation()
+    if signal > 0 then
+        code = 128 + signal
+        used[1] = 0
+        (hosted.append(err, "refine-site: cancelled by signal ") else none)
+        (hosted.decimal(err, u128(signal)) else none)
+        (hosted.append(err, "\n") else none)
+        (io.write(system, io.err(system), errors[0..<used[1]]) else none)
+    end if
+end main
