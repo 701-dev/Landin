@@ -197,7 +197,8 @@ diagnostic: (automatic_color: bool) -> (s: []u8) ! mem.out_of_memory =
         used += lenof message
         s = try cat(["{\"schema\":1,\"kind\":\"diagnostic\",\"code\":\"", category, "\",\"severity\":\"error\",\"message\":", message, ",\"line\":1,\"byte_column\":1,\"labels\":[{\"path\":null,\"path_hex\":\"\",\"first_byte\":0,\"last_byte\":0,\"message\":", message, ",\"primary\":true}],\"notes\":[],\"fixes\":[]}\n"])
     else
-        color := eq(values[3], "always") or (automatic_color and (not supplied[3] or eq(values[3], "auto")))
+        automatic := automatic_color and (not supplied[3] or eq(values[3], "auto"))
+        color := not eq(values[4], "short") and (automatic or eq(values[3], "always"))
         start := used
         used = diagnostics.escaped(pool, used, reason)
         fail mem.out_of_memory when used > lenof pool

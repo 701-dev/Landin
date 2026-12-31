@@ -6855,9 +6855,11 @@ headers and metadata with Ada. Compile and run the generated peers and
 check bad policies, dependency protection, child failures and cancellation.
 
 Done: The [independent command](roadmap/inputs/backends.md#c-bindings-command)
-matched Ada in 61 comparisons and passed 79 generator tests. Terminal
-colour honours an empty `NO_COLOR`, and `--hlp` suggests `--help`.
-Policies allow 64 open JSON containers and Clang syntax trees 2,000.
+matched Ada in 65 comparisons and passed 79 generator tests. Short
+diagnostics stay plain even with `--color=always`. Terminal colour honours
+an empty `NO_COLOR`, and `--hlp` suggests `--help`. The JSON reader limits
+policies to 64 open containers and Clang syntax trees to 2,000 within
+the command's fixed workspaces.
 Qualified C tags retain their selected layout. The shared JSON writer
 indents metadata, and duplicate key diagnostics quote the policy spelling.
 The generated peer returned 42. A failed or cancelled Clang call leaves

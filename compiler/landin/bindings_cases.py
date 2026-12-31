@@ -121,6 +121,11 @@ def compare(refine, split, out):
         for mode in ('default', 'auto', 'never', 'always'):
             flags = [] if mode == 'default' else [f'--color={mode}']
             pair(f'tty-{label}-{mode}', [*flags, '--oops'], 2, terminal=(term, no_color))
+    for mode in ('default', 'auto', 'always'):
+        flags = [] if mode == 'default' else [f'--color={mode}']
+        pair(f'tty-short-{mode}', ['--diagnostics=short', *flags, '--oops'], 2,
+             terminal=('xterm', None))
+    pair('pipe-short-always', ['--diagnostics=short', '--color=always', '--oops'], 2)
     for label, args in [('describe', ['--describe']), ('help', ['--help']),
                         ('expand', ['@arguments']), ('verbose', ['-vv', '-h']),
                         ('complete', ['--complete', '--', '--']),
