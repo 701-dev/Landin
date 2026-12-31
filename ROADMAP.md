@@ -6921,12 +6921,14 @@ after relocation. Require passing CLI, artifact, editor and debugger
 session comparisons for all command ports before R37.38.
 
 Done: The [relocated installation](roadmap/inputs/backends.md#svd-generation-and-installed-commands)
-contains the Landin driver and all four Landin tools. All command
-comparisons passed on Linux x86-64, including 119 SVD pairs. SVD now
-recognises both Xtensa CPUs, reads raw XML names, reports parser
-faults directly, escapes non-ASCII JSON and names conflicting paths
-in the same order as Ada. New output directories pass separation
-checks and cancellation retains its report through rollback.
+contains the Landin driver and all four Landin tools. The installed
+comparisons passed on Linux x86-64, including 138 SVD pairs. SVD now
+recognises both Xtensa CPUs, escapes non-ASCII JSON and names conflicting
+paths in Ada's order. It reports invalid bytes before syntax errors and
+distinguishes declaration and instruction faults. The comparison notes
+record stricter XML names and instruction spacing, line counting and
+the attribute limit. New output directories pass separation checks
+and cancellation retains its report through rollback.
 Import suggestions retain the root separator.
 Dependency warnings follow entry diagnostics and skip implicit startup. Binding
 guards now see the device's float unit. The known starter image

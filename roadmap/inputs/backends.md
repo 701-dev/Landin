@@ -3648,8 +3648,11 @@ form. It also checks both Xtensa CPU names without a policy override,
 the list of supported CPUs, names with colons and conflicting output
 paths. Non-ASCII SVD text, a correction source and a manifest key
 exercise JSON escapes, including surrogate pairs. The malformed inputs
-include invalid UTF-8, attribute errors, broken references, comments,
-declarations and incomplete tags.
+include invalid UTF-8 in text and markup, attribute errors, broken
+references, comments, declarations, processing instructions and
+incomplete tags. The reader checks the whole input for character
+errors first. A bad byte later in the file takes precedence over an
+earlier syntax error, as it does in Ada.
 
 The split runner renders the human report with the input text.
 With only source names, the short and JSON headers give line and
@@ -3691,7 +3694,7 @@ python3 devices/test.py --refine "$out/pairs/relocated installation/bin/refine" 
 python3 bindings/test.py --refine "$out/pairs/relocated installation/bin/refine"
 ```
 
-The clean release build at `06f097067` verified all 495 files after
+The clean release build at `478e27908` verified all 495 files after
 relocation on Linux x86-64. Both compilers reported the same revision
 and source digest. The following pairs passed with the relocated tools.
 
@@ -3704,18 +3707,42 @@ and source digest. The following pairs passed with the relocated tools.
 | tests | 66 |
 | documentation | 75 |
 | bindings | 65 |
-| SVD | 119 |
+| SVD | 138 |
 | site lookup | 154 |
 | editor sessions and additional channel checks | 59 and 29 |
 | debugger CLI and channels, then session transcripts | 27 and 26 |
 
 Packaging that build twice gave identical archives with SHA-256
-`08f32b9096cad41542df66a758065dc9c5cd17f28ff664d287b8da21fc3de621`.
-Running the SVD comparison separately also passed all 119 pairs.
-Two additional review probes compared status, both streams and the
-whole working tree across 969 and 98 pairs. Neither found a difference.
-Those probes are separate from the checked-in comparison, which runs
-as part of `installed_cases.py` and is also available on its own.
+`ef766ccf740be481b262e20e9310a26cb10cf6d6cc6913b5d9018e987ed10f87`.
+Running the SVD comparison separately also passed all 138 pairs.
+Three separate review probes compared status, both streams and the
+whole working tree. The first two found no differences in 969 and
+98 pairs respectively. Of the third probe's 1,038 pairs, 964 agreed.
+These included all cases of declaration errors, invalid bytes and
+unclosed processing instructions.
+The 74 differences fall into four groups.
+
+- In 60 pairs Landin identified a disallowed code point at the start
+  of or within a name. Ada accepts any non-ASCII byte in a name after
+  validating UTF-8. Landin keeps the [XML 1.0 name rules](https://www.w3.org/TR/REC-xml/#NT-Name)
+  even with namespace processing off. For instance, U+00B7 may follow
+  a letter but cannot start a name. Ada accepted 48 inputs that Landin
+  refused. Both refused the 12 entity references, where Ada reported
+  an unknown entity.
+- In six pairs Ada accepted `<?a+b?>` or `<?a!?>`. Neither `+` nor `!`
+  belongs to the target name. Landin requires the
+  [space before instruction data](https://www.w3.org/TR/REC-xml/#sec-pi)
+  and points at the missing separator.
+- In six mismatched end tags with CR-only or LF-CR line endings,
+  the location of the opening tag in the message differed. Ada counts
+  LF only. Landin counts a lone CR as a line end, CR-LF as one and
+  LF-CR as two, consistent with the diagnostic header.
+- Ada accepted two elements with 1,025 and 5,000 attributes. Landin
+  has 1,024 attribute slots per start tag. Exceeding that limit reports
+  host resource exhaustion and exits with status 71.
+
+The checked-in SVD comparison runs as part of `installed_cases.py`
+and is also available on its own. Both commands run manually.
 
 The project comparison checks all nine executions and the global
 definitions of the images. Eight images matched byte for byte. The
