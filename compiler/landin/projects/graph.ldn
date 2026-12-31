@@ -1,0 +1,216 @@
+import compiler/landin/files
+import compiler/landin/modules
+import core/mem
+
+edge: type = struct
+    source: usize
+    target: usize
+    written: []u8
+    replacement: []u8
+    locked: []u8
+end edge
+mut edges: [16384]edge = [of (source: 0, target: 0, written: "", replacement: "", locked: "")]
+mut links: usize = 0
+
+public allowed: (source: usize, target: usize) -> (yes: bool) =
+    yes = true
+    return when source == target
+    for e in edges[0..<links] do return when e.source == source and e.target == target end for
+    yes = false
+end allowed
+
+public size: () -> (n: usize) =
+    n = count
+end size
+
+public name: (id: usize) -> (s: []u8) =
+    s = packages[id].name
+end name
+
+public directory: (id: usize) -> (s: []u8) =
+    s = packages[id].dir
+end directory
+
+public library: () -> (yes: bool) =
+    yes = packages[0].library
+end library
+
+--  Check each component before following a link or backing up with ..
+--  A final real path alone loses the evidence of a relay in vendor/.
+inside: (h: host, path: []u8) -> (yes: bool) ! failure =
+    mark := used
+    base := packages[0].dir
+    real := try read(h, files.real_path, base)
+    owned: [4][]u8 = [try joined(base, "vendor"), try joined(base, ".landin"),
+                      try joined(real, "vendor"), try joined(real, ".landin")]
+    mut rest := path
+    mut here: []u8 = if lenof path > 0 and path[0] == 47 then "/" else "." end if
+    mut hops: usize = 0
+    mut scratch: [1]u8 = zeroed
+    yes = true
+    while lenof rest > 0 do
+        slash := mem.find(rest, 47)
+        part := rest[0..<slash]
+        rest = if slash < lenof rest then rest[slash + 1..<lenof rest] else "" end if
+        continue when lenof part == 0 or modules.same(part, ".")
+        next := try joined(here, part)
+        if modules.same(part, "..") then here = next continue end if
+        return when lenof next > 4095
+        for j in usize(0)..<lenof owned do
+            break when j == 2 and lenof real == 0
+            return when modules.same(next, owned[j])
+            same := h.fs.request(files.same_file, next, owned[j], 0, scratch)
+            return when same.flag
+        end for
+        r := h.fs.request(files.inspect, next, "", 0, pool[used..<lenof pool])
+        return when r.status <> files.ok
+        if r.flag then
+            inc hops
+            return when hops > 255 or r.size == 0
+            target := pool[used..<used + r.size]
+            used = used + r.size
+            if target[0] == 47 then here = "/" end if
+            rest = try cat([target, "/", rest])
+        else here = next end if
+    end while
+    used = mark
+    yes = false
+end inside
+
+read_package: (h: host, dir: []u8, via: usize, i: usize, written: []u8) -> none ! failure =
+    if not predicate(h, files.directory, dir) then
+        if count == 0 then try bad(h, ["no directory ", dir, ": name the package's directory, which holds its landin.package"]) end if
+        try fault(h, "L0703", i, 1, ["needs ", written, ": no directory ", dir, "; a needs path is relative to the directory of the landin.package that writes it"])
+    end if
+    path := try joined(dir, "landin.package")
+    r := h.fs.request(files.snapshot, path, "", 0, pool[used..<lenof pool])
+    if r.status <> files.ok then
+        if count == 0 then
+            if predicate(h, files.exists, path) then try bad(h, [path, " cannot be read"]) end if
+            try bad(h, ["no landin.package in ", dir, ": a project's directory holds one that describes its package, beginning package OWNER/NAME; docs/commands.md shows one"])
+        end if
+        try fault(h, "L0703", i, 1, ["needs ", written, ": ", dir, " holds no readable landin.package, which a package's directory holds to name it"])
+    end if
+    if count == lenof packages then try fault(h, "L0703", i, 1, ["a project holds at most 256 packages"]) end if
+    packages[count] = empty_package
+    packages[count].data = pool[used..<used + r.size]
+    used = used + r.size
+    packages[count].dir = try cat([dir])
+    packages[count].via = via
+    packages[count].path = path
+    try manifest(h, count)
+    inc count
+end read_package
+
+need: (h: host, i: usize, online: bool, update: bool) -> none ! failure =
+    owner := rows[i].owner
+    current := packages[owner]
+    root := packages[0]
+    mut loc := word(i, 1)
+    mut version := word(i, 2)
+    mut written := loc
+    mut wanted: []u8 = ""
+    mut replacement: []u8 = ""
+    mut locked: []u8 = ""
+    mut origin := current.origin
+    mut tree := current.tree
+    mut place: []u8 = ""
+    if lenof version == 0 then
+        place = try joined(current.dir, loc)
+        if lenof tree > 0 and not modules.same(place, tree) and not starts(place, try cat([tree, "/"])) then
+            try fault(h, "L0703", i, 1, ["needs ", written, ": the package fetched for ", origin, " needs ", place, ", outside the tree fetched for it; a fetched package needs another by its location"])
+        end if
+    else
+        written = try cat([loc, " ", version])
+        wanted = loc[mem.find(loc, 47) + 1..<lenof loc]
+        for j in root.first..<root.limit do
+            continue when not modules.same(word(j, 0), "instead") or not modules.same(word(j, 1), loc)
+            replacement = word(j, 2)
+            if rows[j].count == 3 then
+                place = try joined(root.dir, replacement)
+                tree = ""
+                origin = ""
+            else
+                loc = replacement
+                version = word(j, 3)
+                replacement = try cat([loc, " ", version])
+            end if
+            break
+        end for
+        if lenof place == 0 then
+            which := try resolve_remote(h, i, written, loc, version, online, update)
+            place = chosen[which].tree
+            if not modules.same(chosen[which].version, version) then locked = chosen[which].version end if
+            tree = place
+            origin = loc
+        end if
+    end if
+    if lenof tree == 0 and (try inside(h, place) or try inside(h, try joined(place, "landin.package"))) then
+        try fault(h, "L0703", i, 1, ["needs ", written, ": ", place, " is in the project's vendor/ or .landin/, or reached through them or through a name refine cannot inspect, and they hold what refine fetch writes and nothing of the project's own; move the package out of them, by a short path of its own"])
+    end if
+    mut id: usize = 0
+    mut scratch: [1]u8 = zeroed
+    while id < count do
+        same := h.fs.request(files.same_file, place, packages[id].dir, 0, scratch)
+        break when same.flag
+        inc id
+    end while
+    if id == owner then try fault(h, "L0703", i, 1, ["needs ", written, " names ", current.name, "'s own directory; a package does not need itself"]) end if
+    if id == count then
+        try read_package(h, place, owner, i, written)
+        packages[id].origin = try cat([origin])
+        packages[id].tree = try cat([tree])
+        for j in usize(0)..<id do
+            continue when not modules.same(packages[j].name, packages[id].name)
+            why: []u8 = if j == 0 then ", the project's own" else try cat([", which ", packages[packages[j].via].name, " needs"]) end if
+            try fault(h, "L0703", i, 1, ["needs ", written, ": ", place, " is package ", packages[id].name, ", and so is ", packages[j].dir, why, "; a program holds one package of each name [1470], so make every needs line of it name one directory or one remote package"])
+        end for
+    end if
+    if lenof wanted > 0 and not modules.same(wanted, packages[id].name) then
+        try fault(h, "L0703", i, 1, ["needs ", written, ": ", place, " is package ", packages[id].name, ", and the location names ", wanted, "; a remote package's landin.package names it by its location's last two segments, and a fork keeps the name of the package it stands for"])
+    end if
+    edges[links] = (source: owner, target: id, written: written, replacement: replacement, locked: locked)
+    inc links
+end need
+
+load: (h: host, dir: []u8, online: bool, update: bool) -> none ! failure =
+    count = 0
+    past = 0
+    links = 0
+    selected = 0
+    try read_package(h, dir, 0, 0, "")
+    if try inside(h, packages[0].path) then
+        try bad(h, [packages[0].path, " lies in, or leads through, the project's vendor/ or .landin/, or through a name refine cannot inspect, and they hold what refine fetch writes and nothing of the project's own; make it a file of the project's own"])
+    end if
+    mut j: usize = 0
+    mut errors := false
+    while j < count do
+        p := packages[j]
+        for arity in usize(2)..3 do
+            for i in p.first..<p.limit do
+                continue when rows[i].count <> arity or not modules.same(word(i, 0), "needs")
+                need(h, i, online, update) else (e)
+                    fail e when e <> reported or h.tools.cancellation() <> 0
+                    errors = true
+                end
+            end for
+        end for
+        inc j
+    end while
+    fail reported when errors
+end load
+
+show: (h: host, id: usize, prefix: []u8, seen: []mut u8) -> none ! failure =
+    seen[id] = 1
+    for i in usize(0)..<links do
+        e := edges[i]
+        continue when e.source <> id
+        last := i + 1 == links or edges[i + 1].source <> id
+        try say(h.output, [prefix, if last then "`-- " else "|-- " end if, packages[e.target].name, "  ", e.written])
+        if lenof e.replacement > 0 then try say(h.output, [" (instead ", e.replacement, ")"]) end if
+        if lenof e.locked > 0 then try say(h.output, [" (locked ", e.locked, ")"]) end if
+        try say(h.output, [if seen[e.target] == 1 then " (cycle)" elsif seen[e.target] == 2 then " (shown above)" else "" end if, "\n"])
+        if seen[e.target] == 0 then try show(h, e.target, try cat([prefix, if last then "    " else "|   " end if]), seen) end if
+    end for
+    seen[id] = 2
+end show

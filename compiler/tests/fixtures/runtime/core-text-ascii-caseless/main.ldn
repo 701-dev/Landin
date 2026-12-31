@@ -5,7 +5,10 @@ import core/text
 
 --  The ASCII forms.
 ascii: () -> (yes: bool) =
-    yes = text.equal_ascii_caseless("Hello", "hELLO")
+    yes = text.ascii_folded(u8('A')) == u8('a')
+          and text.ascii_folded(u8('Z')) == u8('z')
+          and text.ascii_folded(255) == 255
+          and text.equal_ascii_caseless("Hello", "hELLO")
           and not text.equal_ascii_caseless("Straße", "STRASSE")
           and not text.equal_ascii_caseless("é", "É")
           and text.equal_ascii_caseless("é", "é")

@@ -87,7 +87,7 @@ statement_list: (b: builder, body: usize, destination: sh_place) -> none ! synta
     if type_at(w, tail) < 6 then
         try statement(b, tail, scope)
     elsif destination.root == 0 then
-        try drop_value(b, tail, scope)
+        try drop_value(b, tail, scope, false)
     elsif sh_stored(type_at(w, tail)) then
         shape: usize = w.rows[tail].typed
         kind: usize = w.store.items[tail - 1].kind

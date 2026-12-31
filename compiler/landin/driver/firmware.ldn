@@ -122,7 +122,8 @@ cortex_image: (host: context, r: request, w: checking.table, t: lowering.table,
             length: u64(try dimension(description, s, 3)), writable: modules.among(flags, "rw rwx"),
             executable: modules.among(flags, "rx rwx"))
     end for
-    p := try cortex_profile(description, device_info, regions, slots)
+    description_profile := try cortex_profile(description, device_info, regions, slots)
+    p := firmware.select_layout(description_profile, r.ram) else begin fail refused end
     mut symbols: [item_capacity]hosted.symbol = zeroed
     mut holders: [32768]usize = zeroed
     mut tried: [row_capacity]usize = zeroed

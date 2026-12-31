@@ -1,0 +1,175 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+
+--  Only the first three levels are location names. A verified package's
+--  own directories and files are already covered by its tree sum.
+extra: (h: host, path: []u8, prefix: []u8, depth: usize) -> (found: []u8) ! failure =
+    found = ""
+    mut listing: [1048576]u8 = zeroed
+    listed := h.fs.request(files.every, path, "", 0, listing)
+    if listed.status <> files.ok then found = try cat([path]) return end if
+    mut at: usize = 0
+    while at < listed.size do
+        stop := at + mem.find(listing[at..<listed.size], 0)
+        fail reported when stop == listed.size
+        leaf := listing[at..<stop]
+        at = stop + 1
+        continue when depth == 0 and modules.same(leaf, "locked")
+        loc := try cat([prefix, leaf])
+        full := try joined(path, leaf)
+        next := try cat([loc, "/"])
+        mut known := false
+        for p in chosen[0..<selected] do
+            if modules.same(p.loc, loc) or starts(p.loc, next) then known = true break end if
+        end for
+        if not known or predicate(h, files.link, full) then found = full return end if
+        if depth < 2 then
+            found = try extra(h, full, next, depth + 1)
+            return when lenof found > 0
+        end if
+    end while
+end extra
+
+check_lock: (h: host) -> none ! failure =
+    if lenof vendor_fault > 0 then try problem(h, "L0707", lock_path, lock_text, 0, 0, [vendor_fault, "; refine fetch --vendor writes it again"]) end if
+    return when not present
+    for p in old[0..<held] do
+        if lookup(chosen[0..<selected], p.loc) == selected then
+            try problem(h, "L0707", lock_path, lock_text, p.at, lenof p.loc, ["landin.lock holds ", p.loc, ", which no package of the project needs; refine fetch takes it out"])
+        end if
+    end for
+    if not modules.same(try render(), lock_text) then
+        try problem(h, "L0706", lock_path, lock_text, 0, 0, ["landin.lock holds what refine fetch writes, but not in its order and form; refine fetch writes it again"])
+    end if
+    if vendored then
+        path := try extra(h, vendor, "", 0)
+        if lenof path > 0 then try problem(h, "L0707", lock_path, lock_text, 0, 0, [path, " is no package landin.lock holds; vendor/ holds what refine fetch --vendor wrote and nothing else, and refine fetch --vendor takes it out"]) end if
+    end if
+end check_lock
+
+clear: (h: host, path: []u8) -> none ! failure =
+    if predicate(h, files.link, path) or not predicate(h, files.directory, path) then _ = files.ask(h.fs, files.remove, path)
+    else _ = files.ask(h.fs, files.remove_tree, path) end if
+    if predicate(h, files.exists, path) or predicate(h, files.link, path) then
+        try bad(h, ["cannot remove ", path, ", which an earlier fetch left; remove it and fetch again"])
+    end if
+end clear
+
+--  Save the first failure across the compensating moves. Reserve room
+--  before the first rename so even a failed rollback can be reported.
+move_reason: (h: host, src: []u8, dest: []u8) -> (why: []u8) ! failure =
+    mut detail: [4096]u8 = zeroed
+    r := h.fs.request(files.rename, src, dest, 0, detail)
+    why = ""
+    if r.status <> files.ok then
+        why = if r.size == 0 then "rename failed" else try cat([detail[0..<r.size]]) end if
+    end if
+end move_reason
+
+publish: (h: host, dir: []u8, text: []u8, vendoring: bool) -> none ! failure =
+    stage := try joined(dir, ".landin")
+    next := try joined(stage, "vendor.new")
+    backup := try joined(stage, "vendor.old")
+    pending := try joined(stage, "landin.lock.new")
+    marker := try joined(vendor, "locked")
+    label := try cat([heading, text])
+    write := (present or selected > 0) and not modules.same(text, lock_text)
+    mut replace := vendoring and (not vendored or not same_text(h, marker, label))
+    if vendoring and not replace then
+        replace = not modules.same(try extra(h, vendor, "", 0), "")
+        for p in chosen[0..<selected] do
+            if not modules.same(p.tree, try joined(vendor, p.loc)) then replace = true end if
+        end for
+    end if
+    if replace then
+        if predicate(h, files.link, vendor) or (predicate(h, files.exists, vendor) and
+          (not vendored or predicate(h, files.link, marker) or not starts(try read(h, files.snapshot, marker), heading))) then
+            try bad(h, [vendor, " changed while refine fetch held it, or is a link; vendor/ is a directory of the project's own, which refine fetch --vendor writes"])
+        end if
+        try clear(h, next)
+        if not change(h, files.new_directory, next, "") then try bad(h, ["cannot make ", next]) end if
+        for p in chosen[0..<selected] do
+            target := try joined(next, p.loc)
+            if not parents(h, target) or not modules.same(try tree_sum(h, p.tree, target), p.sum)
+              or not modules.same(try tree_sum(h, target, ""), p.sum) then
+                try bad(h, ["cannot write ", target, " whole; landin.lock and vendor/ are as they were"])
+            end if
+        end for
+        if not change(h, files.create, try joined(next, "locked"), label) then try bad(h, ["cannot write ", next, "/locked"]) end if
+        if vendored then try clear(h, backup) end if
+    end if
+    if write then
+        try clear(h, pending)
+        if not change(h, files.create, pending, text) then try bad(h, ["cannot write ", pending, "; landin.lock and vendor/ are as they were"]) end if
+    end if
+    fail syntax.no_room when lenof pool - used < 8192
+    fail reported when h.tools.cancellation() <> 0
+    if replace then
+        if vendored then
+            reason := try move_reason(h, vendor, backup)
+            if lenof reason > 0 then try bad(h, ["cannot move ", vendor, " aside to ", backup, ": ", reason, "; landin.lock and vendor/ are as they were"]) end if
+        end if
+        reason := try move_reason(h, next, vendor)
+        if lenof reason > 0 then
+            back: []u8 = if vendored then try move_reason(h, backup, vendor) else "" end if
+            try bad(h, ["cannot rename ", next, " to ", vendor, ": ", reason, "; ",
+                if lenof back == 0 then "landin.lock and vendor/ are as they were"
+                else try cat(["the vendor/ that was is ", backup, ", and cannot be put back: ", back]) end if])
+        end if
+    end if
+    if write then
+        reason := try move_reason(h, pending, lock_path)
+        if lenof reason > 0 then
+            mut back: []u8 = ""
+            if replace then
+                back = try move_reason(h, vendor, next)
+                if vendored and lenof back == 0 then back = try move_reason(h, backup, vendor) end if
+            end if
+            if lenof back > 0 then
+                try bad(h, ["cannot write ", lock_path, ": ", reason, "; it is as it was, but vendor/ cannot be put back (", back, "): the vendor/ that was is ", backup])
+            end if
+            try bad(h, ["cannot write ", lock_path, ": ", reason, "; it and vendor/ are as they were"])
+        end if
+    end if
+    if replace and vendored then _ = files.ask(h.fs, files.remove_tree, backup) end if
+end publish
+
+--  Rebuild reachability from the root after a version changes. In
+--  particular, do not keep the needs of a superseded release.
+fetch: (h: host, dir: []u8, with_vendor: bool, update: bool) -> none ! failure =
+    try open_lock(h, dir, true, with_vendor)
+    mut rounds: usize = 0
+    mark := diagnostics.checkpoint()
+    start := h.errors.used[0]
+    loop do
+        inc rounds
+        if rounds > 32 then try bad(h, ["the versions the project's packages need did not settle in 32 rounds: a version chosen only because another raised it needs what lowers it again; make the needs lines agree, or choose with an instead line in the project's landin.package"]) end if
+        mut failed := false
+        load(h, dir, true, update) else (e)
+            fail e when e <> reported
+            failed = true
+        end
+        mut changed := false
+        for i in usize(0)..<selected do
+            floors[i] = chosen[i]
+            if not modules.same(chosen[i].wanted, chosen[i].version) then changed = true end if
+        end for
+        previous = selected
+        if not changed then
+            fail reported when failed
+            break
+        end if
+        h.errors.used[0] = start
+        diagnostics.rewind(mark, true)
+    end loop
+    vendoring := with_vendor or vendored
+    try publish(h, dir, try render(), vendoring)
+    for p in chosen[0..<selected] do try say(h.output, ["locked ", p.loc, " ", p.version, "\n"]) end for
+    if selected == 0 then try say(h.output, ["the project needs no remote package\n"]) end if
+    if vendoring then
+        try say(h.output, ["vendored ", try number(selected), if selected == 1 then " package into " else " packages into " end if, vendor, "\n"])
+    end if
+end fetch

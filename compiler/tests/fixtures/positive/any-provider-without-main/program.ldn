@@ -24,3 +24,15 @@ end labelled
 relabelled: (host: any named) -> (code: u32) =
     code = labelled(host)
 end relabelled
+
+--  With no provider the call halts. Short circuiting can skip it or
+--  enter it, but no branch follows it on the edge that made the call.
+probe: type = concept (provider: type)
+    stopped: (self: provider) -> (yes: bool)
+end probe
+
+guarded: (host: any probe, done: bool) -> (code: u32) =
+    code = 0
+    if done or host.stopped() then code = 1 end if
+    if host.stopped() and done then code = 2 end if
+end guarded

@@ -1,0 +1,196 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/projects
+import compiler/landin/publication
+import compiler/landin/responses
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text/scanning
+
+--  Enter the regular compiler after assembling one program's arguments.
+--  They are already expanded: do not reopen response files or reinterpret
+--  a literal @ in an operand. Keep the byte spans for attached -L paths.
+compile_product: (host: context, args: [][]u8, protected: publication.inputs) -> (status: i32) ! failure =
+    mut bytes: [2097152]u8 = zeroed
+    mut spans: [8192]sources.span = zeroed
+    mut used: [1]usize = zeroed
+    o: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    for i in usize(0)..<lenof args do
+        spans[i].first = used[0]
+        try hosted.append(o, args[i])
+        spans[i].limit = used[0]
+    end for
+    mut no_inputs: [1]responses.input = zeroed
+    expanded: responses.expansion = (bytes: o.bytes, arguments: spans[0..<lenof args], inputs: no_inputs[0..<0], count: lenof args, consumed: 0, problem: "", subject: zeroed)
+    status = try parse(host, args, args, expanded, protected, true)
+end compile_product
+
+project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, values: [][]u8,
+                  protected: publication.inputs, verbose: bool) -> (status: i32) ! failure =
+    h: projects.host = (fs: host.fs, tools: host.tools, output: host.output, errors: host.errors, trace: host.trace, verbose: verbose and modules.same(cmd, "fetch"))
+    status = 0
+    profile := projects.argument(keys, values, "--profile")
+    if verbose and modules.among(cmd, "build fetch") then
+        dir: []u8 = if lenof operands == 0 then "." else operands[0] end if
+        try hosted.append(host.trace, try projects.cat(["refine ", cmd, ": host=", host.build.triplet, "; project=", dir]))
+        if modules.same(cmd, "build") then
+            try hosted.append(host.trace, try projects.cat(["; profile=", if lenof profile == 0 then "default" else profile end if]))
+            for i in usize(0)..<lenof keys do
+                continue when modules.same(keys[i], "--profile")
+                try hosted.append(host.trace, "\n  ")
+                try json_text(host.trace, if lenof values[i] == 0 then keys[i] else try projects.cat([keys[i], "=", values[i]]) end if)
+            end for
+        end if
+        try hosted.append(host.trace, "\n")
+    end if
+    start := host.trace.used[0]
+    projects.execute(h, cmd, operands, keys, values) else (e)
+        if h.verbose then host.trace.used[0] = start end if
+        fail bad_use when e == projects.misuse
+        fail e
+    end
+    return when not modules.same(cmd, "build")
+    mut args: [8192][]u8 = [of ""]
+    mut n: usize = 1
+    library := projects.library()
+    args[0] = if library then "check" else "compile" end if
+    for i in usize(0)..<lenof keys do
+        continue when not modules.same(keys[i], "--root")
+        args[n] = try projects.cat(["--root=", values[i]])
+        inc n
+    end for
+    for i in usize(0)..<projects.size() do
+        fail syntax.no_room when n == lenof args
+        args[n] = try projects.cat(["--root=", projects.name(i), "=", projects.directory(i)])
+        inc n
+    end for
+    mut defaults: [256][]u8 = [of ""]
+    settings := projects.settings(h, profile, keys, values, defaults) else (e)
+        fail bad_use when e == projects.misuse
+        fail e
+    end
+    for arg in defaults[0..<settings] do
+        continue when library and not accepts("check", arg[0..<mem.find(arg, 61)])
+        fail syntax.no_room when n == lenof args
+        args[n] = arg
+        inc n
+    end for
+    for i in usize(0)..<lenof keys do
+        key := keys[i]
+        continue when modules.among(key, "--root --profile") or (library and not accepts("check", key))
+        fail syntax.no_room when n == lenof args
+        args[n] = if lenof values[i] == 0 then key else try projects.cat([key, "=", values[i]]) end if
+        inc n
+    end for
+    fail syntax.no_room when n + 4 > lenof args
+    mut inputs := protected
+    jobs := projects.plan(h, inputs) else (e)
+        fail bad_use when e == projects.misuse
+        fail e
+    end
+    mut out: []u8 = ""
+    mut windows := false
+    if not library then
+        for arg in args[0..<n] do
+            if modules.among(arg, "--target=windows-arm64 --target=windows-x86-64") then windows = true end if
+        end for
+        dirs: [3][]u8 = [".landin", "build", if lenof profile == 0 then "default" else profile end if]
+        out = projects.directory(0)
+        for part in dirs do
+            out = try projects.joined(out, part)
+            if not projects.change(h, files.mkdir, out, "") then
+                try hosted.append(host.errors, try projects.cat(["error[L0005]: cannot make the build directory ", out, ": a file is there, or the directory cannot be written\n"]))
+                fail refused
+            end if
+        end for
+    end if
+    for job in jobs do
+        fail refused when host.tools.cancellation() <> 0
+        mut stop := n
+        mut path: []u8 = ""
+        if not library then
+            path = try projects.cat([out, "/", job.name, if windows then ".exe" else "" end if])
+            args[stop] = try projects.cat(["-o=", path])
+            inc stop
+        end if
+        args[stop] = "--"
+        args[stop + 1] = job.entry
+        code := compile_product(host, args[0..<stop + 2], inputs) else (e)
+            if e == bad_use then 2 else 1 end if
+        end
+        if code > 0 then
+            if code > status then status = code end if
+        elsif library then try hosted.append(host.output, try projects.cat(["checked ", job.name, "\n"]))
+        else try hosted.append(host.output, try projects.cat(["built ", job.name, ": ", path, "\n"])) end if
+    end for
+end project_command
+
+owner_of: (cfg: modules.request, unit: usize) -> (id: usize) ! failure =
+    id = 0
+    return when unit == 1
+    path := try scanning.spelling(cfg.names, cfg.g.units[unit - 1].logical)
+    while id < projects.size() do
+        name := projects.name(id)
+        return when modules.same(path, name) or (lenof path > lenof name and path[lenof name] == 47 and modules.same(path[0..<lenof name], name))
+        inc id
+    end while
+end owner_of
+
+package_imports: (host: context, cfg: modules.request, fs: modules.host, r: request) -> none ! failure =
+    mut mapped := false
+    for root in r.roots do
+        m := modules.mapped(root, "")
+        if m.directory > 0 then mapped = true break end if
+    end for
+    return when not mapped
+    for j in usize(0)..<cfg.g.used[0].files do
+        owner := if r.project then try owner_of(cfg, cfg.g.files[j].owner) else projects.size() end if
+        t := cfg.store.trees[j]
+        for k in usize(1)..t.imports do
+            id := try syntax.slot(cfg.store, t, t.nodes, k)
+            target := cfg.g.nodes[t.start + id - 1].target
+            continue when target == 0
+            logical := try scanning.spelling(cfg.names, cfg.g.units[target - 1].logical)
+            mut name: []u8 = ""
+            for root in r.roots do
+                m := modules.mapped(root, logical)
+                if m.directory > 0 and m.serves then name = root[0..<m.directory - 1] break end if
+            end for
+            continue when lenof name == 0
+            needed := if r.project then try owner_of(cfg, target) else projects.size() end if
+            n := try syntax.element(cfg.store, t, id)
+            snap := try module_snapshot(cfg, fs, j + 1)
+            o := host.errors
+            mut note: []u8 = ""
+            if owner < projects.size() and (needed == projects.size() or not projects.allowed(owner, needed)) then
+                try module_prefix(o, 704)
+                try hosted.append(o, try projects.cat(["`", logical, "` is a module of the package ", name, ", which ", projects.name(owner), " does not need",
+                    if needed < projects.size() then ": it is in the program only because another package needs it" else "" end if, "\n"]))
+                note = try projects.cat(["D6371: a module imports its own package's modules, the library's and those of the packages its package's landin.package needs; add a needs line for ", name, " to ", projects.name(owner), "'s landin.package"])
+            elsif lenof logical > lenof name then
+                path := try scanning.spelling(cfg.names, cfg.g.units[target - 1].path)
+                continue when lenof path + 1 < lenof logical - lenof name
+                mut pos := lenof path + 1 - (lenof logical - lenof name)
+                while pos <= lenof path do
+                    pos = pos + mem.find(path[pos..<lenof path], 47)
+                    r := files.ask(host.fs, files.exists, try projects.cat([path[0..<pos], "/landin.package"]))
+                    if r.flag then
+                        try module_prefix(o, 705)
+                        try hosted.append(o, try projects.cat(["`", logical, "` is ", path, ", inside ", path[0..<pos], ", which holds a landin.package of its own and so is another package than ", name, "\n"]))
+                        note = "D6370: a directory with its own landin.package is the package it names; add a needs line for it and import its modules by that package's name"
+                        break
+                    end if
+                    inc pos
+                end while
+            end if
+            if lenof note > 0 then
+                o.used[0] = diagnostics.finish(o.bytes, diagnostics.label(o.bytes, o.used[0], snap, n.first, n.limit, ""))
+                try hosted.append(o, try projects.cat(["  = note: ", note, "\n"]))
+                fail refused
+            end if
+        end for
+    end for
+end package_imports

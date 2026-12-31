@@ -15,14 +15,21 @@ short: (w: checking.table, key: usize) -> (yes: bool) =
     end if
 end short
 
-stays: (w: checking.table, key: usize) -> (yes: bool) =
+stays: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
     yes = true
     return when key == 0
     n: syntax.node = checking.node(w, key)
+    if n.kind == syntax.k_call or n.kind == syntax.k_labeled_application then
+        dispatch := inst_edge(w, job, checking.child(w, key, 1))
+        if dispatch.entry <> 0 and dispatch.dynamic <> 0 and dispatch.evidence == 0 then
+            yes = false
+            return
+        end if
+    end if
     yes = n.kind < syntax.k_loop_statement or n.kind > syntax.k_bare_block
     mut i: usize = 1
     while yes and i <= n.slots do
-        yes = stays(w, checking.child(w, key, i))
+        yes = stays(w, job, checking.child(w, key, i))
         inc i
     end while
 end stays
@@ -60,7 +67,7 @@ end decide
 --  Return the false destination with the true block open.
 split: (b: builder, key: usize, scope: usize, test: usize, body: usize) -> (next: usize) ! syntax.no_room | unsupported =
     next = 0
-    jumping: bool = short(b.w, test) and stays(b.w, test)
+    jumping: bool = short(b.w, test) and stays(b.w, b.code.items[b.id - 1].job, test)
     mut answer: usize = 0
     if jumping then
         try reserve(b, test, scope)

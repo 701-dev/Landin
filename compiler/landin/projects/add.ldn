@@ -1,0 +1,135 @@
+import compiler/landin/files
+import compiler/landin/modules
+import core/mem
+
+edited: (h: host, need: []u8, version: []u8) -> (new_text: []u8) ! failure =
+    root := packages[0]
+    data := root.data
+    mut reference := root.first
+    mut seen := false
+    mut top := true
+    new_text = ""
+    for i in root.first..<root.limit do
+        if modules.same(word(i, 0), "profile") then top = false end if
+        if top and not seen then reference = i end if
+        continue when not modules.same(word(i, 0), "needs")
+        reference = i
+        seen = true
+        a := word(i, 1)
+        b := word(i, 2)
+        if lenof version == 0 then
+            continue when lenof b > 0 or not modules.same(try joined(".", a), try joined(".", need))
+            try say(h.output, [root.path, " already needs ", a, "; nothing changed\n"])
+            return
+        end if
+        continue when not modules.same(a, need)
+        if modules.same(b, version) then
+            try say(h.output, [root.path, " already needs ", a, " ", b, "; nothing changed\n"])
+            return
+        end if
+        try say(h.output, ["changed needs ", need, " from ", b, " to ", version, " to ", root.path, "\n"])
+        new_text = try cat([data[0..<rows[i].first[2]], version, data[rows[i].limit[2]..<lenof data]])
+        return
+    end for
+    r := rows[reference]
+    indent := data[r.begin_at..<r.first[0]]
+    mut gap := data[r.limit[0]..<r.first[1]]
+    if not seen and mem.find(gap, 9) == lenof gap then
+        spaces := r.first[1] - r.first[0]
+        first := used
+        for j in usize(0)..<if spaces > 5 then spaces - 5 else 1 end if do
+            _ = j
+            _ = try cat([" "])
+        end for
+        gap = pool[first..<used]
+    end if
+    inner: []u8 = if seen and r.count > 2 then data[r.limit[1]..<r.first[2]] else " " end if
+    eol: []u8 = if mem.find(data, 13) + 1 < lenof data and data[mem.find(data, 13) + 1] == 10 then "\r\n" else "\n" end if
+    missing: []u8 = if data[r.after - 1] == 10 then "" elsif data[r.after - 1] == 13 then "\n" else eol end if
+    new_text = try cat([data[0..<r.after], missing, indent, "needs", gap, need, if lenof version > 0 then inner else "" end if, version, eol, data[r.after..<lenof data]])
+    try say(h.output, ["added needs ", need, if lenof version > 0 then " " else "" end if, version, " to ", root.path, "\n"])
+end edited
+
+add: (h: host, dir: []u8, need: []u8, given: []u8) -> none ! failure =
+    path := try joined(dir, "landin.package")
+    backup := try joined(dir, ".landin/landin.package.old")
+    pending := try joined(dir, ".landin/landin.package.new")
+    if predicate(h, files.link, path) then try bad(h, [path, " is a link; refine add changes a landin.package that is a file of the package's own, and writes nothing through a link"]) end if
+    if not predicate(h, files.exists, path) then try bad(h, ["no landin.package in ", dir, ": refine add changes a package's landin.package; refine init starts one"]) end if
+    if not predicate(h, files.regular, path) then try bad(h, [path, " is no file; refine add changes a landin.package that is a file"]) end if
+    count = 0
+    past = 0
+    try read_package(h, dir, 0, 0, "")
+    if predicate(h, files.exists, backup) or predicate(h, files.link, backup) then
+        try bad(h, [backup, " holds ", path, "'s text from before an earlier refine add, which did not put it back; compare the two, keep what you want, remove ", backup, " and add again"])
+    end if
+    mut version := given
+    if not local_path(need) and lenof given == 0 then
+        version = newest(h, need, "") else (e)
+            fail e when e <> reported
+            try say(h.errors, ["error[L0002]: ", fetch_error, "\n"])
+            fail reported
+        end
+    end if
+    original := packages[0].data
+    offset := h.output.used[0]
+    text := try edited(h, need, version)
+    return when lenof text == 0
+    packages[0].data = text
+    past = 0
+    manifest(h, 0) else (e)
+        h.output.used[0] = offset
+        try say(h.errors, ["error[L0002]: the needs line refine add would write is out of form, as above; ", path, " is unchanged\n"])
+        fail e
+    end
+    if predicate(h, files.directory, pending) and not predicate(h, files.link, pending) then
+        h.output.used[0] = offset
+        try bad(h, [pending, " is a directory, where refine add stages the new text; refine add removes nothing it did not make: look at it, remove it and add again"])
+    end if
+    _ = files.ask(h.fs, files.remove, pending)
+    staged := change(h, files.create, pending, text)
+    if not staged or not change(h, files.create, backup, original) then
+        if staged then _ = files.ask(h.fs, files.remove, pending) end if
+        h.output.used[0] = offset
+        try bad(h, ["cannot stage ", path, "'s new text in .landin; it is unchanged"])
+    end if
+    if not same_text(h, path, original) or not change(h, files.rename, pending, path) then
+        _ = files.ask(h.fs, files.remove, pending)
+        _ = files.ask(h.fs, files.remove, backup)
+        h.output.used[0] = offset
+        try bad(h, [path, " changed while refine add read it; it is as that change left it, and nothing was added: add again"])
+    end if
+    fetch(h, dir, false, false) else (e)
+        h.output.used[0] = offset
+        changed := not same_text(h, path, text)
+        if changed then
+            try say(h.output, ["refine add did not put ", path, " back as it was, since the fetch failed (it changed while the fetch ran, and that change is kept): its text before refine add is in ", backup, ", which the next refine add asks you to remove\n"])
+        elsif not same_text(h, backup, original) then
+            try say(h.output, ["refine add did not put ", path, " back as it was, since the fetch failed (its staged text before changed while the fetch ran, so it holds the needs line refine add wrote): ", backup, " no longer holds its text before refine add; the next refine add asks you to remove what is there\n"])
+        elsif change(h, files.rename, backup, path) then
+            try say(h.output, ["refine add put ", path, " back as it was, since the fetch failed\n"])
+        else try say(h.output, ["refine add could not restore ", path, "; its earlier text is in ", backup, "\n"]) end if
+        fail e
+    end
+    _ = files.ask(h.fs, files.remove, backup)
+end add
+
+validate_add: (h: host, need: []u8, given: []u8) -> none ! failure =
+    if mem.find(need, 92) < lenof need then
+        first := used
+        _ = try cat([need])
+        for i in first..<used do
+            if pool[i] == 92 then pool[i] = 47 end if
+        end for
+        try bad(h, [need, ": a needs path is written with /, on every host, as refine add ", pool[first..<used], " writes it"])
+    end if
+    for b in try cat([need, given]) do
+        if b < 33 or b > 126 then try bad(h, ["refine add takes a needs path or location, and a version, each one word with no space or control character, since each becomes a word of the needs line it writes"]) end if
+    end for
+    if local_path(need) then
+        if lenof given > 0 then try bad(h, ["a local package is needed by its directory alone, with no version: refine add ", need]) end if
+    elsif not try location(need) then
+        try bad(h, [need, ": a needed package is named by its directory, begun with ./ or ../ and relative to the directory of the landin.package, as refine add ../", need,
+            if starts(need, "/") then "" else try cat([" or ./", need]) end if, " names one, or by its remote location and version, as refine add example.com/owner/name v1.2.3 names one"])
+    elsif lenof given > 0 and not modules.same(version_problem(given), "") then try bad(h, [given, " is no version: ", version_problem(given)]) end if
+end validate_add

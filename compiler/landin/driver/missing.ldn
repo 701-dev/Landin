@@ -41,9 +41,15 @@ end missing_root
 
 
 module_path: (o: hosted.output, root: []u8, logical: []u8) -> none ! failure =
-    try hosted.append(o, root)
-    if lenof root > 0 and root[lenof root - 1] <> 47 then try hosted.append(o, "/") end if
-    try hosted.append(o, logical)
+    m := modules.mapped(root, logical)
+    return when not m.serves
+    base := root[m.directory..<lenof root]
+    if m.directory == 0 or not modules.same(base, ".") or lenof logical == m.consumed then
+        try hosted.append(o, base)
+        return when lenof logical == m.consumed
+        if lenof base > 0 and base[lenof base - 1] <> 47 then try hosted.append(o, "/") end if
+    end if
+    try hosted.append(o, logical[m.consumed..<lenof logical])
 end module_path
 
 --  Completing a misspelt last segment needs the directory listing,
@@ -63,7 +69,11 @@ suggest_directory: (host: context, last: usize, cfg: modules.request, fs: module
     mut tied := false
     for root in fs.roots do
         used[0] = 0
-        try module_path(dir, try scanning.spelling(cfg.names, root), path[0..<start])
+        raw := try scanning.spelling(cfg.names, root)
+        m := modules.mapped(raw, path)
+        continue when not m.serves
+        if m.directory > 0 and start < m.consumed then continue end if
+        try module_path(dir, raw, path[0..<start])
         size := used[0]
         r := host.fs.request(files.list, work[0..<size], "", 0, listing)
         continue when r.status <> files.ok
@@ -194,13 +204,30 @@ import_report: (host: context, cfg: modules.request, fs: modules.host, issue: mo
             try hosted.append(o, "module not found: ")
             try hosted.append(o, path)
             try module_label(o, snap, issue)
-            try hosted.append(o, "  = note: [1420]: an import names a directory under a root, and roots are searched in the order given; no directory ")
-            if modules.library_root(head) and fs.library <> 0 then
+            try hosted.append(o, "  = note: [1420]: an import names a directory under a root, and ")
+            mut places: usize = 0
+            library := modules.library_root(head) and fs.library <> 0
+            for key in fs.roots do
+                m := modules.mapped(try scanning.spelling(cfg.names, key), path)
+                if m.serves then inc places end if
+            end for
+            if places == 0 and not library then
+                try hosted.append(o, "each root given as owner/name=DIR serves only its own package's imports (D6370); no root serves this one\n")
+                try suggest_directory(host, leaf_end, cfg, fs, path)
+                return
+            end if
+            try hosted.append(o, "roots are searched in the order given; no directory ")
+            if library then
                 try module_path(o, try scanning.spelling(cfg.names, fs.library), path)
             else
-                for j in usize(0)..<lenof fs.roots do
-                    if j > 0 then try hosted.append(o, if j + 1 == lenof fs.roots then " and " else ", " end if) end if
-                    try module_path(o, try scanning.spelling(cfg.names, fs.roots[j]), path)
+                mut j: usize = 0
+                for key in fs.roots do
+                    raw := try scanning.spelling(cfg.names, key)
+                    m := modules.mapped(raw, path)
+                    continue when not m.serves
+                    inc j
+                    if j > 1 then try hosted.append(o, if j == places then " and " else ", " end if) end if
+                    try module_path(o, raw, path)
                 end for
             end if
             try hosted.append(o, " was found\n")

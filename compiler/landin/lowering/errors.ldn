@@ -159,7 +159,7 @@ recover_body: (b: builder, key: usize, arm: usize, failure: usize, destination: 
     if w.store.items[body - 1].kind == syntax.k_block then
         try statements_into(b, body, destination)
     elsif destination.root == 0 then
-        try drop_value(b, body, w.meanings[arm - 1].opened)
+        try drop_value(b, body, w.meanings[arm - 1].opened, false)
     elsif sh_stored(type_at(w, body)) then
         try sh_into(b, body, w.meanings[arm - 1].opened, w.rows[body].typed, destination)
     else

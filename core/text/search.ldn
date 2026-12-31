@@ -205,8 +205,8 @@ end find_last_bytes
 --  byte is itself, so "STRASSE" does not equal "straße" here as it does in
 --  `unicode.equal_caseless`.
 
---  The byte `value` with A to Z folded to a to z.
-ascii_folded: (value: u8) -> (result: u8) =
+--- Fold ASCII A to Z to a to z. Every other byte is unchanged.
+public ascii_folded: (value: u8) -> (result: u8) =
     result = value
     if value >= u8('A') and value <= u8('Z') then
         result = value + 32

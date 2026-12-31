@@ -6745,7 +6745,7 @@ examples in SR-4960 now match. Ada remains in production. Gate 52828740759 passe
 
 ### R37.372 — Projects and package resolution
 
-Status: planned
+Status: complete
 Depends on: R37.371
 
 Port init, add, tree, fetch and build, including manifests, mapped roots,
@@ -6756,6 +6756,16 @@ Exit evidence: compare the project CLI, filesystem trees, reports, built
 products and their execution with Ada. Exercise local and remote fixtures,
 fresh and cached builds, conflicting versions, cancellation and failed
 fetch, lock and publication operations.
+
+Done: The [independent driver](roadmap/inputs/backends.md#projects-and-package-resolution)
+runs all five project commands. Fixes cover undeclared mapped imports,
+older vendor markers, failed fetches leaving directories, reports and
+status. All 89 project pairs, 1,434 review steps and nine executions
+matched Ada. The starter differs in bytes. The port fixed two stale
+implicit discards, an erased call that crashed lowering and a dependency
+crossing vendor/ through a link. Separating path joining restored the
+debugger inventories. Sharing UTF-8 checks and separating strict and
+lossy JSON quoting fixed four flash overflows. Ada remains in production.
 
 ### R37.373 — Module and project tests
 

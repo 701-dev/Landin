@@ -1547,6 +1547,14 @@ package body Landin.Stages.Lowering is
                or else Landin.Checking.Is_Erased_Forward
                  (Types.all, Of_Tree, Node)));
 
+      --  D377: no value can reach a call through an erased table
+      --  which no conformance supplies. Lowering it ends the block.
+      function Unanswered_Call
+        (Of_Tree : Syn.Tree; Callee : Syn.Node_Id) return Boolean
+        is (Is_Erased_Selection (Of_Tree, Callee)
+            and then Landin.Checking.Evidence_Of (Types.all, Of_Tree, Callee)
+              = Landin.Checking.No_Conformance);
+
       function Is_Utf8_Index
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean;
 
@@ -6206,8 +6214,8 @@ package body Landin.Stages.Lowering is
       --  Every block the jumping form makes is made before its operands
       --  are lowered, so that the right one follows each test, and a
       --  block nothing reached would be malformed.  So the form is taken
-      --  only when no operand holds a control expression, the one operand
-      --  whose arms could all leave and strand the blocks after it.  The
+      --  only when no operand holds a control expression whose arms could
+      --  all leave, or an unanswered call which always halts.  The
       --  walk visits each node of the condition once.
       function Jumps
         (Of_Tree : Syn.Tree; Node : Syn.Node_Id) return Boolean
@@ -6222,6 +6230,10 @@ package body Landin.Stages.Lowering is
               in Syn.If_Statement | Syn.Match_Statement | Syn.Bare_Block
                | Syn.Loop_Statement | Syn.While_Statement
                | Syn.For_Statement
+              or else (Syn.Kind (Of_Tree, Part)
+                         in Syn.Call | Syn.Labeled_Application
+                       and then Unanswered_Call
+                         (Of_Tree, Syn.Callee_Of (Of_Tree, Part)))
             then
                return False;
             end if;
@@ -6804,9 +6816,7 @@ package body Landin.Stages.Lowering is
          --  D377: an erased call of a concept no conformance answers has
          --  no table to dispatch through, because no value of it exists.
          Unanswered : constant Boolean :=
-           Dispatched
-           and then Landin.Checking.Evidence_Of (Types.all, Of_Tree, Callee)
-             = Landin.Checking.No_Conformance;
+           Unanswered_Call (Of_Tree, Callee);
          Parameter_Offset : constant Natural :=
            (if Erased_Self then 1 else 0);
          Source_Signature : constant Landin.Checking.Signature_Id :=

@@ -1,5 +1,6 @@
 import compiler/landin/files
 import compiler/landin/publication
+import compiler/landin/projects
 import compiler/landin/checking
 import compiler/landin/diagnostics
 import compiler/landin/driver_inputs
@@ -19,7 +20,7 @@ import compiler/landin/toolchain
 import core/text/locations
 import core/text/scanning
 
-failure: type = stage_reports.failure | toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
+failure: type = projects.failure | stage_reports.failure | toolchain.space | toolchain.invalid | bad_use | refused | invalid | syntax.no_room | syntax.invalid_tree |
     scanning.absent | scanning.full | locations.outside | scanner.exhausted |
     modules.invalid_source | resolution.unsupported | checking.unsupported |
     lowering.unsupported | optimization.invalid_rewrite | responses.space
@@ -229,6 +230,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     end for
     try next_stage(r, "loading")
     try next_stage(r, "syntax")
+    try package_imports(host, cfg, fs, r)
     try modules.configure(cfg)
     mut description: device = zeroed
     cfg.facts.vfp = try validate_directives(host, r, cfg, fs, description)

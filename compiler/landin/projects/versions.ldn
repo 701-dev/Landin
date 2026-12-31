@@ -1,0 +1,106 @@
+import compiler/landin/modules
+import core/cmp
+import core/mem
+
+commit: (v: []u8) -> (yes: bool) =
+    yes = false
+    return when lenof v <> 40 and lenof v <> 64
+    for b in v do return when not digit(b) and (b < 97 or b > 102) end for
+    yes = true
+end commit
+
+numeric: (s: []u8) -> (yes: bool) =
+    yes = false
+    for b in s do return when not digit(b) end for
+    yes = lenof s > 0
+end numeric
+
+version_problem: (v: []u8) -> (why: []u8) =
+    why = ""
+    return when commit(v)
+    if lenof v > 128 then why = "a version is at most 128 bytes" return end if
+    if lenof v > 0 and (digit(v[0]) or (v[0] >= 97 and v[0] <= 102)) then
+        mut hexadecimal := true
+        for b in v do
+            if not digit(b) and (b < 97 or b > 102) and (b < 65 or b > 70) then hexadecimal = false break end if
+        end for
+        if hexadecimal then
+            why = "a commit is written whole, 40 or 64 lower-case hexadecimal digits, so it names one commit on every host"
+            return
+        end if
+    end if
+    if mem.find(v, 43) < lenof v then
+        why = "a release tag carries no build metadata, +..., which Semantic Versioning does not order"
+        return
+    end if
+    if lenof v < 2 or v[0] <> 118 then
+        why = "a version is a release tag, v1.2.3, or a commit, 40 or 64 lower-case hexadecimal digits"
+        return
+    end if
+    mut at: usize = 1
+    for i in usize(0)..<3 do
+        first := at
+        while at < lenof v and digit(v[at]) do inc at end while
+        if at == first or (i < 2 and (at == lenof v or v[at] <> 46)) then
+            why = "a release tag is vMAJOR.MINOR.PATCH, three decimal numbers, as v1.2.3 is"
+            return
+        elsif at - first > 9 then why = "a number of a release tag has at most nine digits" return
+        elsif at - first > 1 and v[first] == 48 then why = "a number of a release tag has no leading zero" return end if
+        if i < 2 then inc at end if
+    end for
+    return when at == lenof v
+    if v[at] <> 45 then
+        why = "a release tag is vMAJOR.MINOR.PATCH, three decimal numbers, with an optional -PRERELEASE and nothing else"
+        return
+    end if
+    while at < lenof v do
+        inc at
+        first := at
+        while at < lenof v and v[at] <> 46 do
+            b := v[at]
+            if not digit(b) and (b < 65 or b > 90) and (b < 97 or b > 122) and b <> 45 then
+                why = "a pre-release holds letters, digits and - in dot-separated identifiers, and no build metadata"
+                return
+            end if
+            inc at
+        end while
+        if at == first then why = "a pre-release is dot-separated identifiers, none empty, as rc.1 is" return end if
+        if at - first > 1 and v[first] == 48 and numeric(v[first..<at]) then
+            why = "a numeric pre-release identifier has no leading zero"
+            return
+        end if
+    end while
+end version_problem
+
+compatible: (a: []u8, b: []u8) -> (yes: bool) =
+    yes = modules.same(a, b) or (not commit(a) and not commit(b)
+        and modules.same(a[0..<mem.find(a, 46)], b[0..<mem.find(b, 46)]))
+end compatible
+
+--  Compare decimal fields by width before bytes. The end of the core
+--  outranks a suffix, the end of a suffix precedes its extension.
+higher: (a: []u8, b: []u8) -> (yes: bool) =
+    yes = false
+    return when modules.same(a, b)
+    mut i: usize = 1
+    mut j: usize = 1
+    mut field: usize = 0
+    while i < lenof a and j < lenof b do
+        left := i
+        right := j
+        while i < lenof a and a[i] <> 46 and (field >= 3 or a[i] <> 45) do inc i end while
+        while j < lenof b and b[j] <> 46 and (field >= 3 or b[j] <> 45) do inc j end while
+        x := a[left..<i]
+        y := b[right..<j]
+        if not modules.same(x, y) then
+            if numeric(x) <> numeric(y) then yes = numeric(y)
+            elsif numeric(x) and lenof x <> lenof y then yes = lenof x > lenof y
+            else yes = cmp.compare(x, y) == cmp.greater end if
+            return
+        end if
+        inc field
+        inc i
+        inc j
+    end while
+    yes = if field == 3 then i > lenof a else i < lenof a end if
+end higher

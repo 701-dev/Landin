@@ -76,6 +76,17 @@ faults: () -> (ok: bool) =
     ok = fault_at("null false", "text follows the value", 5)
 end faults
 
+--  Strict keys and values use long control escapes and preserve UTF-8.
+strict: () -> (ok: bool) ! data.refused | data.full =
+    mut out: [64]u8 = zeroed
+    mut w := json.write(out)
+    try json.write_begin_record(addr w, 1)
+    try json.write_key(addr w, "x\t")
+    try json.write_text(addr w, "é水😀\n\"\\")
+    try json.write_end_record(addr w)
+    ok = data.named(out[0..<json.written(addr w)], "{\"x\\u0009\":\"é水😀\\u000a\\\"\\\\\"}")
+end strict
+
 lossy: () -> (ok: bool) ! data.refused | data.full =
     mut out: [128]u8 = zeroed
     mut w := json.write(out)
@@ -200,5 +211,7 @@ public main: () -> (code: i32) =
     return when not faults()
     code = 5
     return when not (lossy() else false)
+    code = 6
+    return when not (strict() else false)
     code = 42
 end main

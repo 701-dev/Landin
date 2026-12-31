@@ -42,6 +42,10 @@ public collect: (enabled: bool) -> none =
     used = 0
 end collect
 
+public collecting: () -> (yes: bool) =
+    yes = recording
+end collecting
+
 public complete: () -> (yes: bool) =
     yes = used <= lenof strings
 end complete

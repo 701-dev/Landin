@@ -1185,7 +1185,10 @@ module, and no `core` module is in an import cycle or reaches half of
   White_Space, which `core/text` holds as 25 scalars the Unicode generator
   checks, or a named scalar (D3115); and `for` walks over the parts
   between a separator, the fields between spaces and the lines, each part
-  a span of the source (D3116). For arbitrary bytes, including malformed
+  a span of the source (D3116). `text.ascii_folded` folds one ASCII
+  letter at a time. `core/text/paths` joins slash-separated byte paths
+  in caller storage and reduces dot segments without consulting the
+  filesystem. For arbitrary bytes, including malformed
   text, `core/text/locations` indexes line starts in caller storage and
   resolves offsets through EOF to byte columns and line extents.
   `core/text/scanning` checks one UTF-8 scalar at an arbitrary byte
@@ -2600,6 +2603,13 @@ preserve the existing product and source map. Both drivers also pass
 [296 native emissions and 65 recorded commands](../roadmap/inputs/backends.md#positive-emission-and-recorded-commands),
 including target levels, static imports, link plans and failed firmware
 links.
+
+The independent driver can [start and build projects](../roadmap/inputs/backends.md#projects-and-package-resolution).
+It implements `init`, `add`, `tree`, `fetch` and `build`. A build checks
+the declared dependencies, applies the selected profile and command-line
+overrides, and reads remote packages offline from verified trees.
+The comparison with Ada includes local packages, Git tags, conflicting
+versions, a damaged cache, vendoring and recovery after a failed write.
 
 The independent driver can [format and repair sources](../roadmap/inputs/backends.md#source-formatting-and-exact-fixes).
 `fmt` walks directories, checks the layout or prints a single file.

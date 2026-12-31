@@ -1,0 +1,278 @@
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/processes
+import core/cmp
+import core/mem
+import core/sort
+
+--  Pass a closed environment even for reads of a cached repository.
+environment: [48][]u8 = [
+    "HOME",
+    "PATH",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "XDG_CONFIG_HOME",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_CONFIG_NOSYSTEM",
+    "GIT_SSL_CAINFO",
+    "GIT_SSL_CAPATH",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NIX_SSL_CERT_FILE",
+    "CURL_CA_BUNDLE",
+    "http_proxy",
+    "https_proxy",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "no_proxy",
+    "NO_PROXY",
+    "all_proxy",
+    "ALL_PROXY",
+    "GIT_ASKPASS",
+    "DEVELOPER_DIR",
+    "GIT_TERMINAL_PROMPT=0",
+    "LC_ALL=C",
+    "GIT_CONFIG_COUNT=7",
+    "GIT_CONFIG_KEY_0=gc.auto",
+    "GIT_CONFIG_VALUE_0=0",
+    "GIT_CONFIG_KEY_1=maintenance.auto",
+    "GIT_CONFIG_VALUE_1=false",
+    "GIT_CONFIG_KEY_2=core.hooksPath",
+    "GIT_CONFIG_VALUE_2=/dev/null",
+    "GIT_CONFIG_KEY_3=core.fsmonitor",
+    "GIT_CONFIG_VALUE_3=false",
+    "GIT_CONFIG_KEY_4=submodule.recurse",
+    "GIT_CONFIG_VALUE_4=false",
+    "GIT_CONFIG_KEY_5=fetch.recurseSubmodules",
+    "GIT_CONFIG_VALUE_5=false",
+    "GIT_CONFIG_KEY_6=protocol.ext.allow",
+    "GIT_CONFIG_VALUE_6=never"]
+
+git: (h: host, args: [][]u8, into: []mut u8) -> (r: processes.result) ! failure =
+    mut errors: [65536]u8 = zeroed
+    mut q := processes.tool("git", args)
+    q.action = processes.exact
+    q.separate = true
+    q.environment = environment[0..<lenof environment]
+    fail reported when h.tools.cancellation() <> 0
+    if h.verbose then
+        try say(h.trace, ["  git"])
+        for arg in args do try say(h.trace, [" ", arg]) end for
+        try say(h.trace, ["\n"])
+    end if
+    r = h.tools.run(q, into, errors)
+    if r.status <> processes.ok or r.ended <> processes.exited or r.code <> 0 then
+        mut n := r.errors
+        while n > 0 and errors[n - 1] <= 32 do dec n end while
+        for i in usize(0)..<n do
+            if errors[i] == 10 or errors[i] == 13 or errors[i] == 9 then errors[i] = 32 end if
+        end for
+        fetch_error = if n == 0 then "Git said nothing" elsif n > 400 then try cat([errors[0..<400], "..."]) else try cat([errors[0..<n]]) end if
+        fail reported
+    end if
+end git
+
+answer: (h: host, args: [][]u8) -> (s: []u8) ! failure =
+    r := try git(h, args, pool[used..<lenof pool])
+    first := used
+    used = used + r.size
+    while used > first and (pool[used - 1] == 10 or pool[used - 1] == 13) do dec used end while
+    s = pool[first..<used]
+end answer
+
+failed: (parts: [][]u8) -> none ! failure =
+    fetch_error = try cat(parts)
+    fail reported
+end failed
+
+newest: (h: host, loc: []u8, minimum: []u8) -> (best: []u8) ! failure =
+    url := try cat(["https://", loc])
+    tags := answer(h, ["ls-remote", "--tags", "--refs", url]) else (reason) _ = reason
+        try failed(["Git could not list the tags of ", url, ": ", fetch_error])
+        fail reported
+    end
+    best = try cat([minimum])
+    mut at: usize = 0
+    while at < lenof tags do
+        stop := at + mem.find(tags[at..<lenof tags], 10)
+        tab := at + mem.find(tags[at..<stop], 9)
+        at = stop + 1
+        continue when tab == stop or not starts(tags[tab + 1..<stop], "refs/tags/")
+        v := tags[tab + 11..<stop]
+        continue when not modules.same(version_problem(v), "") or commit(v) or mem.find(v, 45) < lenof v
+        continue when lenof minimum > 0 and not compatible(minimum, v)
+        if lenof best == 0 or higher(v, best) then best = v end if
+    end while
+    if lenof best == 0 then try failed([url, " has no release tag, vMAJOR.MINOR.PATCH; name the version or the commit to need: refine add ", loc, " VERSION"]) end if
+end newest
+
+parents: (h: host, path: []u8) -> (ok: bool) =
+    ok = false
+    for i in usize(1)..<lenof path do
+        continue when path[i] <> 47
+        part := path[0..<i]
+        return when predicate(h, files.link, part) or not change(h, files.mkdir, part, "")
+    end for
+    ok = true
+end parents
+
+--  Validate the entire Git listing before removing a cached tree.
+--  The slices below refer to the listing, held across the blob reads.
+blob: type = struct
+    path: []u8
+    folded: []u8
+    object: []u8
+    size: usize
+end blob
+
+by_name: (unused: bool, a: blob, b: blob) -> (yes: bool) =
+    _ = unused
+    yes = cmp.compare(a.folded, b.folded) == cmp.less
+end by_name
+
+extract: (h: host, repo: []u8, hash: []u8, path: []u8) -> none ! failure =
+    listing := answer(h, [repo, "ls-tree", "-r", "-l", "--full-tree", hash]) else (reason) _ = reason
+        try failed(["Git could not list the tree of ", hash, ": ", fetch_error])
+        fail reported
+    end
+    mut at: usize = 0
+    mut blobs: [10000]blob = [of (path: "", folded: "", object: "", size: 0)]
+    mut bytes: usize = 0
+    mut n: usize = 0
+    while at < lenof listing do
+        stop := at + mem.find(listing[at..<lenof listing], 10)
+        line := listing[at..<stop]
+        at = stop + 1
+        tab := mem.find(line, 9)
+        if tab < 14 or tab == lenof line then try failed(["Git listed the tree in an unreadable form"]) end if
+        leaf := line[tab + 1..<lenof line]
+        if lenof leaf > 0 and leaf[0] == 34 then try failed(["the tree holds a name that is no printable ASCII, ", leaf, "; a fetched package's names are those every host's files can hold"]) end if
+        if starts(line, "160000 ") then try failed(["the tree holds a submodule, ", leaf, "; a fetched package holds its own files, and one it needs is a needs line of its landin.package"]) end if
+        if starts(line, "120000 ") then try failed(["the tree holds a link, ", leaf, "; a fetched package holds files and directories alone, so nothing in it reads outside it"]) end if
+        if not (starts(line, "100644 blob ") or starts(line, "100755 blob ")) then
+            try failed(["the tree holds an invalid entry, ", leaf])
+        end if
+        why := try path_error(leaf)
+        if lenof why > 0 then try failed([leaf, ": ", why]) end if
+        last := 12 + mem.find(line[12..<tab], 32)
+        object := line[12..<last]
+        if not commit(object) then try failed(["Git listed an invalid blob"]) end if
+        mut size: usize = 0
+        for b in line[last..<tab] do
+            continue when b == 32
+            if not digit(b) or size > lenof contents then try failed(["invalid blob size"]) end if
+            size = size * 10 + usize(b - 48)
+        end for
+        bytes = bytes + size
+        if n == lenof blobs then try failed(["the tree holds more than 10000 files"]) end if
+        if bytes > lenof contents then try failed(["the tree holds more than 64 MiB"]) end if
+        blobs[n] = (path: leaf, folded: try fold(leaf), object: object, size: size)
+        inc n
+    end while
+    sort.sort_by(blobs[0..<n], false, by_name)
+    for i in usize(1)..<n do
+        if modules.same(blobs[i].folded, blobs[i - 1].folded) then
+            try failed([blobs[i].path, " and another path of the tree differ only in case, which is one file on some hosts"])
+        end if
+    end for
+    if not parents(h, path) or predicate(h, files.link, path) then try failed(["cannot make ", path]) end if
+    if predicate(h, files.exists, path) then _ = files.ask(h.fs, files.remove_tree, path) end if
+    if not change(h, files.new_directory, path, "") then try failed(["cannot make ", path]) end if
+    for b in blobs[0..<n] do
+        item := try joined(path, b.path)
+        if not parents(h, item) then try failed(["cannot create the directories of ", item]) end if
+        r := try git(h, [repo, "cat-file", "blob", b.object], contents)
+        if r.size <> b.size or not change(h, files.create, item, contents[0..<b.size]) then try failed(["cannot write ", item]) end if
+    end for
+end extract
+
+has_commit: (h: host, repo: []u8, ref: []u8) -> (found: bool) ! failure =
+    found = true
+    _ = answer(h, [repo, "cat-file", "-e", ref]) else (reason)
+        fail reason when reason <> reported
+        found = false
+        ""
+    end
+end has_commit
+
+obtain: (h: host, inout p: pin, update: bool) -> none ! failure =
+    if lenof cache == 0 then try failed(["this host names no cache directory to fetch into: neither LANDIN_CACHE nor the host's own is set; set LANDIN_CACHE"]) end if
+    url := try cat(["https://", p.loc])
+    path := try joined(cache, try cat(["git/", p.loc, ".git"]))
+    repo := try cat(["--git-dir=", path])
+    tag := try cat(["refs/tags/", p.version])
+    if commit(p.version) then p.hash = p.version end if
+    if predicate(h, files.link, path) then try failed(["cannot make ", path]) end if
+    if predicate(h, files.directory, path) then
+        --  Check the existing cache's ancestors before using Git in it.
+        --  Delay creating any missing parents until a tag is advertised.
+        if not parents(h, path) then try failed(["cannot make ", path]) end if
+        held_format := answer(h, [repo, "rev-parse", "--show-object-format"]) else (reason)
+            fail reason when reason <> reported or h.tools.cancellation() <> 0
+            if not starts(fetch_error, "fatal: not a git repository") then fail reported end if
+            _ = files.ask(h.fs, files.remove_tree, path)
+            ""
+        end
+        if lenof held_format > 0 and lenof p.hash > 0 then
+            format: []u8 = if lenof p.hash == 64 then "sha256" else "sha1" end if
+            if not modules.same(format, held_format) then
+                try failed(["the cache's repository ", path, " holds ", held_format, " objects, and a ", format, " commit is asked of it; one repository holds one object format, so the version names a commit of another repository, or the cache's is out of date: remove ", path, " and fetch again"])
+            end if
+        end if
+    end if
+    if not predicate(h, files.directory, path) then
+        mut hash := p.hash
+        if lenof hash == 0 then
+            advertised := answer(h, ["ls-remote", "--refs", url, tag]) else (reason) _ = reason
+                try failed(["Git could not list the tags of ", url, ": ", fetch_error])
+                fail reported
+            end
+            hash = advertised[0..<mem.find(advertised, 9)]
+            if not commit(hash) then try failed([url, " has no tag ", p.version]) end if
+        end if
+        if not parents(h, path) then try failed(["cannot make ", path]) end if
+        _ = try answer(h, ["init", "--bare", "--quiet", "--template=", if lenof hash == 64 then "--object-format=sha256" else "--object-format=sha1" end if, path])
+    end if
+    if lenof p.hash == 0 then
+        ref := try cat([tag, "^{commit}"])
+        if not update then p.hash = (answer(h, [repo, "rev-parse", "--verify", "--quiet", ref]) else "") end if
+        if not commit(p.hash) then
+            _ = answer(h, [repo, "fetch", "--quiet", "--no-tags", url, try cat(["+", tag, ":", tag])]) else (reason) _ = reason
+                try failed(["Git could not fetch tag ", p.version, " from ", url, ": ", fetch_error])
+                fail reported
+            end
+            p.hash = try answer(h, [repo, "rev-parse", "--verify", "--quiet", ref])
+        end if
+    else
+        ref := try cat([p.hash, "^{commit}"])
+        if not try has_commit(h, repo, ref) then
+            _ = (answer(h, [repo, "fetch", "--quiet", "--no-tags", url, p.hash]) else "")
+            if not try has_commit(h, repo, ref) then
+                mut detail: []u8 = ""
+                _ = answer(h, [repo, "fetch", "--quiet", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]) else (reason) _ = reason
+                    detail = try cat([": ", fetch_error])
+                    ""
+                end
+                if not try has_commit(h, repo, ref) then try failed(["Git found no commit ", p.hash, " in ", url, detail]) end if
+            end if
+        end if
+    end if
+    if not commit(p.hash) then try failed(["Git returned an invalid commit"]) end if
+    dest := try joined(cache, try cat(["trees/", p.loc, "/", p.hash]))
+    try extract(h, repo, p.hash, dest)
+    sum := try tree_sum(h, dest, "")
+    if lenof tree_error > 0 then try failed(["the tree written into ", dest, " cannot be summed: ", tree_error]) end if
+    if lenof p.sum > 0 and not modules.same(p.sum, sum) then
+        try failed(["the tree of ", p.hash, " has the SHA-256 ", sum, ", and landin.lock holds ", p.sum, " for it; the lock was changed, or the repository's history was; refine fetch --update chooses afresh"])
+    end if
+    p.tree = dest
+    p.sum = sum
+end obtain

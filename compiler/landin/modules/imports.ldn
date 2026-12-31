@@ -20,10 +20,15 @@ end append
 --  A missing directory permits fallback. A denied listing owns the
 --  diagnostic even if a later root could supply the entire path.
 candidate: (fs: host, names: scanning.table, root: usize, logical: []u8, space: []mut u8) -> (folder: entry) ! syntax.no_room | scanning.absent | scanning.full =
-    folder = lookup(fs, root)
+    raw := try scanning.spelling(names, root)
+    m := mapped(raw, logical)
+    folder = zeroed
+    return when not m.serves
+    base := raw[m.directory..<lenof raw]
+    folder = lookup(fs, try scanning.intern(names, base))
     return when folder.kind == 0
-    mut n: usize = try append(space, 0, try scanning.spelling(names, root))
-    mut i: usize = 0
+    mut n: usize = if m.directory > 0 and same(base, ".") then 0 else try append(space, 0, base) end if
+    mut i := m.consumed
     while i < lenof logical do
         if folder.kind == denied then
             folder.kind = unreadable
