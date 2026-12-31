@@ -3,7 +3,6 @@
 import core/data
 import core/data/xml
 import core/mem
-import core/text/locations
 
 element: type = struct
     at: usize
@@ -81,33 +80,52 @@ child_number: (n: usize, k: []u8, ctx: []u8) -> (v: usize) ! failure =
     v = try number_of(child(n, k), ctx)
 end child_number
 
-malformed: (s: []u8, at: usize, parent: usize) -> none ! failure =
+malformed: (f: xml.failure) -> none ! failure =
     subject = operands[0]
-    offset = at
+    offset = f.at.offset
     pointed = true
-    rest := s[at..<lenof s]
-    mut why: []u8 = "the root element was expected"
-    if starts(rest, "</") and parent <> 0 then
-        end_at := mem.find(rest, 62)
-        name := strip(rest[2..<end_at])
-        size := (locations.index_lines(s, line_starts) else begin fail mem.out_of_memory end)
-        loc := (locations.locate(s, line_starts[0..<size], tree[parent].at) else begin fail mem.out_of_memory end)
-        why = try cat(["</", name, "> does not close <", tags[parent], ">, open since line ", try num(loc.line), ", column ", try num(loc.column)])
-    elsif starts(rest, "<!DOCTYPE") then why = "a document type declaration is not read, and an SVD needs none"
-    elsif starts(rest, "&") then
-        stop := mem.find(rest, 59)
-        if stop < lenof rest and identifier(rest[1..<stop]) then
-            why = try cat(["the entity ", rest[0..<stop + 1], " is not one of the five XML predefines, and no document type declares it"])
-        elsif starts(rest, "&#") then why = "a character reference names a character XML does not admit"
-        else why = "`&` begins no reference; write &amp; for an ampersand" end if
-    elsif lenof rest == 0 then
-        if parent == 0 then why = "the document has no root element"
-        else
-            offset = tree[parent].at
-            why = try cat(["<", tags[parent], "> is not closed before the document ends"])
-        end if
-    elsif parent <> 0 then why = "< begins no tag; write &lt; for a less-than sign"
-    elsif tree[0].count > 0 then why = "only comments, processing instructions and space may follow the root element"
+    mut why: []u8 = "malformed XML"
+    if f.why == xml.bad_lead then why = "a byte that begins no UTF-8 character"
+    elsif f.why == xml.short_utf8 then why = "the text ends inside a UTF-8 character"
+    elsif f.why == xml.bad_continuation then why = "a UTF-8 character is cut short"
+    elsif f.why == xml.overlong then why = "an overlong UTF-8 form"
+    elsif f.why == xml.invalid_character then why = "a character XML does not admit"
+    elsif f.why == xml.invalid_control then why = "a control character XML does not admit"
+    elsif f.why == xml.no_root then why = "the document has no root element"
+    elsif f.why == xml.expected_root then why = "the root element was expected"
+    elsif f.why == xml.after_root then why = "only comments, processing instructions and space may follow the root element"
+    elsif f.why == xml.doctype then why = "a document type declaration is not read, and an SVD needs none"
+    elsif f.why == xml.bad_markup then why = "<! begins nothing an element's content admits"
+    elsif f.why == xml.expected_tag then why = "< begins no tag; write &lt; for a less-than sign"
+    elsif f.why == xml.unclosed_start then why = "the document ends inside a start tag"
+    elsif f.why == xml.unclosed_element then why = try cat(["<", f.detail, "> is not closed before the document ends"])
+    elsif f.why == xml.end_name then why = "an end tag's name was expected"
+    elsif f.why == xml.end_bracket then why = try cat(["> was expected to end the end tag </", f.detail])
+    elsif f.why == xml.wrong_close then why = try cat(["</", f.detail, "> does not close <", f.element, ">, open since line ", try num(f.opening.line), ", column ", try num(f.opening.column)])
+    elsif f.why == xml.missing_space then why = "> or /> was expected, or space before another attribute"
+    elsif f.why == xml.attribute_name then why = "an attribute's name was expected"
+    elsif f.why == xml.attribute_equals then why = try cat(["= was expected after the attribute ", f.detail])
+    elsif f.why == xml.attribute_quote then why = try cat(["a quoted value was expected for the attribute ", f.detail])
+    elsif f.why == xml.attribute_end then why = try cat(["the value of the attribute ", f.detail, " is not closed"])
+    elsif f.why == xml.attribute_lt then why = "< in an attribute value; write &lt;"
+    elsif f.why == xml.duplicate_attribute then why = try cat(["the attribute ", f.detail, " is given twice"])
+    elsif f.why == xml.unclosed_comment then why = "the comment is not closed by -->"
+    elsif f.why == xml.double_dash then why = "-- inside a comment, which XML admits only as the end of it"
+    elsif f.why == xml.unclosed_cdata then why = "the CDATA section is not closed by ]]>"
+    elsif f.why == xml.cdata_end then why = "]]> in character data, where it ends nothing; write ]]&gt;"
+    elsif f.why == xml.pi_target then why = "a processing instruction's target was expected"
+    elsif f.why == xml.unclosed_pi then why = "the processing instruction is not closed by ?>"
+    elsif f.why == xml.misplaced_declaration then why = "an XML declaration belongs only at the document's start"
+    elsif f.why == xml.bad_declaration then why = "malformed XML declaration"
+    elsif f.why == xml.unsupported_encoding then why = try cat(["the XML declaration names the encoding ", f.detail, "; only UTF-8 is read"])
+    elsif f.why == xml.bad_digit then why = "a character reference holds something other than its digits; write &amp; for an ampersand"
+    elsif f.why == xml.decimal_hex then why = "a decimal character reference holds a hexadecimal digit; write &amp; for an ampersand"
+    elsif f.why == xml.reference_overflow then why = "a character reference names no character"
+    elsif f.why == xml.reference_end then why = "a character reference is not ended by `;`; write &amp; for an ampersand"
+    elsif f.why == xml.reference_character then why = "a character reference names a character XML does not admit"
+    elsif f.why == xml.bad_reference then why = "`&` begins no reference; write &amp; for an ampersand"
+    elsif f.why == xml.unknown_entity then why = try cat(["the entity &", f.detail, "; is not one of the five XML predefines, and no document type declares it"])
+    elsif f.why == xml.bad_namespace then why = "invalid namespace binding or qualified name"
     end if
     try reject("L0525", ["the SVD is not XML refine svd reads: ", why])
 end malformed
@@ -116,15 +134,14 @@ read_xml: (s: []u8) -> none ! failure =
     mut stack: [66]xml.frame = zeroed
     mut bindings: [1024]xml.binding = zeroed
     mut attrs: [1024]xml.attr_slot = zeroed
-    mut parser := xml.parse(s, stack, bindings, attrs, scratch)
+    mut parser := xml.parse_raw_utf8(s, stack, bindings, attrs, scratch)
     mut parent: usize = 0
     mut next: usize = 1
     loop do
         start := xml.position(addr parser)
         ev := xml.next(addr parser) else (e)
             fail mem.out_of_memory when e == data.full
-            pos := xml.position(addr parser)
-            try malformed(s, pos.offset, parent)
+            try malformed(xml.fault(addr parser))
             fail reported
         end
         break when ev.what == xml.end_document

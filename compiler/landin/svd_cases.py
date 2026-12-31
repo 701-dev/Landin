@@ -93,6 +93,39 @@ def compare(refine, prefix, out):
                               source.replace(b'Example', b'&#0;'))):
         settings = policy | dict(svd_sha256=hashlib.sha256(text).hexdigest())
         pair(f'bad-xml-{i}', usual, 1, setup=lambda d: inputs(d, text, settings))
+    def variant(name, before, after, status):
+        text = source.replace(before, after)
+        require(text != source, name)
+        settings = policy | dict(svd_sha256=hashlib.sha256(text).hexdigest())
+        pair(name, usual, status, setup=lambda d: inputs(d, text, settings))
+
+    for cpu in (b'Xtensa LX6', b'Xtensa LX7', b'CM23'):
+        variant('cpu-' + cpu.decode(), b'CM7', cpu, int(cpu == b'CM23'))
+    for i, tag in enumerate((b'a:vendor', b'a:b:c')):
+        variant(f'raw-tag-{i}', b'vendor>', tag + b'>', 0)
+    for i, attr in enumerate((b'a:b="1"', b'xmlns:a=""')):
+        variant(f'raw-attribute-{i}', b'schemaVersion="1.1"', attr, 0)
+    for i, attr in enumerate((b'a="1" a="2"', b'a=1', b'a="<"', b'a="1"b="2"')):
+        variant(f'bad-attribute-{i}', b'schemaVersion="1.1"', attr, 1)
+    for i, data in enumerate((b'\xff', b'\xc3(', b'\xc0\x80', b'\xed\xa0\x80', b'\xef\xbf\xbe',
+                              b'\xf4\x90\x80\x80', b'\x00', b'\x01', b']]>', b'a < b', b'<1v>',
+                              b'&#1x;', b'&#;', b'&1;', b'<!--', b'<!--a--b-->', b'<?xml?>')):
+        variant(f'bad-content-{i}', b'Example', data, 1)
+    variant('bad-empty-tag', b'<vendor>', b'<vendor / >', 1)
+    variant('bad-encoding', b'utf-8', b'latin-1', 1)
+    variant('cut-end-tag', b'</device>', b'</devi', 1)
+    variant('misplaced-declaration', b'<?xml', b' <?xml', 1)
+    variant('utf16', source, source.decode().encode('utf-16'), 1)
+    unicode_text = 'café ☃\u2028😀'
+    variant('unicode-access', b'<access>read-write</access>',
+            f'<access>{unicode_text}</access>'.encode(), 0)
+    correction = {'UARTA.CR': {'value': '0x1', 'source': unicode_text}}
+    pair('unicode-source', usual, 0,
+         setup=lambda d: inputs(d, settings=policy | dict(reset_corrections=correction)))
+    pair('unicode-manifest-key', usual, 0,
+         setup=lambda d: inputs(d, settings=policy | dict(correspondence='toy1/café.json')))
+    pair('file-above-modules', usual, 1,
+         setup=lambda d: inputs(d, settings=policy | dict(manifest='toy1')))
     for i, change in enumerate((dict(schema=1), dict(extra=True), dict(prefix='../elsewhere'),
                                 dict(core='h3'), dict(policies={}), dict(selection={'UARTA': ['CR', 'CR']}),
                                 dict(numeric_enums=['X.Y.Z']), dict(notice=['bad\nline']),

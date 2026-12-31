@@ -78,11 +78,13 @@ core_name: (cpu: usize) -> (s: []u8) ! failure =
     return when lenof s > 0
     if cpu == 0 then try inconsistent(1, ["the SVD names no cpu, so the description's core is not known; the policy's core names it"]) end if
     name := name_of(cpu)
+    if eq(name, "Xtensa LX6") then s = "xtensa-lx6" return end if
+    if eq(name, "Xtensa LX7") then s = "xtensa-lx7" return end if
     names: [6][]u8 = ["CM0", "CM0PLUS", "CM3", "CM4", "CM7", "CM33"]
     for i in usize(0)..<lenof names do
         if eq(names[i], name) then s = try cat(["cortex-", try lower(name[1..<lenof name])]) return end if
     end for
-    try unsupported(child(cpu, "name"), ["the SVD's cpu is ", name, ", which is none of CM0, CM0PLUS, CM3, CM4, CM7 and CM33; a RISC-V device's policy names its core, hazard3, esp-rv32imc or esp-rv32imac-clic"])
+    try unsupported(child(cpu, "name"), ["the SVD's cpu is ", name, ", which is none of CM0, CM0PLUS, CM3, CM4, CM7, CM33, Xtensa LX6 and Xtensa LX7; a RISC-V device's policy names its core, hazard3, esp-rv32imc or esp-rv32imac-clic"])
 end core_name
 
 ascii: (s: []u8) -> none ! failure =

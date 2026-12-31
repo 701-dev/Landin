@@ -3258,6 +3258,7 @@ in storage the caller gives, and an optional projection into
 | Call | What it does |
 |---|---|
 | `xml.parse(source, stack, bindings, attrs, scratch)` | makes an immediate pull-parser over `source` using caller-provided slices (`xml.frame`, `xml.binding`, `xml.attr_slot`, `[]mut u8`) |
+| `xml.parse_raw_utf8(source, stack, bindings, attrs, scratch)` | reads UTF-8 XML without namespace processing. Colons belong to names, `local` holds the entire name and `xmlns` declarations are ordinary attributes. The bindings slice may be empty |
 | `xml.next(addr p)` | pulls the next event (`start_element`, `end_element`, `text`, `cdata`, `comment`, `processing_instruction`, `end_document`); empty elements yield `start_element` followed by `end_element` |
 | `xml.attribute_at`, `attribute_named`, `attribute_ns`, `namespace_at` | inspects attributes and `xmlns` declarations on the current `start_element` |
 | `xml.depth`, `xml.position`, `xml.skip_element` | current nesting depth, byte/line/column position, and skipping to the matching `end_element` |
@@ -3265,7 +3266,7 @@ in storage the caller gives, and an optional projection into
 | `xml.copy_events(addr p, addr w)` | streams an entire document from a parser to a writer with no document tree |
 | `xml.document_over(nodes, attrs, namespaces, store)`, `read_document`, `write_document`, `clear_document` | a retained document tree, a Document Object Model (DOM), in caller storage, cleared on failure, preserving namespaces, attributes, mixed content, CDATA, comments, processing instructions and ordered duplicate children |
 | `xml.child_named`, `child_ns`, `next_child_named`, `node_attr`, `node_attr_ns`, `element_text` | queries retained DOM elements, attributes and ordered duplicate children |
-| `xml.data_read_at(addr doc, at)`, `xml.data_write_over(addr w, root, item)` | `xml.data_cursor` (`data.reader`) and `xml.data_writer` (`data.writer`) projecting data-oriented XML (`@name` attributes, `#text` for attribute-bearing text, child elements and leaf scalars; 64-byte key cap; mixed content refused) into `core/data` |
+| `xml.data_read_at(addr doc, at)`, `xml.data_write_over(addr w, root, item)` | `xml.data_cursor` (`data.reader`) and `xml.data_writer` (`data.writer`) projecting data-oriented XML (`@name` attributes, `#text` for attribute-bearing text, child elements and leaf scalars) into `core/data` |
 
 ### Failures, positions and what is refused
 
@@ -3273,6 +3274,15 @@ in storage the caller gives, and an optional projection into
 - `xml.position` returns the `data.position` of the offending byte,
   attribute or construct start: its byte offset, and its line and column
   from 1.
+- When `xml.next` returns `data.refused`, `xml.fault(addr p)` gives the
+  reason in `why` and the position in `at`. Its `detail` borrows the
+  offending name or encoding when available. For `xml.wrong_close`,
+  `detail` names the end tag and `element` and `opening` identify the
+  start tag.
+- The data cursor caps attribute keys at 64 bytes including `@`. It
+  refuses non-whitespace text alongside child elements. The data writer
+  caps every key at 64 bytes. It can write both `#text` and child
+  elements. Write attributes before either.
 - `<!DOCTYPE>` and custom entities of a document type definition (DTD)
   are refused.
 - The XML declaration is consumed during parsing. `copy_events` does not
@@ -3339,7 +3349,13 @@ to a writer and once into a tree:
   bytes, use `json.write_text_lossy(addr writer, value)`. It preserves valid
   UTF-8 and emits `\ufffd` for each invalid byte. It uses `\b`, `\f`, `\n`,
   `\r` and `\t` where possible. Keep the original bytes separately if you
-  need them back. Both writers report `data.full` if the output is too small.
+  need them back.
+- For ASCII output, `json.write_text_ascii(addr writer, value)` refuses
+  malformed UTF-8 and uses the same short control escapes. Each non-ASCII
+  scalar becomes a lowercase `\uXXXX` escape or a pair of escapes for
+  UTF-16 surrogates above U+FFFF. Use `json.write_key_ascii` for the
+  same escapes in member names. All writers report `data.full` if the
+  output is too small.
 - A fraction or exponent selects a float in `data.copy`. Other numbers
   must fit `i64` for negatives or `u64` for nonnegative integers. The
   float reader and writer use `core/text` for binary64 round trips.

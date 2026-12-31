@@ -30,3 +30,24 @@ test_document_depth: (inout each: test.case) -> none ! data.full | data.refused 
     end
     test.check(each, refused, "streaming skip keeps its 128-frame stack")
 end test_document_depth
+
+test_ascii_string: (inout each: test.case) -> none ! data.refused | data.full =
+    mut buf: [64]u8 = zeroed
+    mut w := write(buf)
+    try write_text_ascii(addr w, "caf\xc3\xa9\xe2\x98\x83\xf0\x9f\x98\x80\n\"\x01")
+    test.equal_bytes(each, buf[0..<written(addr w)], "\"caf\\u00e9\\u2603\\ud83d\\ude00\\n\\\"\\u0001\"")
+    w = write_indented(buf, 2)
+    try write_begin_record(addr w, 1)
+    try write_key_ascii(addr w, "\xc3\xa9")
+    try write_text_ascii(addr w, "\xf4\x8f\xbf\xbf")
+    try write_end_record(addr w)
+    test.equal_bytes(each, buf[0..<written(addr w)], "{\n  \"\\u00e9\": \"\\udbff\\udfff\"\n}")
+    w = write(buf[0..<7])
+    mut short := false
+    write_text_ascii(addr w, "\xc3\xa9") else (e) short = e == data.full end
+    test.check(each, short, "an escape and both quotes must fit")
+    w = write(buf)
+    mut bad := false
+    write_text_ascii(addr w, "\xed\xa0\x80") else (e) bad = e == data.refused end
+    test.check(each, bad and written(addr w) == 0, "reject malformed UTF-8 before writing")
+end test_ascii_string
