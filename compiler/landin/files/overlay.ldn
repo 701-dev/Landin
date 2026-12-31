@@ -106,7 +106,7 @@ listing: (o: overlay, op: operation, path: []u8, into: []mut u8) -> (r: reply) =
     end while
 end listing
 
-only_held: (o: overlay, path: []u8) -> (yes: bool) =
+public only_held: (o: overlay, path: []u8) -> (yes: bool) =
     yes = holds(o, path)
     return when not yes
     present := ask(o.under, exists, path)

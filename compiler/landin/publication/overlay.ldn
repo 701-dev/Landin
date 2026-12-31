@@ -1,0 +1,42 @@
+import compiler/landin/files
+
+--  Publication checks paths again when it captures the old generation.
+--  A generated entry's parent may exist only in the overlay. Pass the
+--  physical paths and all observed identities through to the host.
+public overlay: type = struct
+    view: files.overlay
+    under: any adapter
+end overlay
+
+open_overlay: (self: overlay, path: []u8, flags: i32, root: []u8,
+               stage: []mut u8, why: []mut u8) -> (r: files.reply) =
+    if self.view.writes_through then
+        r = self.under.prepare(path, flags, root, stage, why)
+    else
+        r = zeroed
+        r.status = files.refused
+    end if
+end open_overlay
+
+advance_overlay: (self: overlay, token: i32, action: i32, p: inputs,
+                  why: []mut u8) -> (r: files.reply) =
+    mut physical := p
+    mut offsets: [16384]usize = zeroed
+    if action == capture then
+        physical.starts = offsets[0..<lenof offsets]
+        physical.count = 0
+        for i in usize(0)..<p.count do
+            continue when files.only_held(self.view, path_at(p, i))
+            if physical.count == lenof offsets then
+                r = zeroed
+                r.status = files.exhausted
+                return
+            end if
+            offsets[physical.count] = p.starts[i]
+            inc physical.count
+        end for
+    end if
+    r = self.under.advance(token, action, physical, why)
+end advance_overlay
+
+overlay is adapter (prepare: open_overlay, advance: advance_overlay)

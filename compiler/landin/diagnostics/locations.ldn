@@ -3,6 +3,7 @@
 --  machine-readable views. Like its syntax pools this storage belongs to
 --  one invocation. Other clients leave recording off.
 import compiler/landin/sources
+import compiler/landin/syntax
 
 public site: type = struct
     offset: usize
@@ -107,6 +108,32 @@ public rewind: (m: mark, original: bool) -> none =
     written = m.edits
     used = m.bytes
 end rewind
+
+--  A nested command writes a report of its own. Set its labels aside
+--  while retaining their strings and edits. The caller joins the reports
+--  in output order, which can differ from discovery order.
+public detach: (saved: []mut site, offset: usize) -> (n: usize) ! syntax.no_room =
+    n = count - start
+    fail syntax.no_room when n > lenof saved
+    for i in usize(0)..<n do
+        saved[i] = locations[start + i]
+        saved[i].offset += offset
+    end for
+    count = start
+    start = 0
+end detach
+
+public prepend_sites: (saved: []site, length: usize) -> none ! syntax.no_room =
+    fail syntax.no_room when count + lenof saved > lenof locations
+    mut i := count
+    while i > 0 do
+        dec i
+        locations[i + lenof saved] = locations[i]
+        locations[i + lenof saved].offset += length
+    end while
+    for j in usize(0)..<lenof saved do locations[j] = saved[j] end for
+    count += lenof saved
+end prepend_sites
 
 public edits_of: (entry: site) -> (items: []change) =
     items = changes[entry.start..<entry.start + entry.edits]

@@ -9,7 +9,7 @@ public argument: (keys: [][]u8, values: [][]u8, key: []u8) -> (s: []u8 from valu
     end for
 end argument
 
-has: (keys: [][]u8, key: []u8) -> (yes: bool) =
+public has: (keys: [][]u8, key: []u8) -> (yes: bool) =
     yes = true
     for s in keys do return when modules.same(s, key) end for
     yes = false
@@ -17,6 +17,12 @@ end has
 
 public execute: (h: host, cmd: []u8, args: [][]u8, keys: [][]u8, values: [][]u8) -> none ! failure =
     used = 0
+    count = 0
+    if modules.same(cmd, "test") and (not predicate(h, files.exists, "landin.package") or predicate(h, files.directory, "landin.package")) then
+        profile := argument(keys, values, "--profile")
+        if lenof profile > 0 then try bad(h, ["--profile=", profile, " names a profile of a landin.package, and the working directory holds none"]) end if
+        return
+    end if
     fetch_error = ""
     first: []u8 = if lenof args > 0 then args[0] else "" end if
     second: []u8 = if lenof args > 1 then args[1] else "" end if
@@ -24,7 +30,8 @@ public execute: (h: host, cmd: []u8, args: [][]u8, keys: [][]u8, values: [][]u8)
     check := has(keys, "--check")
     update := has(keys, "--update")
     vend := has(keys, "--vendor")
-    if modules.same(cmd, "init") then
+    if modules.same(cmd, "test") then dir = "."
+    elsif modules.same(cmd, "init") then
         if lenof args == 0 or lenof args > 2 then try bad(h, ["init takes the new package's name and, if it is not the working directory, its directory: refine init OWNER/NAME [DIR]"]) end if
         dir = second
     elsif modules.same(cmd, "add") then

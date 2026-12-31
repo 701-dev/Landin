@@ -36,7 +36,7 @@ public cat: (parts: [][]u8) -> (s: []u8) ! syntax.no_room =
     s = pool[first..<used]
 end cat
 
-number: (n: usize) -> (s: []u8) ! syntax.no_room =
+public number: (n: usize) -> (s: []u8) ! syntax.no_room =
     mut size: [1]usize = zeroed
     o: hosted.output = (bytes: pool[used..<lenof pool], used: size[0..<1])
     try hosted.decimal(o, u128(n))
@@ -44,7 +44,7 @@ number: (n: usize) -> (s: []u8) ! syntax.no_room =
     used = used + size[0]
 end number
 
-say: (out: hosted.output, parts: [][]u8) -> none ! syntax.no_room =
+public say: (out: hosted.output, parts: [][]u8) -> none ! syntax.no_room =
     for part in parts do try hosted.append(out, part) end for
 end say
 
@@ -78,7 +78,7 @@ public joined: (base: []u8, leaf: []u8) -> (path: []u8) ! syntax.no_room =
     path = pool[first..<used]
 end joined
 
-predicate: (h: host, op: files.operation, path: []u8) -> (yes: bool) =
+public predicate: (h: host, op: files.operation, path: []u8) -> (yes: bool) =
     r := files.ask(h.fs, op, path)
     yes = r.flag
 end predicate
@@ -89,7 +89,7 @@ public change: (h: host, op: files.operation, path: []u8, other: []u8) -> (ok: b
     ok = r.status == files.ok
 end change
 
-read: (h: host, op: files.operation, path: []u8) -> (s: []u8) ! syntax.no_room =
+public read: (h: host, op: files.operation, path: []u8) -> (s: []u8) ! syntax.no_room =
     r := h.fs.request(op, path, "", 0, pool[used..<lenof pool])
     fail syntax.no_room when r.status == files.exhausted
     s = ""

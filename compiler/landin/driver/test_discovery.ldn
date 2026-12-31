@@ -1,0 +1,136 @@
+import compiler/landin/diagnostics
+import compiler/landin/files
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/parser
+import compiler/landin/projects
+import compiler/landin/scanner
+import compiler/landin/sources
+import compiler/landin/syntax
+import core/mem
+import core/text
+import core/text/locations
+import core/text/scanning
+
+test_case: type = struct
+    name: []u8
+    fallible: bool
+end test_case
+
+discovery: type = struct
+    files_read: usize
+    found: usize
+    chosen: usize
+    malformed: bool
+    shape_error: bool
+end discovery
+
+test_matches: (name: []u8, keys: [][]u8, values: [][]u8) -> (yes: bool) =
+    yes = true
+    for i in usize(0)..<lenof keys do
+        continue when not modules.same(keys[i], "--filter")
+        yes = false
+        _ = text.find_bytes(name, values[i]) else begin continue end
+        yes = true
+        return
+    end for
+end test_matches
+
+--  Only the declaration shape is checked here. The ordinary compiler
+--  checks the type against core/test and the body against its imports.
+test_declarations: (snap: sources.snapshot, keys: [][]u8, values: [][]u8, chosen: []mut test_case,
+                    inout group: discovery, errors: hosted.output, list: bool,
+                    previous: diagnostics.mark, offset: usize) -> none ! failure =
+    mut names_data: [1048576]u8 = zeroed
+    mut heads: [8193]usize = zeroed
+    mut words: [32768]scanning.entry = zeroed
+    names: scanning.table = (slots: words[0..<32768], data: names_data[0..<lenof names_data], index: heads[0..<8193])
+    mut trees: [1]syntax.tree = zeroed
+    store: syntax.forest = (trees: trees[0..<1], items: syntax_nodes[0..<lenof syntax_nodes], edges: syntax_edges[0..<lenof syntax_edges])
+    mut faults: [4096]scanner.fault = zeroed
+    mut declarations: [32768]usize = zeroed
+    mut issues: [4096]parser.report = zeroed
+    stream := try scanner.scan(snap, names, tokens, spaces, faults)
+    seq := tokens[0..<stream.tokens]
+    bad := faults[0..<stream.faults]
+    try parser.layout(seq, spaces[0..<stream.spaces], layout)
+    fresh := try syntax.start_tree(store, 0, 1, lenof snap.text)
+    pre := try parser.prelude(seq, layout, names, store, fresh, declarations, issues)
+    parsed := try parser.headers(seq, layout, names, bad, store, pre, declarations, issues)
+    t := parsed.built
+    if parsed.position.reports > 0 or scanner.has_errors(bad) then
+        group.malformed = true
+        if list and not group.shape_error then
+            mut fixes: [12288]parser.line_edit = zeroed
+            mut order: [4096]usize = zeroed
+            total := try parser.restated(snap.text, seq, bad, store, t, issues, parsed.position.reports, fixes)
+            errors.used[0] = try diagnostics.append_report(snap, seq, bad, store, t, issues[0..<total], fixes, order, errors.bytes, errors.used[0], false)
+        end if
+        return
+    end if
+    root := try syntax.element(store, t, t.nodes)
+    for i in t.imports..<root.slots do
+        id := try syntax.slot(store, t, t.nodes, i + 1)
+        n := try syntax.element(store, t, id)
+        continue when n.kind <> syntax.k_function_declaration
+        name := try scanning.spelling(names, n.name)
+        continue when not begins(name, "test_")
+        mut valid := n.slots == 4 and try syntax.slot(store, t, id, 1) == 0
+        if valid then
+            param := try syntax.element(store, t, try syntax.slot(store, t, id, 4))
+            valid = param.kind == syntax.k_parameter and param.convention == 1
+        end if
+        if not valid then
+            --  A shape refusal takes precedence over syntax reports
+            --  from other test files of the same module.
+            if not group.shape_error and group.malformed then
+                errors.used[0] = offset
+                diagnostics.rewind(previous, true)
+            end if
+            group.shape_error = true
+            try projects.say(errors, ["error[L0701]: ", name, " is named as a test and is not one: a test takes one inout test.case and returns nothing\n"])
+            errors.used[0] = diagnostics.finish(errors.bytes, diagnostics.label(errors.bytes, errors.used[0], snap, n.anchor, n.after, ""))
+            try projects.say(errors, ["  = note: D6363: write `", name, ": (inout each: test.case) -> none`, with `! ERRORS` if it fails, or name a routine that is no test without the test_ prefix\n"])
+            continue
+        end if
+        inc group.found
+        continue when not test_matches(name, keys, values)
+        fail syntax.no_room when group.chosen == lenof chosen
+        chosen[group.chosen] = (name: try projects.cat([name]), fallible: try syntax.slot(store, t, id, 2) <> 0)
+        inc group.chosen
+    end for
+end test_declarations
+
+discover_tests: (h: projects.host, item: projects.tested, keys: [][]u8, values: [][]u8,
+                 chosen: []mut test_case, list: bool) -> (group: discovery) ! failure =
+    group = zeroed
+    previous := diagnostics.checkpoint()
+    offset := h.errors.used[0]
+    mut listing: [131072]u8 = zeroed
+    listed := h.fs.request(files.list, item.dir, "", 0, listing)
+    fail syntax.no_room when listed.status == files.exhausted
+    mut at: usize = 0
+    while listed.status == files.ok and at < listed.size do
+        stop := at + mem.find(listing[at..<listed.size], 0)
+        leaf := listing[at..<stop]
+        at = stop + 1
+        continue when not modules.test_source(leaf)
+        path := try projects.child_path(item.dir, leaf)
+        continue when projects.predicate(h, files.directory, path)
+        read := h.fs.request(files.snapshot, path, "", 0, source_bytes)
+        fail syntax.no_room when read.status == files.exhausted
+        continue when read.status <> files.ok
+        inc group.files_read
+        data := source_bytes[0..<read.size]
+        count := locations.index_lines(data, format_lines) else begin fail syntax.no_room end
+        snap: sources.snapshot = (id: 1, name: path, text: data, starts: format_lines[0..<count])
+        try test_declarations(snap, keys, values, chosen, group, h.errors, list, previous, offset)
+    end while
+    if group.files_read == 0 then
+        try usage(h.errors, item.logical, try projects.cat([" has no tests: its directory ", item.dir, " holds no *_test.ldn file; a test is a routine named test_NAME in one (D6362)"]))
+    end if
+    fail refused when group.shape_error or (list and group.malformed)
+    if not group.malformed and group.found == 0 then
+        try usage(h.errors, item.logical, " has no tests: its test files declare no routine named test_NAME (D6362)")
+    end if
+end discover_tests
