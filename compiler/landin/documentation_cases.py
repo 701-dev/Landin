@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from driver_cases import ROOT, lane_refine
+from driver_cases import stage_library, ROOT, lane_refine
 from project_cases import NativeCLI, copy_project, snapshot
 from testing_cases import write
 
@@ -252,14 +252,14 @@ public x: atom
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     lane_refine.argument(parser)
+    parser.add_argument('--installed', action='store_true')
     parser.add_argument('--driver', type=Path, required=True)
     parser.add_argument('out', type=Path)
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True)
     (out / 'bin').mkdir()
-    (out / 'lib').mkdir()
-    (out / 'lib/landin').symlink_to(ROOT, target_is_directory=True)
+    stage_library(out, args.driver, args.installed)
     fixture = NativeCLI()
     fixture.root = out / 'seed'
     fixture.root.mkdir()

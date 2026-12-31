@@ -26,6 +26,17 @@ FIXTURES = ROOT / 'compiler/tests/fixtures'
 CONSTANT = 'runtime/constant-return-exits-with-its-code'
 
 
+def stage_library(out, driver, installed):
+    """Keep both executables under one prefix, including paths in diagnostics."""
+    if installed:
+        prefix = driver.resolve().parents[1]
+        for folder in ('lib', 'libexec'):
+            shutil.copytree(prefix / folder, out / folder)
+    else:
+        (out / 'lib').mkdir()
+        (out / 'lib/landin').symlink_to(ROOT, target_is_directory=True)
+
+
 def metadata(path, mode):
     """Use the bootstrap build inputs and the same documented explanation sources."""
     sys.path.insert(0, str(ROOT))
@@ -70,8 +81,7 @@ def build(refine, out):
         subprocess.run(['cc', '-O2', '-c', source, '-o', obj], check=True)
         objects.append(obj)
     subprocess.run(['ar', 'rcs', out / 'libhostfiles.a', *objects], check=True)
-    # The split tools still come from the bootstrap build. Pin the
-    # compatibility check to this checkout, never to a tool found at run time.
+    # The driver, its split tools and citations share the bootstrap digest.
     identity = out / 'identity.ldn'
     metadata(identity, 'release' if 'release' in Path(refine).parts else 'debug')
     exe = out / 'independent'
@@ -85,9 +95,9 @@ def source(fixture):
     return (FIXTURES / fixture / 'main.ldn').read_bytes()
 
 
-def cases():
+def cases(library_root=ROOT):
     simple = source(CONSTANT)
-    base = ['--library=' + str(ROOT), '--link=libc']
+    base = ['--library=' + str(library_root), '--link=libc']
     asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
     reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
     for name, args in (
@@ -165,7 +175,7 @@ end main
     yield 'dry-link', ['compile', *base, '--dry-run', 'main.ldn', '-o', 'test'], simple, 0
     yield 'run-reports', ['run', *base, *reports, 'main.ldn'], simple, 42
     yield 'collision', [*asm, '--stage-report=out.s'], simple, 2
-    library = '--library=' + str(ROOT)
+    library = '--library=' + str(library_root)
     for module in ('core/text', 'core/io', 'core/math', 'hosted/blocking'):
         program = b'import ' + module.encode() + b'\n' + simple
         yield 'import-' + module.replace('/', '-'), ['check', library, 'main.ldn'], program, 0
@@ -258,7 +268,7 @@ public main: () -> (code: i32) =
     code = 23
 end main
 """, 23
-    yield 'static', ['run', '--library=' + str(ROOT), 'main.ldn'], simple, 42
+    yield 'static', ['run', '--library=' + str(library_root), 'main.ldn'], simple, 42
     yield 'exe', ['compile', *base, 'main.ldn', '-o', 'program'], simple, 0
     yield 'abi', asm, source('abi/link-symbol-exports'), 0
     for name in ('fail', 'cancel'):
@@ -332,10 +342,10 @@ def run(exe, work, name, args, data):
     return result.returncode
 
 
-def compare(refine, driver, out):
+def compare(refine, driver, out, library_root=ROOT):
     failures = []
     count = 0
-    for name, args, data, expected in cases():
+    for name, args, data, expected in cases(library_root):
         folder = out / name
         folder.mkdir()
         (folder / 'arguments.json').write_text(json.dumps(args))

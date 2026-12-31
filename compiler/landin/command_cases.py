@@ -42,7 +42,7 @@ sys.exit(17)
 ''')
 
 
-def compare(refine, driver, out):
+def compare(refine, driver, out, installed=None):
     out.mkdir()
     prefix = out / 'installed prefix'
     exe = prefix / 'bin/refine'
@@ -63,6 +63,7 @@ def compare(refine, driver, out):
     shutil.copy2(driver, images['landin'])
     failures = []
     count = 0
+    real_tools = {}
 
     def pair(name, args, expected, *, calls=None, shell=False):
         nonlocal count
@@ -75,6 +76,10 @@ def compare(refine, driver, out):
             # One path even for LANDIN_REFINE, listings and refusal messages.
             exe.unlink(missing_ok=True)
             os.link(binary, exe)
+            for path in real_tools.get(label, []):
+                destination = splits / path.name
+                destination.unlink(missing_ok=True)
+                os.link(path, destination)
             log = work / 'calls'
             log.write_bytes(b'')
             command = [alias, *args]
@@ -294,18 +299,32 @@ printf '%s\\n' "${COMPREPLY[@]}"
     contribution(bad)
     pair('split-code', ['svd'], 1)
     bad.unlink()
+    if installed:
+        (library / 'core').unlink()
+        shutil.copytree(installed / 'lib/landin', library, dirs_exist_ok=True)
+        for label, base in [('ada', refine.parents[1]), ('landin', installed)]:
+            folder = out / (label + '-tools')
+            folder.mkdir()
+            real_tools[label] = [
+                Path(shutil.copy2(base / 'libexec/landin' / ('refine-' + name), folder))
+                for name, _, _ in build_identity.split_commands(ROOT)]
     identities = {}
     for name, _, _ in build_identity.split_commands(ROOT):
-        binary = refine.parents[1] / 'libexec/landin' / ('refine-' + name)
+        binary = (installed or refine.parents[1]) / 'libexec/landin' / ('refine-' + name)
         with binary.open('rb') as stream:
             identities[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
-        shutil.copy2(binary, splits)
+        if not installed:
+            shutil.copy2(binary, splits)
         pair('split-' + name, [name, '--help'], 0, calls=0)
         pair('describe-' + name, [name, '--describe'], 0, calls=0)
         pair('help-' + name, ['help', name], 0, calls=0)
         pair('invalid-' + name, [name, '--invalid-option'], 2, calls=0)
     (out / 'splits.json').write_text(json.dumps(identities, indent=2))
     contribution(tool)
+    if installed:
+        pair('relocated-library', ['check', 'main.ldn'], 0, calls=0)
+        pair('relocated-citations', ['explain', 'D1', '[0010]'], 0)
+        pair('relocated-contribution', ['demo', '', 'two words', '@missing'], 17, calls=2)
     installation('compatible', 0)
     pair('installed-help', ['help'], 0)
     if failures:

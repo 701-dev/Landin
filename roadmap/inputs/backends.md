@@ -3625,3 +3625,61 @@ A caller line of 2,147,483,648 used to end the Ada command with status
 70 when it converted a valid `u32` to `Natural`. Both commands now print
 the full coordinate range and report L0690 above it. The distributed
 command remains Ada.
+
+### SVD generation and installed commands
+
+The [Landin command](../../compiler/landin/native_svd/main.ldn)
+checks the policy and the SHA-256 of the vendor input before reading
+the XML. The [reader](../../compiler/landin/svd/device.ldn) indexes
+the events from `core/data/xml`. Each element has a contiguous range
+of children. The generator expands selected registers, resolves
+inheritance and applies reviewed corrections. It collects interrupts
+across the device, including peripherals outside the register selection.
+The output includes the register modules, interrupt declarations,
+correspondence and a manifest of file hashes.
+
+The [comparison](../../compiler/landin/svd_cases.py) checks status,
+both streams and the generated files against Ada. The nine policies
+over seven pinned SVDs also have to reproduce the checked-in files.
+The toy device covers policy and input errors in human, short and JSON
+form. The split runner renders the human report with the input text.
+With only source names, the short and JSON headers give line and
+column 1. The JSON labels retain the original byte offsets.
+
+The native adapter pins missing parent directories before the group
+checks output separation. It checks for cancellation before each
+transaction step so a signal during replacement retains the report
+naming the destination. The tests inject I/O errors and SIGINT with
+`strace`, during capture and after installation has begun. They check
+that every previous file returns with its original bytes and inode,
+including a file due for removal. Only the transaction nonce and
+device and inode numbers in the two reports may differ.
+
+The [installation comparison](../../compiler/landin/installed_cases.py)
+builds the driver and all four tools with Ada, packages them with
+`scripts/package.sh` and moves the extracted tree to a path containing
+a space. It checks the files against the five binaries, five library
+namespaces, citations and licences. The driver and each tool must
+report the bootstrap digest and agree with Ada on the command
+descriptions. `installation.json` records the build identity, a separate
+digest of the Landin sources, the executable hashes and the archive
+hash. Use `--build-only` to stop there.
+
+Run from the checkout root on Linux x86-64 in the pinned shell.
+The SVD comparison uses the input cache and fetches missing pins.
+
+```sh
+LANDIN_BUILD_MODE=release ./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/installed_cases.py --refine "$refine" "$out/pairs"
+python3 devices/test.py --refine "$out/pairs/relocated installation/bin/refine" \
+    --offline ToyGoldens PublicationSafety Regeneration
+```
+
+The SVD process serves one invocation. Its fixed workspaces include
+256 MiB for retained input and generated text, 524,287 XML elements,
+262,144 policy and manifest nodes, 32 MiB for one module and 64 MiB
+for a metadata file. The transaction holds up to 4,096 destinations,
+including stale files. The trial archive depends on the build shell's
+Linux interpreter. Ada still supplies the distributed commands.

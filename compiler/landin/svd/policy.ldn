@@ -1,0 +1,220 @@
+import core/data
+import core/json
+import core/mem
+
+mut modules_root: []u8 = ""
+mut prefix: []u8 = ""
+mut correspondence: []u8 = ""
+mut manifest: []u8 = ""
+mut description: []u8 = ""
+mut identity: []u8 = ""
+
+required: (n: usize, k: []u8, ctx: []u8) -> (s: []u8) ! failure =
+    v := get(n, k)
+    if v == 0 then try invalid([ctx, " has no member \"", k, "\""]) end if
+    if not is_kind(v, data.text) then try invalid([ctx, ".", k, " is not a string"]) end if
+    s = raw(v)
+end required
+
+setting: (k: []u8, fallback: []u8) -> (s: []u8) ! failure =
+    s = if member(k) == 0 then try cat([fallback]) else try required(policy, k, "the policy") end if
+end setting
+
+path_member: (k: []u8, fallback: []u8) -> (s: []u8) ! failure =
+    s = try setting(k, fallback)
+    if not eq(s, ".") and not relative(s) then
+        try invalid(["the policy's ", k, " is \"", s, "\", which is not a relative path without . or .. parts"])
+    end if
+end path_member
+
+mask: (s: []u8, ctx: []u8) -> (n: usize) ! failure =
+    n = natural(s) else 0x100000000
+    if not starts(s, "0x") or n > 0xffffffff then try invalid([ctx, " is \"", s, "\", not a 32-bit 0x mask"]) end if
+end mask
+
+mask_at: (n: usize, k: []u8, ctx: []u8) -> (v: usize) ! failure =
+    v = try mask(try required(n, k, ctx), try cat([ctx, ".", k]))
+end mask_at
+
+selected: (name: []u8) -> (yes: bool) =
+    dot := mem.find(name, 46)
+    yes = false
+    return when dot == lenof name
+    for i in items(get(member("selection"), name[0..<dot])) do
+        if eq(raw(i), name[dot + 1..<lenof name]) then yes = true return end if
+    end for
+end selected
+
+selected_field: (name: []u8) -> (yes: bool) =
+    mut last := lenof name
+    while last > 0 and name[last - 1] <> 46 do dec last end while
+    yes = last > 0 and selected(name[0..<last - 1])
+end selected_field
+
+selection: () -> none ! failure =
+    sel := member("selection")
+    if not is_kind(sel, data.record) or count(sel) == 0 then try invalid(["the policy's selection is not an object naming each selected peripheral's registers"]) end if
+    for p in items(sel) do
+        if not vendor(key(p)) then try invalid(["the selected peripheral \"", key(p), "\" is not a vendor name"]) end if
+        if not is_kind(p, data.list) or count(p) == 0 then try invalid(["selection.", key(p), " is not a nonempty list of register names"]) end if
+        for r in items(p) do
+            if not is_kind(r, data.text) or not vendor(raw(r)) then try invalid(["selection.", key(p), " holds something other than a register's name"]) end if
+            for other in items(p) do
+                break when other == r
+                if eq(raw(r), raw(other)) then try invalid(["selection.", key(p), " names ", raw(r), " twice"]) end if
+            end for
+        end for
+    end for
+    policies := member("policies")
+    if not is_kind(policies, data.record) then try invalid(["the policy's policies is not an object of each selected register's access policy"]) end if
+    for i in items(policies) do
+        if not selected(key(i)) then try invalid(["policies.", key(i), " names no selected register"]) end if
+    end for
+    for p in items(sel) do
+        for r in items(p) do
+            name := try cat([key(p), ".", raw(r)])
+            ctx := try cat(["policies.", name])
+            n := get(policies, name)
+            if not is_kind(n, data.record) then try invalid(["the selected register ", name, " has no policy"]) end if
+            for i in items(n) do
+                if not among(key(i), "read write reserved write_mask") then try invalid([ctx, " has the member \"", key(i), "\"; a policy says read, write, reserved and write_mask"]) end if
+            end for
+            rd := try required(n, "read", ctx)
+            wr := try required(n, "write", ctx)
+            res := try required(n, "reserved", ctx)
+            if not among(rd, "normal modify refused") then try invalid([ctx, ".read is \"", rd, "\", not normal, modify or refused"]) end if
+            if not among(wr, "normal one_clears refused") then try invalid([ctx, ".write is \"", wr, "\", not normal, one_clears or refused"]) end if
+            if not among(res, "zero preserve") then try invalid([ctx, ".reserved is \"", res, "\", not zero or preserve"]) end if
+            if get(n, "write_mask") <> 0 then _ = try mask_at(n, "write_mask", ctx) end if
+        end for
+    end for
+    numeric := member("numeric_enums")
+    if numeric <> 0 and not is_kind(numeric, data.list) then try invalid(["the policy's numeric_enums is not a list of fields"]) end if
+    for i in items(numeric) do
+        if not is_kind(i, data.text) then try invalid(["numeric_enums holds something other than a field's PERIPHERAL.REGISTER.FIELD"]) end if
+        if not selected_field(raw(i)) then try invalid(["numeric_enums names ", raw(i), ", a field of no selected register"]) end if
+    end for
+end selection
+
+object_member: (k: []u8) -> (n: usize) ! failure =
+    n = member(k)
+    if n <> 0 and not is_kind(n, data.record) then try invalid(["the policy's ", k, " is not an object"]) end if
+end object_member
+
+access_of: (n: usize, ctx: []u8) -> (s: []u8) ! failure =
+    s = try required(n, "access", ctx)
+    if not among(s, "read-write read-only write-only writeOnce read-writeOnce") then
+        try invalid([ctx, ".access is '", s, "', not one of the SVD's read-write, read-only, write-only, writeOnce or read-writeOnce"])
+    end if
+end access_of
+
+bits_of: (n: usize, ctx: []u8, plain: bool) -> (s: []u8) ! failure =
+    s = try required(n, "bits", ctx)
+    b: bit_range = bounds(s, plain) else (low: 32, high: 32)
+    if b.low > b.high or b.high > 31 then try invalid([ctx, ".bits is '", s, "', not [HIGH:LOW]", if plain then " in decimal" else "" end if, " within 32 bits"]) end if
+end bits_of
+
+integer: (n: usize) -> (v: i64) =
+    v = json.safe_integer(addr docs[0], n) else -1
+end integer
+
+corrections: (k: []u8) -> none ! failure =
+    field := eq(k, "field_corrections")
+    irq := eq(k, "interrupt_corrections")
+    reset := eq(k, "reset_corrections")
+    for n in items(try object_member(k)) do
+        ctx := try cat([k, ".", key(n)])
+        if field then
+            if not selected_field(key(n)) then try invalid([ctx, " names a field of no selected register"]) end if
+        elsif irq then
+            if not vendor(key(n)) or lenof key(n) > 64 then try invalid([ctx, " does not name an interrupt as D542 spells one: an ASCII letter and then at most 63 letters, digits and underscores"]) end if
+        elsif not selected(key(n)) then try invalid([ctx, " names no selected register"]) end if
+        if eq(k, "reset_mask_overrides") then
+            if not is_kind(n, data.text) then try invalid([ctx, " is not a string"]) end if
+            _ = try mask(raw(n), ctx)
+            continue
+        end if
+        forms: []u8 = if field then "bits or omit, and source" elsif irq then "value or omit, and source" elsif reset then "value and source" else "offset and source" end if
+        if not is_kind(n, data.record) then try invalid([ctx, " is not an object of ", forms]) end if
+        allowed: []u8 = if field then "bits omit add access source" elsif irq then "value omit source" elsif reset then "value source" else "offset source" end if
+        for i in items(n) do
+            if not among(key(i), allowed) then
+                q: []u8 = if reset then "\"" else "'" end if
+                try invalid([ctx, " has the member ", q, key(i), q, "; a correction says ", if field then "bits or omit, or add with bits and access, and source" else forms end if])
+            end if
+        end for
+        if field then
+            if get(n, "add") <> 0 then
+                if not truth(n, "add") or get(n, "omit") <> 0 or get(n, "bits") == 0 then try invalid([ctx, " says add: true with bits and access, and no omit"]) end if
+                _ = try access_of(n, ctx)
+            elsif get(n, "access") <> 0 then try invalid([ctx, " gives access, which only a field it adds says"]) end if
+        elsif not irq then
+            v := try mask_at(n, if reset then "value" else "offset" end if, ctx)
+            if not reset and v % 4 <> 0 then try invalid([ctx, ".offset is not a multiple of four"]) end if
+        end if
+        src := try required(n, "source", ctx)
+        if irq then
+            if lenof src == 0 or not printable(src) then try invalid([ctx, ".source is not printable ASCII text saying where its reviewer read it"]) end if
+        elsif lenof src == 0 then try invalid([ctx, ".source is empty: a correction says where its reviewer read it"]) end if
+        if irq or field then
+            if get(n, "omit") <> 0 then
+                if not truth(n, "omit") or get(n, if irq then "value" else "bits" end if) <> 0 then
+                    try invalid([ctx, " says omit: true, or gives ", if irq then "a value" else "bits" end if])
+                end if
+            elsif irq then
+                num := integer(get(n, "value"))
+                if num < 0 or num > 495 then try invalid([ctx, ".value is not an interrupt number from 0 to 495"]) end if
+            else _ = try bits_of(n, ctx, false) end if
+        end if
+    end for
+end corrections
+
+load_policy: () -> none ! failure =
+    policy = try parse_json(policy_text, false)
+    if not is_kind(policy, data.record) then try invalid(["the policy is not a JSON object"]) end if
+    for n in items(policy) do
+        if not among(key(n), "provenance schema device svd_version svd_sha256 notice modules prefix correspondence manifest description selection policies numeric_enums reset_mask_overrides reset_corrections field_corrections interrupt_corrections identity core register_corrections peripheral_additions") then
+            try invalid(["the policy's member \"", key(n), "\" is not one refine svd reads; the reviewer's notes go under \"provenance\""])
+        end if
+    end for
+    if integer(member("schema")) <> 2 then try invalid(["the policy's schema is not 2"]) end if
+    name := try required(policy, "device", "the policy")
+    _ = try required(policy, "svd_version", "the policy")
+    hash := try required(policy, "svd_sha256", "the policy")
+    mut ok := lenof hash == 64
+    for b in hash do if not digit(b) and (b < 97 or b > 102) then ok = false end if end for
+    if not ok then try invalid(["the policy's svd_sha256 is not 64 lowercase hexadecimal digits"]) end if
+    ok = lenof name > 0 and letter(name[0]) and name[0] <> 95
+    for b in name do if not letter(b) and not digit(b) and b <> 45 then ok = false end if end for
+    if not ok then try invalid(["the policy's device is not a vendor name: an ASCII letter, then letters, digits, underscores and hyphens"]) end if
+    default_name := try lower(name)
+    identity = try setting("identity", default_name)
+    ok = lenof identity > 0 and lenof identity <= 32 and identity[0] >= 97 and identity[0] <= 122
+    for b in identity do if (b < 97 or b > 122) and not digit(b) and b <> 45 then ok = false end if end for
+    if not ok then try invalid(["the description's identity is '", identity, "', which D542 does not admit: lowercase ASCII letters, digits and hyphens, beginning with a letter, at most 32 bytes; the policy's identity names another"]) end if
+    cpu := try setting("core", "")
+    if member("core") <> 0 and not among(cpu, "hazard3 esp-rv32imc esp-rv32imac-clic xtensa-lx6 xtensa-lx7") then try invalid(["the policy's core is '", cpu, "', not hazard3, esp-rv32imc, esp-rv32imac-clic, xtensa-lx6 or xtensa-lx7; a Cortex-M core is the SVD's cpu"]) end if
+    if not is_kind(member("notice"), data.list) then try invalid(["the policy has no notice: a list of the lines each generated module begins with"]) end if
+    for i in items(member("notice")) do
+        if not is_kind(i, data.text) or not printable(raw(i)) then try invalid(["each line of the policy's notice is printable ASCII text"]) end if
+    end for
+    modules_root = try path_member("modules", ".")
+    prefix = try path_member("prefix", default_name)
+    correspondence = try path_member("correspondence", try cat([prefix, "/correspondence.json"]))
+    manifest = try path_member("manifest", try cat([prefix, "/outputs.json"]))
+    description = try path_member("description", try cat(["descriptions/", default_name]))
+    if eq(prefix, ".") or eq(correspondence, ".") or eq(manifest, ".") or eq(description, ".") or eq(correspondence, manifest) then try invalid(["the policy's prefix, correspondence, manifest and description name distinct paths below the output directory"]) end if
+    mut start: usize = 0
+    while start < lenof prefix do
+        stop := start + mem.find(prefix[start..<lenof prefix], 47)
+        if reserved(prefix[start..<stop]) then try invalid(["the policy's prefix has the part ", prefix[start..<stop], ", a name Landin reserves, so no program could import the modules under it"]) end if
+        start = stop + 1
+    end while
+    try selection()
+    try corrections("reset_mask_overrides")
+    try corrections("reset_corrections")
+    try corrections("field_corrections")
+    try corrections("register_corrections")
+    try additions()
+    try corrections("interrupt_corrections")
+end load_policy

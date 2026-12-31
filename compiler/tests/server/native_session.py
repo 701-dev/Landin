@@ -13,8 +13,8 @@ what is expected is that directory's URI, so the expected bytes are the
 transcript's own with only that prefix changed; a path a message spells
 outside a URI, `/workspace/...` after anything but a URI's own characters,
 becomes that directory's path the same way.  The fake host's library,
-`file:///opt/landin/lib/landin`, becomes the library a refine built in this
-checkout finds beside itself, the checkout's root (D275); a session's own
+`file:///opt/landin/lib/landin`, becomes the library beside the executable,
+by default the checkout root (D275). A session's own
 `library/` stand-in is the fake host's alone.  A `pause` is a moment the
 script waits for the server to have answered what came before it; a `disk:`
 or `gone:` after it changes the copy then, and a `link:` makes a symbolic
@@ -134,7 +134,7 @@ def hollow(directory, transcript):
     return ""
 
 
-def run(refine, name):
+def run(refine, name, library=CHECKOUT):
     directory = HERE / name
     transcript = (directory / "session.lsp").read_text(encoding="utf-8")
     problem = hollow(directory, transcript)
@@ -149,7 +149,7 @@ def run(refine, name):
         uri = "file://" + urllib.parse.quote(str(workspace), safe="/")
         transcript = transcript.replace(PREFIX, uri)
         transcript = transcript.replace(
-            LIBRARY, "file://" + urllib.parse.quote(str(CHECKOUT), safe="/"))
+            LIBRARY, "file://" + urllib.parse.quote(str(library), safe="/"))
         transcript = transcript.replace(
             "file://localhost/workspace",
             "file://localhost" + urllib.parse.quote(str(workspace), safe="/"))

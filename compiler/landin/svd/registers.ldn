@@ -1,0 +1,263 @@
+import core/json
+import core/mem
+
+lookup: (name: []u8) -> (found: usize) ! failure =
+    found = 0
+    for p in children_of(child(1, "peripherals")) do
+        if eq(tags[p], "peripheral") and eq(name_of(p), name) then
+            if found <> 0 then try inconsistent(p, ["the SVD has two peripherals named ", name, ", and does not say which is meant"]) end if
+            found = p
+        end if
+    end for
+end lookup
+
+peripheral: (w: ptr mut json.writer, p: usize) -> none ! failure =
+    name := key(p)
+    instance := try lookup(name)
+    if instance == 0 then try fault("L0530", 0, ["the policy selects the peripheral ", name, ", which the SVD does not have"]) end if
+    if has(instance, "dim") then try unsupported(child(instance, "dim"), ["the peripheral ", name, " is an array (dim), which refine svd does not expand"]) end if
+    spelling := try lower(name)
+    if reserved(spelling) then try unsupported(instance, ["the peripheral ", name, " would be the module ", spelling, ", a name Landin reserves, so no program could import it"]) end if
+    mut template := instance
+    if tree[instance].attributes > 0 then
+        if not eq(attribute[instance], "derivedFrom") then try unsupported(instance, ["the peripheral ", name, " has the attribute ", attribute[instance], ", which refine svd does not read"]) end if
+        parent := strip(derived[instance])
+        template = try lookup(parent)
+        if template == 0 then try inconsistent(instance, [name, " is derived from ", parent, ", which the SVD does not have"]) end if
+        if eq(attribute[template], "derivedFrom") or lenof derived[template] > 0 then try unsupported(instance, [name, " is derived from ", parent, ", which is itself derived; refine svd resolves one derivation"]) end if
+        if has(instance, "registers") then try unsupported(child(instance, "registers"), [name, " is derived from ", parent, " and gives registers of its own, which refine svd does not merge"]) end if
+        if has(template, "dim") then try unsupported(child(template, "dim"), ["the peripheral ", parent, " is an array (dim), which refine svd does not expand"]) end if
+    end if
+    if not has(instance, "baseAddress") then try inconsistent(instance, ["the peripheral ", name, " has no baseAddress"]) end if
+    base := try child_number(instance, "baseAddress", try cat([name, "'s baseAddress"]))
+    if base > 0xffffffff then try inconsistent(child(instance, "baseAddress"), [name, "'s baseAddress is beyond 32 bits"]) end if
+    try notice()
+    try line(["-- Reset metadata performs no initialization. No device RMW is implicit."])
+    try line(["compiler.assert(compiler.byte_order == little)"])
+    try line(["compiler.assert(sizeof u32 == 4 and alignof u32 == 4)"])
+    try line(["public base: usize = ", try hex8(base), "\n"])
+    declared = 0
+    try declare_name("base", instance)
+    for i in items(p) do try register(w, instance, template, base, raw(i)) end for
+    try add(try under(try cat([prefix, "/", spelling, "/device.ldn"])), lines[0..<length - 1], false)
+end peripheral
+
+register_match: type = struct
+    node: usize
+    index: []u8
+    position: usize
+end register_match
+
+index_range: (indices: []u8, dash: usize) -> (r: bit_range) ! not_number =
+    r.low = try natural(indices[0..<dash])
+    r.high = try natural(indices[dash + 1..<lenof indices])
+end index_range
+
+array_item: (n: usize, name: []u8) -> (m: register_match) ! failure =
+    m = (node: 0, index: "", position: 0)
+    pattern := name_of(n)
+    mark := find(pattern, "%s")
+    return when mark == lenof pattern or find(pattern, "[%s]") < lenof pattern or not has(n, "dim") or lenof name <= lenof pattern - 2
+    tail := pattern[mark + 2..<lenof pattern]
+    return when not starts(name, pattern[0..<mark]) or not ends(name, tail)
+    index := name[mark..<lenof name - lenof tail]
+    dim := try child_number(n, "dim", try cat([pattern, "'s dim"]))
+    if dim == 0 or dim > 1024 then try inconsistent(child(n, "dim"), [pattern, " has dim ", try num(dim), ", not 1 to 1024"]) end if
+    mut size := dim
+    mut low: usize = 0
+    mut numeric := not has(n, "dimIndex")
+    if not numeric then
+        indices := prop(n, "dimIndex")
+        dash := mem.find(indices, 45)
+        if dash < lenof indices then
+            r: bit_range = (index_range(indices, dash) else (low: 1, high: 0))
+            low = r.low
+            numeric = r.high >= low and r.high - low < 1024
+            if numeric then size = r.high - low + 1 end if
+        end if
+        if not numeric then
+            size = 0
+            mut i: usize = 0
+            while i <= lenof indices do
+                stop := i + mem.find(indices[i..<lenof indices], 44)
+                if m.node == 0 and eq(index, strip(indices[i..<stop])) then m = (node: n, index: try cat([index]), position: size) end if
+                inc size
+                i = stop + 1
+            end while
+        end if
+    end if
+    if size <> dim then try inconsistent(n, [pattern, "'s dimIndex gives ", try num(size), " indices for its dim ", try num(dim)]) end if
+    if numeric then
+        v := (natural(index) else begin return end)
+        if v >= low and v - low < size and eq(try num(v), index) then m = (node: n, index: try cat([index]), position: v - low) end if
+    end if
+end array_item
+
+clustered: (n: usize, name: []u8) -> (yes: bool) =
+    yes = true
+    for i in children_of(n) do
+        return when eq(tags[i], "register") and eq(name_of(i), name)
+        return when eq(tags[i], "cluster") and clustered(i, name)
+    end for
+    yes = false
+end clustered
+
+find_register: (template: usize, name: []u8, ctx: []u8) -> (m: register_match) ! failure =
+    m = (node: 0, index: "", position: 0)
+    mut arrays := false
+    mut cluster := false
+    for n in children_of(child(template, "registers")) do
+        if eq(tags[n], "cluster") then cluster = cluster or clustered(n, name) end if
+        continue when not eq(tags[n], "register")
+        arrays = arrays or has(n, "dim")
+        mut candidate: register_match = (node: n, index: "", position: 0)
+        if not eq(name_of(n), name) then candidate = try array_item(n, name) end if
+        continue when candidate.node == 0
+        if m.node <> 0 then
+            try inconsistent(n, ["the SVD gives ", ctx, " twice", if lenof m.index + lenof candidate.index == 0 then "" else ", as a register of that name or as an element of an array (dim)" end if, ", and does not say which is meant"])
+        end if
+        m = candidate
+    end for
+    return when m.node <> 0
+    if cluster then try unsupported(template, [ctx, " is in a cluster, which refine svd does not expand"]) end if
+    try fault("L0530", template, ["the policy selects ", ctx, ", which the SVD does not have", if arrays then "; an element of an array (dim) is named by its %s and an index its dimIndex gives" else "" end if])
+end find_register
+
+inherited: (owners: []usize, k: []u8, ctx: []u8) -> (n: usize) ! failure =
+    for i in owners do
+        n = child(i, k)
+        return when n <> 0
+    end for
+    try inconsistent(owners[0], ["the SVD gives ", ctx, " no ", k, ", at the register, its peripheral or the device"])
+    fail reported
+end inherited
+
+location: (m: register_match, ctx: []u8, alternate: bool) -> (v: usize) ! failure =
+    n := m.node
+    v = try child_number(n, "addressOffset", if alternate then "an alternate's addressOffset" else try cat([ctx, "'s addressOffset"]) end if)
+    return when lenof m.index == 0
+    stride := try child_number(n, "dimIncrement", try cat([name_of(n), "'s dimIncrement"]))
+    if v > 0xffffffff or stride > 0xffffffff then
+        if alternate then v = 0x100000000 return end if
+        if v > 0xffffffff then try inconsistent(child(n, "addressOffset"), [ctx, "'s address is not a word-aligned 32-bit address"]) end if
+        try inconsistent(child(n, "dimIncrement"), [name_of(n), "'s dimIncrement is beyond 32 bits"])
+    end if
+    v += m.position * stride
+end location
+
+register: (w: ptr mut json.writer, instance: usize, template: usize, base: usize, name: []u8) -> none ! failure =
+    ctx := try cat([name_of(instance), ".", name])
+    r := try lower(name)
+    m := try find_register(template, name, ctx)
+    n := m.node
+    if tree[n].attributes > 0 then try unsupported(n, [ctx, " has the attribute ", attribute[n], "; a register derived from another is not resolved"]) end if
+    if lenof m.index == 0 and has(n, "dim") then try unsupported(child(n, "dim"), [ctx, " has dim, an array whose name has no %s, which is not expanded"]) end if
+    if lenof m.index > 0 and has(n, "alternateRegister") then try unsupported(child(n, "alternateRegister"), [ctx, " is an element of an array that is an alternate register, which is not expanded"]) end if
+    if has(n, "alternateGroup") then try unsupported(child(n, "alternateGroup"), [ctx, " has alternateGroup, which refine svd does not read"]) end if
+    owners: [4]usize = [n, instance, template, 1]
+    size := try inherited(owners, "size", ctx)
+    width := try number_of(size, try cat([ctx, "'s size"]))
+    if width <> 32 then try unsupported(size, [ctx, " is ", try num(width), " bits wide; refine svd generates 32-bit registers"]) end if
+    if not has(n, "addressOffset") then try inconsistent(n, [ctx, " has no addressOffset"]) end if
+    original_offset := try location(m, ctx, false)
+    fix := get(member("register_corrections"), ctx)
+    off := if fix == 0 then original_offset else value(str(fix, "offset")) end if
+    if fix <> 0 and off == original_offset then try invalid(["register_corrections.", ctx, " gives the offset the SVD already gives it"]) end if
+    if off % 4 <> 0 or off > 0xffffffff or base + off > 0xffffffff then try inconsistent(child(n, "addressOffset"), [ctx, "'s address is not a word-aligned 32-bit address"]) end if
+    alt := prop(n, "alternateRegister")
+    if has(n, "alternateRegister") then
+        other := try find_register(template, alt, try cat([ctx, "'s alternate"]))
+        if not has(other.node, "addressOffset") or try location(other, ctx, true) <> off then
+            try inconsistent(child(n, "alternateRegister"), [ctx, " is an alternate of ", alt, ", which is at another address"])
+        end if
+    end if
+    reset := try number_of(try inherited(owners, "resetValue", ctx), try cat([ctx, "'s resetValue"]))
+    reset_mask := try number_of(try inherited(owners, "resetMask", ctx), try cat([ctx, "'s resetMask"]))
+    mut access: []u8 = ""
+    for owner in owners do if lenof access == 0 then access = prop(owner, "access") end if end for
+    try object(w, "")
+    added := get(member("peripheral_additions"), name_of(instance))
+    if added <> 0 then try object(w, "addition") try field(w, "source", str(added, "source")) try close_object(w) end if
+    try number(w, "address", base + off)
+    try number(w, "alignment", 4)
+    if lenof alt > 0 then try field(w, "alternate_register", alt) end if
+    try optional(w, "derived_from", strip(derived[instance]))
+    if lenof m.index > 0 then
+        try object(w, "dim_element")
+        try field(w, "array", name_of(n))
+        try field(w, "index", m.index)
+        try close_object(w)
+    end if
+    try fields(w, n, ctx, r, access)
+    override := get(member("reset_mask_overrides"), ctx)
+    known := if override <> 0 then value(raw(override)) else named_mask & reset_mask end if
+    if known & ~named_mask <> 0 then try invalid(["reset_mask_overrides.", ctx, " claims reset knowledge outside the register's named fields"]) end if
+    correction := get(member("reset_corrections"), ctx)
+    corrected := if correction <> 0 then value(str(correction, "value")) else reset end if
+    try number(w, "known_reset_mask", known)
+    try number(w, "known_reset_value", corrected & known)
+    try number(w, "named_mask", named_mask)
+    try number(w, "offset", off)
+    if fix <> 0 then
+        try object(w, "offset_correction")
+        try field(w, "source", str(fix, "source"))
+        try number(w, "svd_offset", original_offset)
+        try close_object(w)
+    end if
+    try omissions(w)
+    pol := get(member("policies"), ctx)
+    try object(w, "policy")
+    for k in policy_keys do if get(pol, k) <> 0 then try field(w, k, str(pol, k)) end if end for
+    try close_object(w)
+    try optional(w, "register_access", access)
+    if correction <> 0 then
+        try object(w, "reset_correction")
+        try field(w, "source", str(correction, "source"))
+        try number(w, "value", corrected)
+        try close_object(w)
+    end if
+    try field(w, "source", ctx)
+    try number(w, "svd_reset_mask", reset_mask)
+    try number(w, "svd_reset_value", reset)
+    try number(w, "width", 32)
+    try close_object(w)
+    try emit_register(n, ctx, r, pol, off, base + off, known, corrected & known)
+end register
+
+policy_keys: [4][]u8 = ["read", "reserved", "write", "write_mask"]
+suffixes: [10][]u8 = ["offset", "address", "named_mask", "reset_mask", "reset_value", "image", "decode", "encode", "read", "write"]
+
+emit_register: (n: usize, ctx: []u8, r: []u8, pol: usize, off: usize, address: usize, known: usize, reset: usize) -> none ! failure =
+    for suffix in suffixes do try declare_name(try cat([r, "_", suffix]), n) end for
+    try line(["public ", r, "_offset: usize = ", try hexadecimal(off, false)])
+    try line(["public ", r, "_address: usize = ", try hex8(address)])
+    try line(["public ", r, "_named_mask: u32 = ", try hex8(named_mask)])
+    try line(["public ", r, "_reset_mask: u32 = ", try hex8(known)])
+    try line(["public ", r, "_reset_value: u32 = ", try hex8(reset)])
+    try line(["public ", r, "_image: type = layout(packed, u32) struct"])
+    for row in field_lines[0..<field_count] do try line([row]) end for
+    try line(["end ", r, "_image\n"])
+    try line(["public ", r, "_decode: (raw: u32) -> (image: ", r, "_image) ="])
+    try line(["    image = zeroed\n    bits: ptr mut u32 = ptr(usize(addr image))\n    bits.val = raw"])
+    try line(["end ", r, "_decode\n"])
+    try line(["public ", r, "_encode: (image: ", r, "_image) -> (raw: u32) ="])
+    try line(["    bits: ptr u32 = ptr(usize(addr image))\n    raw = bits.val"])
+    try line(["end ", r, "_encode\n"])
+    rd := str(pol, "read")
+    if not eq(rd, "refused") then
+        try line(["public ", r, "_read: (device_base: usize) -> (raw: u32) ="])
+        try line(["    port: ptr u32 = ptr(device_base + ", r, "_offset)"])
+        try line(["    raw = ", if eq(rd, "modify") then "compiler.volatile_load(port)" else "compiler.register_read(port, compiler.normal_read)" end if])
+        try line(["end ", r, "_read\n"])
+    end if
+    wr := str(pol, "write")
+    if not eq(wr, "refused") then
+        allowed := if get(pol, "write_mask") <> 0 then value(str(pol, "write_mask")) else named_mask end if
+        if allowed & ~named_mask <> 0 then try invalid(["policies.", ctx, ".write_mask admits bits outside the register's named fields"]) end if
+        try line(["public ", r, "_write: (device_base: usize, raw: u32) -> none ="])
+        try line(["    port: ptr mut u32 = ptr(device_base + ", r, "_offset)"])
+        try line(["    compiler.register_write(port, raw, compiler.", if eq(wr, "one_clears") then "one_clears" else "normal_write" end if, ","])
+        try line(["                            compiler.", if eq(str(pol, "reserved"), "zero") then "write_zero" else "preserve" end if, ", ", try hex8(allowed), ")"])
+        try line(["end ", r, "_write\n"])
+    end if
+end emit_register

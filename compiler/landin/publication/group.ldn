@@ -105,15 +105,10 @@ public prepare: (h: any adapter, fs: any files.filesystem, inout g: group, p: in
                  path: []u8, flags: i32, root: []u8) -> none ! problem =
     fail refused when g.committed or lenof path == 0
     fail space when g.count == lenof g.entries
-    for i in usize(0)..<p.count do
-        checked := fs.request(files.overlap, path, path_at(p, i), 0, g.why)
-        if checked.status <> files.ok or checked.flag then
-            mut b := text.over(g.why)
-            text.append(b, "output aliases or cannot be proved separate from a protected input") else (e) _ = e fail space end
-            g.size = lenof text.used(b)
-            fail refused
-        end if
-    end for
+    -- With a root the adapter creates and pins missing parent directories.
+    -- Only then can the host prove separation. Keep the handle in the
+    -- group on refusal so finish can remove those directories as well.
+    if lenof root == 0 then try separate(fs, g, p, path) end if
     n := g.count
     r := h.prepare(path, flags, root, g.entries[n].stage, g.why)
     if r.status <> files.ok then
@@ -124,7 +119,20 @@ public prepare: (h: any adapter, fs: any files.filesystem, inout g: group, p: in
     g.entries[n].token = r.handle
     g.entries[n].restored = false
     inc g.count
+    if lenof root > 0 then try separate(fs, g, p, path) end if
 end prepare
+
+separate: (fs: any files.filesystem, inout g: group, p: inputs, path: []u8) -> none ! problem =
+    for i in usize(0)..<p.count do
+        checked := fs.request(files.overlap, path, path_at(p, i), 0, g.why)
+        if checked.status <> files.ok or checked.flag then
+            mut b := text.over(g.why)
+            text.append(b, "output aliases or cannot be proved separate from a protected input") else (e) _ = e fail space end
+            g.size = lenof text.used(b)
+            fail refused
+        end if
+    end for
+end separate
 
 --  Cleanup must keep running even when there is no more diagnostic room.
 remember: (inout g: group, state: u8, reason: []u8) -> none =
@@ -175,6 +183,19 @@ end finish
 
 public commit: (h: any adapter, fs: any files.filesystem, inout g: group, p: inputs)
                -> none ! refused =
+    try commit_steps(h, fs, g, p, true)
+end commit
+
+-- The native adapter checks cancellation before each step and reports
+-- the destination and recovery directory. A second check after the
+-- preceding step would suppress that diagnostic.
+public commit_native: (h: any adapter, fs: any files.filesystem, inout g: group, p: inputs)
+                      -> none ! refused =
+    try commit_steps(h, fs, g, p, false)
+end commit_native
+
+commit_steps: (h: any adapter, fs: any files.filesystem, inout g: group, p: inputs, poll: bool)
+              -> none ! refused =
     return when g.committed
     mut action: i32 = validate
     while action <= install do
@@ -184,10 +205,12 @@ public commit: (h: any adapter, fs: any files.filesystem, inout g: group, p: inp
                 g.size = r.size
                 fail refused
             end if
-            cancel := files.ask(fs, files.cancelled, "")
-            fail refused when cancel.flag
+            if poll then
+                cancel := files.ask(fs, files.cancelled, "")
+                fail refused when cancel.flag
+            end if
         end for
         inc action
     end while
     g.committed = true
-end commit
+end commit_steps

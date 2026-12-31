@@ -1,0 +1,141 @@
+import core/data
+import core/json
+import core/mem
+
+-- Keep source and correspondence separate. A register's atoms precede
+-- its layout, while its fields appear in source order inside the layout.
+mut lines: [33554432]u8 = zeroed
+mut length: usize = 0
+mut metadata: [67108864]u8 = zeroed
+mut filenames: [4096][]u8 = [of ""]
+mut products: [4096][]u8 = [of ""]
+mut made: usize = 0
+mut manifest_index: usize = 0
+mut declarations: [65536][]u8 = [of ""]
+mut declared: usize = 0
+
+declare_name: (s: []u8, n: usize) -> none ! failure =
+    for prior in declarations[0..<declared] do
+        if eq(s, prior) then try inconsistent(n, ["two of the SVD's names become the one Landin name ", s, " once lowercased and joined"]) end if
+    end for
+    fail mem.out_of_memory when declared == lenof declarations
+    declarations[declared] = try cat([s])
+    inc declared
+end declare_name
+
+line: (parts: [][]u8) -> none ! mem.out_of_memory =
+    for s in parts do
+        mem.copy(lines[length..<lenof lines], s) else begin fail mem.out_of_memory end
+        length += lenof s
+    end for
+    fail mem.out_of_memory when length == lenof lines
+    lines[length] = 10
+    inc length
+end line
+
+notice: () -> none ! mem.out_of_memory =
+    length = 0
+    for i in items(member("notice")) do try line(["-- ", raw(i)]) end for
+end notice
+
+under: (path: []u8) -> (s: []u8) ! mem.out_of_memory =
+    s = if eq(modules_root, ".") then try cat([path]) else try cat([modules_root, "/", path]) end if
+end under
+
+add: (path: []u8, content: []u8, named: bool) -> none ! failure =
+    for other in filenames[0..<made] do
+        if eq(other, path) then
+            if named then try invalid(["the policy's modules, prefix, correspondence, manifest and description write two outputs to ", path]) end if
+            try inconsistent(0, ["two outputs are both written to ", path])
+        end if
+    end for
+    fail mem.out_of_memory when made == lenof products
+    filenames[made] = try cat([path])
+    products[made] = try cat([content])
+    inc made
+end add
+
+object: (w: ptr mut json.writer, k: []u8) -> none ! mem.out_of_memory =
+    if lenof k > 0 then json.write_key(w, k) else (e) _ = e fail mem.out_of_memory end end if
+    json.write_begin_record(w, data.unknown) else begin fail mem.out_of_memory end
+end object
+
+close_object: (w: ptr mut json.writer) -> none ! mem.out_of_memory =
+    json.write_end_record(w) else begin fail mem.out_of_memory end
+end close_object
+
+list: (w: ptr mut json.writer, k: []u8) -> none ! mem.out_of_memory =
+    if lenof k > 0 then json.write_key(w, k) else (e) _ = e fail mem.out_of_memory end end if
+    json.write_begin_list(w, data.unknown) else begin fail mem.out_of_memory end
+end list
+
+close_list: (w: ptr mut json.writer) -> none ! mem.out_of_memory =
+    json.write_end_list(w) else begin fail mem.out_of_memory end
+end close_list
+
+field: (w: ptr mut json.writer, k: []u8, v: []u8) -> none ! mem.out_of_memory =
+    if lenof k > 0 then json.write_key(w, k) else (e) _ = e fail mem.out_of_memory end end if
+    json.write_text_lossy(w, v) else begin fail mem.out_of_memory end
+end field
+
+optional: (w: ptr mut json.writer, k: []u8, v: []u8) -> none ! mem.out_of_memory =
+    if lenof v > 0 then try field(w, k, v) return end if
+    json.write_key(w, k) else begin fail mem.out_of_memory end
+    json.write_nothing(w) else begin fail mem.out_of_memory end
+end optional
+
+number: (w: ptr mut json.writer, k: []u8, v: usize) -> none ! mem.out_of_memory =
+    if lenof k > 0 then json.write_key(w, k) else (e) _ = e fail mem.out_of_memory end end if
+    json.write_unsigned(w, u64(v)) else begin fail mem.out_of_memory end
+end number
+
+finish_json: (w: ptr json.writer) -> (s: []u8) ! mem.out_of_memory =
+    n := json.written(w)
+    s = try cat([metadata[0..<n], "\n"])
+end finish_json
+
+make_manifest: () -> none ! failure =
+    manifest_index = made
+    mut order: [4096]usize = zeroed
+    for i in usize(0)..<made do
+        mut pos := i
+        while pos > 0 and before(filenames[i], filenames[order[pos - 1]]) do
+            order[pos] = order[pos - 1]
+            dec pos
+        end while
+        order[pos] = i
+    end for
+    mut w := json.write_indented(metadata, 2)
+    try object(addr w, "")
+    start := if eq(modules_root, ".") then usize(0) else lenof modules_root + 1 end if
+    for i in order[0..<made] do
+        path := filenames[i]
+        try field(addr w, path[start..<lenof path], try digest(products[i]))
+    end for
+    try close_object(addr w)
+    try add(try under(manifest), try finish_json(addr w), true)
+end make_manifest
+
+project: () -> none ! failure =
+    try load_policy()
+    try load_device()
+    mut rows := json.write_indented(metadata, 2)
+    try list(addr rows, "")
+    for p in items(member("selection")) do try peripheral(addr rows, p) end for
+    if unnamed_count > 0 then
+        try unsupported(first_unnamed, [if unnamed_count == 1 then "a field's enumerated values are" else try cat([try num(unnamed_count), " fields' enumerated values are"]) end if,
+                        " named otherwise than an ASCII letter followed by letters, digits and underscores: ", unnamed, "; the policy's numeric_enums reads such a field as a plain number"])
+    end if
+    try close_list(addr rows)
+    interrupts_text := try interrupts()
+    try add(try under(correspondence), try finish_json(addr rows), true)
+    try make_manifest()
+    try add(try cat([description, "/interrupts.ldn"]), interrupts_text, true)
+    for path in filenames[0..<made] do
+        for other in filenames[0..<made] do
+            if lenof path > lenof other and starts(path, other) and path[lenof other] == 47 then
+                try invalid(["the policy's modules, prefix, correspondence, manifest and description write ", other, " as a file and ", path, " below it"])
+            end if
+        end for
+    end for
+end project

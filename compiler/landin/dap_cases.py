@@ -314,22 +314,27 @@ def sessions(argv, refine, program, work):
     return results
 
 
-def compare(refine, pairs, exe, out):
+def compare(refine, pairs, exe, out, installed=None):
     # Both sides run at identical paths, even the marker in the launch args.
     prefix = out / 'installed prefix'
     tool = prefix / 'libexec/landin/refine-dap'
     driver = prefix / 'bin/refine'
-    for folder in (tool.parent, driver.parent, prefix / 'lib/landin'):
-        folder.mkdir(parents=True)
-    for root in ('core', 'hosted', 'platform', 'numeric', 'strings'):
-        (prefix / 'lib/landin' / root).symlink_to(ROOT / root)
+    if installed:
+        shutil.copytree(installed, prefix)
+        independent = installed / 'bin/refine'
+    else:
+        independent = pairs / 'independent'
+        for folder in (tool.parent, driver.parent, prefix / 'lib/landin'):
+            folder.mkdir(parents=True)
+        for root in ('core', 'hosted', 'platform', 'numeric', 'strings'):
+            (prefix / 'lib/landin' / root).symlink_to(ROOT / root)
     program = out / 'program'
     subprocess.run([*lane_refine.command(refine, 'compile'), '--debug=full', '--panic-map', session.SOURCE,
                     '-o', program], check=True)
     for route, argv in [('direct', [tool]), ('installed', [driver, 'dap'])]:
         work = out / 'sessions'
         for side, binary, adapter in [('ada', refine, refine.parents[1] / 'libexec/landin/refine-dap'),
-                                      ('landin', pairs / 'independent', exe)]:
+                                      ('landin', independent, exe)]:
             shutil.copy2(binary, driver)
             shutil.copy2(adapter, tool)
             work.mkdir()
