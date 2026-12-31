@@ -1,0 +1,72 @@
+import compiler/landin/files
+import compiler/landin/native_files
+import compiler/landin/native_processes as native
+import compiler/landin/processes
+import core/io
+import core/mem
+import core/text
+import core/vec
+import hosted/blocking
+import hosted/heap
+
+run: (host: native.host, fs: any files.filesystem, memory: any mem.allocator) -> (status: i32) ! failure =
+    mut library: [8192]u8 = zeroed
+    n := try locate(fs, library)
+    mut body := try mem.allocate_bytes(memory, 67108864)
+    defer mem.release_bytes(memory, body)
+    mut client_buffer: [65536]u8 = zeroed
+    mut debugger_buffer: [65536]u8 = zeroed
+    mut child: native.debugger = zeroed
+    mut expired := false
+    relay: native.relay = (child: addr child, timeout: addr expired)
+    editor: processes.wire = (channel: any(addr host), prefix: "refine-dap: ", buffer: client_buffer[0..<65536], first: 0, limit: 0)
+    peer: processes.wire = (channel: any(addr relay), prefix: "", buffer: debugger_buffer[0..<65536], first: 0, limit: 0)
+    mut s: session = (fs: fs, tools: any(addr host), host: host, memory: memory, editor: editor, relay: peer,
+        child: addr child, expired: addr expired, library: library[0..<n], frame: mem.bytes(body),
+        seq: 0, token: 0, forwarded: 0, finished: false, lldb: false, windows: false, attached: false, entry: false,
+        configured: false, paused: false, init: text.growing(memory), program: text.growing(memory),
+        mount: text.growing(memory), panic: text.growing(memory), reason: text.growing(memory), waiting: text.growing(memory),
+        partial: text.growing(memory), pending: text.growing(memory), points: text.growing(memory), names: text.growing(memory),
+        refs: vec.new(item: reference), flight: vec.new(item: relayed), reverse: vec.new(item: relayed),
+        answer: empty(), lines: empty())
+    defer dispose(addr s)
+    status = try serve(addr s)
+end run
+
+public main: () -> (code: i32) =
+    system := blocking.new()
+    host: native.host = (memory: heap.new())
+    disk: native_files.host = (memory: host.memory)
+    code = 0
+    count := io.arguments_length(system)
+    if count == 0 then
+        code = (run(host, any(addr disk), any(addr host.memory)) else 1)
+        return
+    end if
+    arg := io.argument(system, 0) else begin code = 2 return end
+    name := text.os_string_bytes(arg)
+    out := io.out(system)
+    if count == 1 and same(name, "--describe") then
+        io.write(system, out, "{\"format\":\"landin-command-1\",\"name\":\"dap\",\"summary\":\"serve the Debug Adapter Protocol over GDB and LLDB\",\"source_digest\":\"") else (e) _ = e end
+        io.write(system, out, source_digest) else (e) _ = e end
+        io.write(system, out, "\",\"codes\":[]}\n") else (e) _ = e end
+        return
+    elsif count == 1 and (same(name, "--help") or same(name, "-h")) then
+        for line in usage do io.write(system, out, line) else (e) _ = e end end for
+        return
+    elsif count >= 2 and same(name, "--complete") then
+        separator := (io.argument(system, 1) else begin code = 2 return end)
+        if same(text.os_string_bytes(separator), "--") then
+            if count == 3 then
+                prefix := (io.argument(system, 2) else begin code = 2 return end)
+                if starts("--help", text.os_string_bytes(prefix)) then
+                    io.write(system, out, "--help\n") else (e) _ = e end
+                end if
+            end if
+            return
+        end if
+    end if
+    code = 2
+    io.write(system, io.err(system), "refine dap takes no arguments; an editor starts it and speaks the Debug Adapter Protocol to it\n\n") else none
+    for line in usage do io.write(system, io.err(system), line) else none end for
+end main

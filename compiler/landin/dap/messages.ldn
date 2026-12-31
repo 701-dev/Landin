@@ -1,0 +1,201 @@
+--  DAP retains JSON number spellings when forwarding an opaque payload.
+--  MI writes straight into the same tree, including its named list items.
+import compiler/landin/processes
+import core/data
+import core/json
+import core/mem
+import core/text
+import core/vec
+
+gone: atom
+timeout: atom
+malformed: atom
+read_refused: atom
+write_refused: atom
+failure: type = read_refused | write_refused | gone | timeout | processes.unavailable | mem.out_of_memory
+
+same: (a: []u8, b: []u8) -> (yes: bool) = text.equal_bytes(a, b) end same
+
+starts: (a: []u8, b: []u8) -> (yes: bool) =
+    yes = lenof a >= lenof b and same(a[0..<lenof b], b)
+end starts
+
+append: (inout b: text.builder, parts: [][]u8) -> none ! mem.out_of_memory =
+    for p in parts do try text.append(b, p) end for
+end append
+
+set: (inout b: text.builder, value: []u8) -> none ! mem.out_of_memory =
+    text.clear(b)
+    try text.append(b, value)
+end set
+
+quote: (inout b: text.builder, value: []u8) -> none ! mem.out_of_memory =
+    mut writer := json.write(try text.spare_bytes(b, lenof value * 6 + 2))
+    json.write_text_lossy(addr writer, value) else begin fail mem.out_of_memory end
+    text.extend_bytes(b, json.written(addr writer)) else begin fail mem.out_of_memory end
+end quote
+
+storage: type = struct
+    nodes: vec.list(data.node)
+    strings: vec.list(u8)
+    scratch: vec.list(u8)
+end storage
+
+empty: () -> (v: storage) =
+    v = (nodes: vec.new(item: data.node), strings: vec.new(item: u8), scratch: vec.new(item: u8))
+end empty
+
+release: (inout v: storage, memory: any mem.allocator) -> none =
+    vec.release(v.nodes, memory)
+    vec.release(v.strings, memory)
+    vec.release(v.scratch, memory)
+end release
+
+prepare: (v: ptr mut storage, memory: any mem.allocator, n: usize, grow: bool) -> none ! mem.out_of_memory =
+    if n > vec.length(v.val.strings) then
+        more := n - vec.length(v.val.strings)
+        try vec.push_copies(v.val.strings, memory, more, u8(0))
+        try vec.push_copies(v.val.scratch, memory, more, u8(0))
+    end if
+    if vec.length(v.val.nodes) == 0 or grow then
+        mut more := vec.length(v.val.nodes)
+        if more == 0 then more = 64 end if
+        unused: data.node = zeroed
+        try vec.push_copies(v.val.nodes, memory, more, unused)
+    end if
+end prepare
+
+parse: (v: ptr mut storage, memory: any mem.allocator, bytes: []u8)
+       -> (tree: data.tree from v) ! mem.out_of_memory | malformed =
+    try prepare(v, memory, lenof bytes, false)
+    loop do
+        tree = data.over(vec.used(v.val.nodes), vec.used(v.val.strings))
+        mut reader := json.read(bytes, vec.used(v.val.scratch))
+        _ = json.read_document(addr reader, addr tree, 64) else (fault)
+            fail malformed when fault <> data.full
+            try prepare(v, memory, lenof bytes, true)
+            continue
+        end
+        return
+    end loop
+end parse
+
+doc: type = ptr data.tree
+
+member: (m: doc, at: usize, key: []u8) -> (id: usize) =
+    id = data.unknown
+    if at <> data.unknown then id = (data.member(m, at, key) else data.unknown) end if
+end member
+
+kind: (m: doc, at: usize, k: data.kind) -> (yes: bool) =
+    yes = at <> data.unknown and data.kind_of(m, at) == k
+end kind
+
+field: (m: doc, at: usize, key: []u8) -> (v: []u8 from m) =
+    id := member(m, at, key)
+    v = ""
+    if id <> data.unknown then v = (data.text_of(m, id) else "") end if
+end field
+
+fallback: (m: doc, at: usize, key: []u8, other: []u8) -> (v: []u8 from m) =
+    v = field(m, at, key)
+    if lenof v == 0 then v = field(m, at, other) end if
+end fallback
+
+flag: (m: doc, at: usize, key: []u8) -> (yes: bool) =
+    id := member(m, at, key)
+    yes = id <> data.unknown and (data.boolean_of(m, id) else false)
+end flag
+
+number: (v: []u8) -> (n: i64) =
+    n = -1
+    hex := starts(v, "0x")
+    value := if hex then (text.parse_hex_u64(v[2..<lenof v]) else begin return end)
+             else (text.parse_u64(v) else begin return end) end if
+    if value / (if hex then 16 else 10 end if) <= 4503599627370496 then n = i64(value) end if
+end number
+
+num: (m: doc, at: usize, key: []u8) -> (n: i64) = number(field(m, at, key)) end num
+
+items: (m: doc, at: usize, key: []u8) -> (first: usize, limit: usize) =
+    id := member(m, at, key)
+    first = 0
+    limit = 0
+    if kind(m, id, data.list) then
+        first = data.first(m, id)
+        limit = data.after(m, id)
+    end if
+end items
+
+write_frame: (channel: any processes.channel, bytes: []u8) -> none ! failure =
+    mut buffer: [64]u8 = zeroed
+    mut b := text.over(buffer)
+    try text.append(b, "Content-Length: ")
+    try text.append_usize(b, lenof bytes)
+    try text.append(b, "\r\n\r\n")
+    channel.write(text.used(b)) else begin fail write_refused end
+    channel.write(bytes) else begin fail write_refused end
+end write_frame
+
+request: type = struct
+    seq: i64
+    name: []u8
+    message: doc
+    args: usize
+end request
+
+emit: (s: ptr mut session, inout b: text.builder, body: []u8) -> none ! failure =
+    if lenof body > 0 then try append(b, [",\"body\":", body]) end if
+    try text.append(b, "}")
+    try write_frame(s.val.editor.channel, text.used(b))
+end emit
+
+begin_message: (s: ptr mut session, inout b: text.builder) -> none ! failure =
+    inc s.val.seq
+    try text.append(b, "{\"seq\":")
+    try text.append_i64(b, s.val.seq)
+end begin_message
+
+respond: (s: ptr mut session, q: request, ok: bool, message: []u8, body: []u8) -> none ! failure =
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try begin_message(s, b)
+    try text.append(b, ",\"type\":\"response\",\"request_seq\":")
+    try text.append_i64(b, q.seq)
+    try append(b, [",\"success\":", if ok then "true" else "false" end if, ",\"command\":"])
+    try quote(b, q.name)
+    if lenof message > 0 then
+        try text.append(b, ",\"message\":")
+        try quote(b, message)
+    end if
+    try emit(s, b, body)
+end respond
+
+accept: (s: ptr mut session, q: request, body: []u8) -> none ! failure =
+    try respond(s, q, true, "", body)
+end accept
+
+refuse: (s: ptr mut session, q: request, parts: [][]u8) -> none ! failure =
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try append(b, parts)
+    try respond(s, q, false, text.used(b), "")
+end refuse
+
+event: (s: ptr mut session, name: []u8, body: []u8) -> none ! failure =
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try begin_message(s, b)
+    try text.append(b, ",\"type\":\"event\",\"event\":")
+    try quote(b, name)
+    try emit(s, b, body)
+end event
+
+output: (s: ptr mut session, category: []u8, bytes: []u8) -> none ! failure =
+    mut b := text.growing(s.val.memory)
+    defer text.release(b)
+    try append(b, ["{\"category\":\"", category, "\",\"output\":"])
+    try quote(b, bytes)
+    try text.append(b, "}")
+    try event(s, "output", text.used(b))
+end output

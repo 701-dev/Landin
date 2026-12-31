@@ -1,0 +1,300 @@
+import compiler/landin/files
+import compiler/landin/native_processes as native
+import compiler/landin/processes
+import core/data
+import core/mem
+import core/text
+import core/vec
+
+--  The editor, initialize arguments and sequence spaces outlive a failed
+--  launch. All other state belongs to one debugger and is reset together.
+session: type = struct
+    fs: any files.filesystem
+    tools: any processes.runner
+    host: native.host
+    memory: any mem.allocator
+    editor: processes.wire
+    relay: processes.wire
+    child: ptr mut native.debugger
+    expired: ptr mut bool
+    library: []u8
+    frame: []mut u8
+    seq: i64
+    token: i64
+    forwarded: i64
+    finished: bool
+    lldb: bool
+    windows: bool
+    attached: bool
+    entry: bool
+    configured: bool
+    paused: bool
+    init: text.builder
+    program: text.builder
+    mount: text.builder
+    panic: text.builder
+    reason: text.builder
+    waiting: text.builder
+    partial: text.builder
+    pending: text.builder
+    points: text.builder
+    names: text.builder
+    refs: vec.list(reference)
+    flight: vec.list(relayed)
+    reverse: vec.list(relayed)
+    answer: storage
+    lines: storage
+end session
+
+reset: (s: ptr mut session) -> none =
+    native.stop_debugger(s.val.child.val)
+    s.val.lldb = false
+    s.val.windows = false
+    s.val.attached = false
+    s.val.entry = false
+    s.val.configured = false
+    s.val.paused = false
+    s.val.relay.first = 0
+    s.val.relay.limit = 0
+    s.val.expired.val = false
+    text.clear(s.val.partial)
+    text.clear(s.val.pending)
+    text.clear(s.val.names)
+    text.clear(s.val.points)
+    text.clear(s.val.mount)
+    text.clear(s.val.panic)
+    text.clear(s.val.reason)
+    vec.clear(s.val.refs)
+    vec.clear(s.val.flight)
+    vec.clear(s.val.reverse)
+end reset
+
+dispose: (s: ptr mut session) -> none =
+    reset(s)
+    text.release(s.val.init)
+    text.release(s.val.program)
+    text.release(s.val.mount)
+    text.release(s.val.panic)
+    text.release(s.val.reason)
+    text.release(s.val.waiting)
+    text.release(s.val.partial)
+    text.release(s.val.pending)
+    text.release(s.val.points)
+    text.release(s.val.names)
+    vec.release(s.val.refs, s.val.memory)
+    vec.release(s.val.flight, s.val.memory)
+    vec.release(s.val.reverse, s.val.memory)
+    release(s.val.answer, s.val.memory)
+    release(s.val.lines, s.val.memory)
+end dispose
+
+--  An MI command waits only for its own token. Leave any pipelined
+--  editor input unread and drain the program pipes throughout the wait.
+poll: (s: ptr mut session, ms: i32, editor: bool) -> (ready: [5]i32) ! failure =
+    ready = try native.wait_debugger(s.val.child.val, ms, editor)
+    mut bytes: [8192]u8 = zeroed
+    for i in usize(2)..<4 do
+        if ready[i] <> 0 then
+            n := try native.read_stream(s.val.child.val, i, bytes)
+            if n > 0 then try output(s, if i == 2 then "stdout" else "stderr" end if, bytes[0..<n]) end if
+        end if
+    end for
+end poll
+
+--  Queue complete asynchronous records, never slices into a read buffer.
+enqueue: (s: ptr mut session, value: []u8) -> none ! mem.out_of_memory =
+    try text.append(s.val.pending, value)
+    try text.append_byte(s.val.pending, 0)
+end enqueue
+
+read_lines: (s: ptr mut session, token: i64, inout matched: text.builder) -> none ! failure =
+    mut bytes: [65536]u8 = zeroed
+    count := try native.read_stream(s.val.child.val, 1, bytes)
+    fail gone when count == 0
+    mut start: usize = 0
+    while start < count do
+        limit := start + mem.find(bytes[start..<count], 10)
+        try text.append(s.val.partial, bytes[start..<limit])
+        return when limit == count
+        start = limit + 1
+        raw := text.used(s.val.partial)
+        n := lenof raw
+        line := if n > 0 and raw[n - 1] == 13 then raw[0..<n - 1] else raw end if
+        r := parse_line(addr s.val.lines, s.val.memory, line) else (fault)
+            fail mem.out_of_memory when fault == mem.out_of_memory
+            if lenof line > 0 then
+                text.truncate(s.val.partial, lenof line)
+                try text.append_byte(s.val.partial, 10)
+                try output(s, "stdout", text.used(s.val.partial))
+            end if
+            text.clear(s.val.partial)
+            continue
+        end
+        if r.marker == 94 and token > 0 and r.token == token and text.length(matched) == 0 then
+            try text.append(matched, line)
+        elsif r.marker == 64 then try output(s, "stdout", r.name)
+        elsif r.marker == 42 and same(r.name, "stopped") then try enqueue(s, line) end if
+        text.clear(s.val.partial)
+    end while
+end read_lines
+
+command: (s: ptr mut session, cmd: []u8) -> (r: record from s) ! failure =
+    for c in cmd do
+        if c == 0 or c == 10 or c == 13 then
+            try set(s.val.waiting, "^error,msg=\"refine dap did not send a command that spans lines\"")
+            r = parse_line(addr s.val.answer, s.val.memory, text.used(s.val.waiting)) else (e) _ = e fail gone end
+            return
+        end if
+    end for
+    deadline := try native.milliseconds() + 60000
+    inc s.val.token
+    try set(s.val.waiting, cmd)
+    pool := s.val.host.memory
+    mut b := text.growing(any(addr pool))
+    defer text.release(b)
+    try text.append_i64(b, s.val.token)
+    try append(b, [cmd, "\n"])
+    native.send(s.val.child.val, text.used(b)) else (e) _ = e fail gone end
+    text.clear(b)
+    while text.length(b) == 0 do
+        left := deadline - try native.milliseconds()
+        fail timeout when left <= 0
+        ready := try poll(s, i32(left), false)
+        if ready[1] <> 0 then try read_lines(s, s.val.token, b) end if
+    end while
+    --  The class and fields remain live until the next command.
+    try set(s.val.waiting, text.used(b))
+    r = parse_line(addr s.val.answer, s.val.memory, text.used(s.val.waiting)) else (e) _ = e fail gone end
+end command
+
+capabilities: []u8 = "{\"supportsConfigurationDoneRequest\":true,\"supportsFunctionBreakpoints\":true,\"supportsConditionalBreakpoints\":true,\"supportsEvaluateForHovers\":true,\"supportsExceptionInfoRequest\":true,\"supportsTerminateRequest\":true,\"exceptionBreakpointFilters\":[]}"
+
+dispatch: (s: ptr mut session, q: request) -> none ! failure =
+    name := q.name
+    active := s.val.child.val.pid > 0
+    if same(name, "initialize") then
+        if q.args <> data.unknown then
+            text.clear(s.val.init)
+            try copy_value(s, s.val.init, q.message, q.args, 0)
+        end if
+        try accept(s, q, capabilities)
+    elsif same(name, "launch") or same(name, "attach") then
+        try launch(s, q)
+    elsif same(name, "disconnect") and not (active and s.val.lldb) then
+        if active then
+            ending := if member(q.message, q.args, "terminateDebuggee") == data.unknown then not s.val.attached
+                      else flag(q.message, q.args, "terminateDebuggee") end if
+            disconnect(s, ending) else (err)
+                fail err when err <> gone and err <> timeout
+            end
+        end if
+        reset(s)
+        try accept(s, q, "")
+        s.val.finished = true
+    elsif not active then
+        if same(name, "setBreakpoints") or same(name, "setFunctionBreakpoints") or
+           same(name, "setExceptionBreakpoints") or same(name, "configurationDone") then
+            try refuse(s, q, [name, " comes after launch or attach"])
+        else try refuse(s, q, ["no program is being debugged: send launch or attach first"]) end if
+    elsif same(name, "exceptionInfo") and text.length(s.val.panic) > 0 then
+        try exception_info(s, q)
+    elsif s.val.lldb then try forward(s, q)
+    else try answer_gdb(s, q) end if
+end dispatch
+
+client: (s: ptr mut session, inout store: storage) -> none ! failure | processes.broken =
+    n := processes.receive_frame(s.val.editor, s.val.frame) else (err)
+        if err == processes.ended then
+            s.val.finished = true
+            return
+        end if
+        fail processes.broken when err == processes.broken
+        fail read_refused
+    end
+    return when n > lenof s.val.frame
+    tree := parse(addr store, s.val.memory, s.val.frame[0..<n]) else (err)
+        return when err == malformed
+        fail mem.out_of_memory
+    end
+    m := addr tree
+    what := field(m, 0, "type")
+    if s.val.lldb and s.val.child.val.pid > 0 and same(what, "response") then
+        try answer_lldb(s, m)
+        return
+    end if
+    return when not same(what, "request")
+    q: request = (seq: num(m, 0, "seq"), name: field(m, 0, "command"), message: m, args: member(m, 0, "arguments"))
+    dispatch(s, q) else (err)
+        if err == gone then try refuse(s, q, ["the debugger ended before it answered ", q.name])
+        elsif err == timeout then
+            try refuse(s, q, ["the debugger did not answer ", text.used(s.val.waiting), " within 60.000000000 seconds"])
+        end if
+        fail err
+    end
+end client
+
+step: (s: ptr mut session, inout store: storage) -> none ! failure | processes.broken =
+    mut at: usize = 0
+    while at < text.length(s.val.pending) and s.val.child.val.pid > 0 do
+        queued := text.used(s.val.pending)
+        stop := at + mem.find(queued[at..<lenof queued], 0)
+        packet := queued[at..<stop]
+        at = stop + 1
+        --  Decode before answering. A stop may queue further messages.
+        if s.val.lldb then try from_lldb(s, store, packet)
+        elsif s.val.configured then
+            r := parse_line(addr store, s.val.memory, packet) else (e) _ = e fail gone end
+            try stopped(s, addr r.fields)
+        end if
+    end while
+    text.clear(s.val.pending)
+    return when s.val.finished
+    if s.val.child.val.pid <= 0 or s.val.editor.first < s.val.editor.limit or try s.val.editor.channel.pending() then
+        try client(s, store)
+    elsif s.val.lldb and s.val.relay.first < s.val.relay.limit then
+        n := try next_lldb(s)
+        try from_lldb(s, store, s.val.frame[0..<n])
+    else
+        ready := try poll(s, -1, true)
+        if ready[1] <> 0 then
+            if s.val.lldb then
+                n := try next_lldb(s)
+                try from_lldb(s, store, s.val.frame[0..<n])
+            else
+                mut ignored := text.over([])
+                try read_lines(s, 0, ignored)
+            end if
+        end if
+        if ready[0] <> 0 then try client(s, store) end if
+    end if
+end step
+
+serve: (s: ptr mut session) -> (status: i32) ! failure =
+    mut store := empty()
+    defer release(store, s.val.memory)
+    try text.append(s.val.init, "{}")
+    status = 0
+    while not s.val.finished do
+        step(s, store) else (err)
+            if err == processes.broken then
+                status = 1
+                return
+            elsif err == gone or err == timeout then
+                if s.val.child.val.pid > 0 then
+                    reset(s)
+                    try event(s, "terminated", "")
+                end if
+            else
+                reset(s)
+                reason: []u8 = if err == read_refused then "refine-dap: the host refused a read"
+                               elsif err == write_refused then "refine-dap: the host refused a write"
+                               elsif err == mem.out_of_memory then "refine-dap: out of memory"
+                               else "refine-dap: the host refused a session operation" end if
+                s.val.editor.channel.log(reason) else (e) _ = e end
+                try event(s, "terminated", "")
+                status = 1
+                return
+            end if
+        end
+    end while
+end serve
