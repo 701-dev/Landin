@@ -1,9 +1,9 @@
-import core/text
+import core/text/paths
 
 matches: (base: []u8, child: []u8, expected: []u8) -> (yes: bool) =
     mut buffer: [32]u8 = zeroed
     yes = false
-    size := text.join_path(base, child, buffer) else begin return end
+    size := paths.join(base, child, buffer) else begin return end
     return when size <> lenof expected
     for i in usize(0)..<size do
         return when buffer[i] <> expected[i]
@@ -20,7 +20,7 @@ public main: () -> (code: i32) =
     return when not matches("a", "..", ".")
     return when not matches("", "", ".")
     mut buffer: [3]u8 = zeroed
-    n := text.join_path("a", "b", buffer) else begin return end
+    n := paths.join("a", "b", buffer) else begin return end
     return when n <> 3
-    _ = text.join_path("a", "bc", buffer) else begin code = 42 return end
+    _ = paths.join("a", "bc", buffer) else begin code = 42 return end
 end main

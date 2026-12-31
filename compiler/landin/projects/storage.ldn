@@ -9,7 +9,7 @@ import compiler/landin/processes
 import compiler/landin/sources
 import compiler/landin/syntax
 import core/mem
-import core/text
+import core/text/paths
 import core/text/locations
 
 public misuse: atom
@@ -73,7 +73,7 @@ end starts
 
 public joined: (base: []u8, leaf: []u8) -> (path: []u8) ! syntax.no_room =
     first := used
-    size := text.join_path(base, leaf, pool[used..<lenof pool]) else begin fail syntax.no_room end
+    size := paths.join(base, leaf, pool[used..<lenof pool]) else begin fail syntax.no_room end
     used += size
     path = pool[first..<used]
 end joined

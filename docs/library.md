@@ -19,6 +19,7 @@ module's own section follows them, grouped by namespace.
 | Crop, reverse or transpose a slice without copying | [core/view](../core/view) |
 | Keep values in a list, a map or a tree | [core/vec](../core/vec), [core/spill](../core/spill), [core/map](../core/map), [core/tree](../core/tree) |
 | Compare, hash, sort and walk values | [core/cmp](../core/cmp), [core/sort](../core/sort), [core/iter](../core/iter) |
+| Join slash-separated paths without a filesystem | [core/text/paths](../core/text/paths) |
 | Search, split, build and format text, and parse numbers from it | [core/text](../core/text) |
 | Change the case of text, normalize it, or count characters as a reader does | [strings/unicode](../strings/unicode) |
 | Convert text to and from another character encoding | [strings/encoding](../strings/encoding), [strings/encoding/chinese](../strings/encoding/chinese), [strings/encoding/japanese](../strings/encoding/japanese), [strings/encoding/korean](../strings/encoding/korean) |
@@ -1067,7 +1068,6 @@ Byte cursors, validated UTF-8 views, positions and searches inside them, trimmin
 | `text.split`, `text.split_scalar`, `text.fields`, `text.lines` | Walk the parts between separators, the fields between spaces, or the lines, in a `for` loop. |
 | `text.find_byte`, `text.find_bytes` and their kin | Search bytes that need not be text. |
 | `text.equal`, `text.equal_bytes` | Say whether two texts, or two byte strings that need not be text, are the same bytes. |
-| `text.join_path` | Join a base and child in a byte buffer. Slashes separate names. A leading slash on the child leaves the base in place. The join removes `.` and cancels `..` against a name without following links. |
 | `text.ascii_folded` | Map one byte from A through Z to its lowercase form and leave every other byte unchanged. |
 | `text.equal_ascii_caseless` and its kin | Compare with only A to Z folded, for an image that cannot carry `strings/unicode`. |
 | `text.encode` | Write a scalar's UTF-8 bytes into your buffer. |
@@ -1559,6 +1559,24 @@ out the line ending. An offset beyond EOF gives `locations.outside`.
 The example checks every byte offset through EOF in three inputs,
 including invalid UTF-8 and consecutive line endings. It also tests
 what happens when the workspace is too small.
+
+## core/text/paths
+
+Import `core/text/paths` and call `n := try paths.join(base, child, buffer)`.
+The result occupies `buffer[0..<n]`. Give the call a separate buffer large
+enough for the longest intermediate path. On `mem.out_of_memory`, discard
+the partial result.
+
+For example, joining `app/cmd` and `../lib` gives `app/lib`. A leading
+slash on the child leaves the base in place. The join skips empty and
+`.` segments and cancels `..` against a preceding name. It preserves
+leading parents on a relative path, stops at the root on an absolute
+path and writes `.` for an empty result. It never follows links.
+
+[Executable example](../compiler/tests/fixtures/runtime/core-text-join-path/main.ldn)
+
+The example checks relative and absolute paths, exact fits and a buffer
+one byte short.
 
 ## core/text/scanning
 

@@ -7,8 +7,8 @@ import core/mem
 --- stop at the root on absolute paths and write . for an empty result.
 --- This is lexical and never follows links. Supply disjoint output space
 --- for the longest intermediate path. Failure may leave a partial path.
-public join_path: (base: []u8, child: []u8, into: []mut u8)
-                  -> (size: usize) ! mem.out_of_memory =
+public join: (base: []u8, child: []u8, into: []mut u8)
+             -> (size: usize) ! mem.out_of_memory =
     fail mem.out_of_memory when lenof into == 0
     size = 0
     if lenof base > 0 and base[0] == u8('/') then
@@ -46,7 +46,7 @@ public join_path: (base: []u8, child: []u8, into: []mut u8)
         into[0] = u8('.')
         size = 1
     end if
-end join_path
+end join
 
 double_dot: (part: []u8) -> (yes: bool) =
     yes = lenof part == 2 and part[0] == u8('.') and part[1] == u8('.')

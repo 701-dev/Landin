@@ -81,7 +81,7 @@ The shared freestanding modules are `core/args`, `core/arena`, `core/atomic`,
 `core/io/signal`, `core/iter`, `core/jpeg`, `core/json`, `core/line`, `core/log`, `core/map`, `core/math`,
 `core/mem`, `core/msgpack`, `core/net` with its submodule `core/net/ethernet`, `core/panic`, `core/pixels`, `core/png`, `core/pool`, `core/protobuf`, `core/qoi`, `core/random`,
 `core/region`, `core/sha2`, `core/sha3`, `core/sort`, `core/spill`, `core/text` with its submodules
-`core/text/locations` and `core/text/scanning`, `core/time`, `core/tls`, `core/toml`,
+`core/text/locations`, `core/text/paths` and `core/text/scanning`, `core/time`, `core/tls`, `core/toml`,
 `core/tree`, `core/vec`, `core/view`, `core/window`, `core/x509`, `core/yaml`, `core/zip` and `core/zone`. The numerical methods, and the
 complex and fixed-point numbers they use, are freestanding too and are
 available wherever `core` is, under `numeric` (D4340): `numeric/audio`, `numeric/calculus`,
@@ -413,6 +413,10 @@ The fakes are a `fake.volume`, a file system in memory over the
 caller's nodes, with their paths, kinds and the room each file may grow
 into, that conforms to `reader`, `writer`, `files`, `directories` and
 `file_system` alike, and `fake.terminals` over the caller's screens.
+
+For slash-separated byte paths, import `core/text/paths`. Pass a base,
+a child and a separate output buffer to `paths.join`. It reduces dot
+segments without consulting the filesystem and returns the byte count.
 
 For repeated byte offsets, import `core/text/locations`. Pass the bytes
 and a mutable slice of `usize` to `locations.index_lines`. Keep the bytes
