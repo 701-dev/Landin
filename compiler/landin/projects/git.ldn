@@ -194,6 +194,15 @@ extract: (h: host, repo: []u8, hash: []u8, path: []u8) -> none ! failure =
     end for
 end extract
 
+has_commit: (h: host, repo: []u8, ref: []u8) -> (found: bool) ! failure =
+    found = true
+    _ = answer(h, [repo, "cat-file", "-e", ref]) else (reason)
+        fail reason when reason <> reported
+        found = false
+        ""
+    end
+end has_commit
+
 obtain: (h: host, inout p: pin, update: bool) -> none ! failure =
     if lenof cache == 0 then try failed(["this host names no cache directory to fetch into: neither LANDIN_CACHE nor the host's own is set; set LANDIN_CACHE"]) end if
     url := try cat(["https://", p.loc])
@@ -201,7 +210,24 @@ obtain: (h: host, inout p: pin, update: bool) -> none ! failure =
     repo := try cat(["--git-dir=", path])
     tag := try cat(["refs/tags/", p.version])
     if commit(p.version) then p.hash = p.version end if
-    if not parents(h, path) or predicate(h, files.link, path) then try failed(["cannot make ", path]) end if
+    if predicate(h, files.link, path) then try failed(["cannot make ", path]) end if
+    if predicate(h, files.directory, path) then
+        --  Check the existing cache's ancestors before using Git in it.
+        --  Delay creating any missing parents until a tag is advertised.
+        if not parents(h, path) then try failed(["cannot make ", path]) end if
+        held_format := answer(h, [repo, "rev-parse", "--show-object-format"]) else (reason)
+            fail reason when reason <> reported or h.tools.cancellation() <> 0
+            if not starts(fetch_error, "fatal: not a git repository") then fail reported end if
+            _ = files.ask(h.fs, files.remove_tree, path)
+            ""
+        end
+        if lenof held_format > 0 and lenof p.hash > 0 then
+            format: []u8 = if lenof p.hash == 64 then "sha256" else "sha1" end if
+            if not modules.same(format, held_format) then
+                try failed(["the cache's repository ", path, " holds ", held_format, " objects, and a ", format, " commit is asked of it; one repository holds one object format, so the version names a commit of another repository, or the cache's is out of date: remove ", path, " and fetch again"])
+            end if
+        end if
+    end if
     if not predicate(h, files.directory, path) then
         mut hash := p.hash
         if lenof hash == 0 then
@@ -212,6 +238,7 @@ obtain: (h: host, inout p: pin, update: bool) -> none ! failure =
             hash = advertised[0..<mem.find(advertised, 9)]
             if not commit(hash) then try failed([url, " has no tag ", p.version]) end if
         end if
+        if not parents(h, path) then try failed(["cannot make ", path]) end if
         _ = try answer(h, ["init", "--bare", "--quiet", "--template=", if lenof hash == 64 then "--object-format=sha256" else "--object-format=sha1" end if, path])
     end if
     if lenof p.hash == 0 then
@@ -225,13 +252,18 @@ obtain: (h: host, inout p: pin, update: bool) -> none ! failure =
             p.hash = try answer(h, [repo, "rev-parse", "--verify", "--quiet", ref])
         end if
     else
-        _ = answer(h, [repo, "cat-file", "-e", try cat([p.hash, "^{commit}"])]) else (reason) _ = reason
-            _ = answer(h, [repo, "fetch", "--quiet", "--no-tags", url, p.hash]) else (reason) _ = reason
-                _ = try answer(h, [repo, "fetch", "--quiet", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"])
-                ""
-            end
-            ""
-        end
+        ref := try cat([p.hash, "^{commit}"])
+        if not try has_commit(h, repo, ref) then
+            _ = (answer(h, [repo, "fetch", "--quiet", "--no-tags", url, p.hash]) else "")
+            if not try has_commit(h, repo, ref) then
+                mut detail: []u8 = ""
+                _ = answer(h, [repo, "fetch", "--quiet", url, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]) else (reason) _ = reason
+                    detail = try cat([": ", fetch_error])
+                    ""
+                end
+                if not try has_commit(h, repo, ref) then try failed(["Git found no commit ", p.hash, " in ", url, detail]) end if
+            end if
+        end if
     end if
     if not commit(p.hash) then try failed(["Git returned an invalid commit"]) end if
     dest := try joined(cache, try cat(["trees/", p.loc, "/", p.hash]))

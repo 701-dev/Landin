@@ -46,7 +46,9 @@ project_command: (host: context, cmd: []u8, operands: [][]u8, keys: [][]u8, valu
         end if
         try hosted.append(host.trace, "\n")
     end if
+    start := host.trace.used[0]
     projects.execute(h, cmd, operands, keys, values) else (e)
+        if h.verbose then host.trace.used[0] = start end if
         fail bad_use when e == projects.misuse
         fail e
     end
@@ -163,9 +165,10 @@ package_imports: (host: context, cfg: modules.request, fs: modules.host, r: requ
             snap := try module_snapshot(cfg, fs, j + 1)
             o := host.errors
             mut note: []u8 = ""
-            if owner < projects.size() and needed < projects.size() and not projects.allowed(owner, needed) then
+            if owner < projects.size() and (needed == projects.size() or not projects.allowed(owner, needed)) then
                 try module_prefix(o, 704)
-                try hosted.append(o, try projects.cat(["`", logical, "` is a module of the package ", name, ", which ", projects.name(owner), " does not need: it is in the program only because another package needs it\n"]))
+                try hosted.append(o, try projects.cat(["`", logical, "` is a module of the package ", name, ", which ", projects.name(owner), " does not need",
+                    if needed < projects.size() then ": it is in the program only because another package needs it" else "" end if, "\n"]))
                 note = try projects.cat(["D6371: a module imports its own package's modules, the library's and those of the packages its package's landin.package needs; add a needs line for ", name, " to ", projects.name(owner), "'s landin.package"])
             elsif lenof logical > lenof name then
                 path := try scanning.spelling(cfg.names, cfg.g.units[target - 1].path)

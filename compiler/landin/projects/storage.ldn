@@ -9,6 +9,7 @@ import compiler/landin/processes
 import compiler/landin/sources
 import compiler/landin/syntax
 import core/mem
+import core/text
 import core/text/locations
 
 public misuse: atom
@@ -71,30 +72,10 @@ starts: (s: []u8, prefix: []u8) -> (yes: bool) =
 end starts
 
 public joined: (base: []u8, leaf: []u8) -> (path: []u8) ! syntax.no_room =
-    whole := try cat([base, "/", leaf])
-    absolute := whole[0] == 47
     first := used
-    if absolute then _ = try cat(["/"]) end if
-    root := used
-    mut at: usize = 0
-    while at < lenof whole do
-        stop := at + mem.find(whole[at..<lenof whole], 47)
-        part := whole[at..<stop]
-        at = stop + 1
-        continue when lenof part == 0 or modules.same(part, ".")
-        if modules.same(part, "..") then
-            mut i := used
-            while i > root and pool[i - 1] <> 47 do dec i end while
-            if used > root and not modules.same(pool[i..<used], "..") then
-                used = if i == root then root else i - 1 end if
-                continue
-            end if
-            continue when absolute
-        end if
-        if used > root then _ = try cat(["/"]) end if
-        _ = try cat([part])
-    end while
-    if used == first then path = "." else path = pool[first..<used] end if
+    size := text.join_path(base, leaf, pool[used..<lenof pool]) else begin fail syntax.no_room end
+    used += size
+    path = pool[first..<used]
 end joined
 
 predicate: (h: host, op: files.operation, path: []u8) -> (yes: bool) =

@@ -256,7 +256,10 @@ public configure: (r: request) -> none ! syntax.no_room | syntax.invalid_tree | 
             which = 0
             while which < lenof r.overrides do
                 if find_option(r.options, r.g.used[0].options, r.overrides[which].name) == 0 then
-                    missing: syntax.node = zeroed
+                    --  With no source the position indexes the override.
+                    mut missing: syntax.node = zeroed
+                    missing.first = which
+                    missing.limit = which + 1
                     try complain(r.g, 2, 0, missing)
                 end if
                 inc which

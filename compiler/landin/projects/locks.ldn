@@ -22,6 +22,11 @@ mut floors: [256]pin = [of empty_pin]
 mut held: usize = 0
 mut selected: usize = 0
 mut previous: usize = 0
+
+--  Reuse the advertised release for each location and major version,
+--  including on another traversal of the graph during this update.
+mut releases: [256]pin = [of empty_pin]
+mut listed: usize = 0
 mut lock_path: []u8 = ""
 mut lock_text: []u8 = ""
 mut present: bool = false
@@ -77,7 +82,7 @@ parse_lock: (h: host, online: bool) -> none ! failure =
         elsif r.count <> 5 then
             k = if r.count > 5 then 5 else r.count - 1 end if
             why = "fetched takes a remote package, its version, its commit and its tree's SHA-256: fetched HOST/OWNER/NAME v1.2.3 COMMIT sha256:HEX"
-        elsif not try location(loc) then k = 1 why = try cat([loc, " is no remote package"])
+        elsif not try location(loc) then k = 1 why = try cat([loc, " is no remote package: ", try location_problem(loc)])
         elsif not modules.same(version_problem(v), "") then k = 2 why = try cat([v, " is no version: ", version_problem(v)])
         elsif not commit(hash) then k = 3 why = try cat([hash, " is no commit: 40 or 64 lower-case hexadecimal digits"])
         elsif commit(v) and not modules.same(v, hash) then k = 3 why = try cat(["a package needed at a commit is locked at that commit, ", v])
@@ -99,6 +104,7 @@ parse_lock: (h: host, online: bool) -> none ! failure =
 end parse_lock
 
 open_lock: (h: host, dir: []u8, online: bool, require_vendor: bool) -> none ! failure =
+    listed = 0
     invalid_lock = false
     previous = 0
     held = 0
@@ -141,10 +147,10 @@ open_lock: (h: host, dir: []u8, online: bool, require_vendor: bool) -> none ! fa
         if predicate(h, files.link, vendor) then vendor_fault = try cat([vendor, " is a link; vendor/ is a directory of the project's own, which refine fetch --vendor writes"])
         elsif not predicate(h, files.regular, marker) or predicate(h, files.link, marker) then vendor_fault = try cat([marker, " is not a file; refine fetch --vendor writes it"])
         else
+            --  The heading establishes who wrote vendor/. Check each reached
+            --  tree against the project's lock, even if the marker is older.
             data := try read(h, files.snapshot, marker)
             if not starts(data, heading) then vendor_fault = try cat([marker, " does not open with the line refine fetch --vendor writes, so it is not one refine wrote"])
-            elsif not online and not modules.same(data[lenof heading..<lenof data], lock_text) then
-                vendor_fault = try cat([vendor, " was written for another landin.lock: ", marker, " holds the lock vendor/ was written from, and it is not this one"])
             end if
         end if
         if online and lenof vendor_fault > 0 then try bad(h, [vendor_fault, "; refine fetch replaces only a vendor/ it wrote: move vendor/ away, or remove the marker if vendor/ is the project's own"]) end if
@@ -206,7 +212,19 @@ resolve_remote: (h: host, i: usize, written: []u8, loc: []u8, version: []u8, onl
         end if
         return when index < selected
     elsif update and not commit(version) then
-        want = newest(h, loc, version) else (reason) _ = reason try fault(h, "L0708", i, 1, ["needs ", written, ": ", fetch_error]) fail reported end
+        mut k: usize = 0
+        while k < listed and (not modules.same(releases[k].loc, loc) or not compatible(releases[k].version, version)) do inc k end while
+        if k == listed then
+            fail syntax.no_room when listed == lenof releases
+            want = newest(h, loc, version) else (reason)
+                fail reason when reason <> reported
+                try fault(h, "L0708", i, 1, ["needs ", written, ": ", fetch_error])
+                fail reported
+            end
+            releases[k].loc = try cat([loc])
+            releases[k].version = want
+            inc listed
+        elsif higher(releases[k].version, version) then want = releases[k].version end if
     elsif prior < held and compatible(version, old[prior].version) and higher(old[prior].version, version) then want = old[prior].version end if
     if index < selected then
         other := chosen[index].wanted

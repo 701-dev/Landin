@@ -1,6 +1,7 @@
 import compiler/landin/modules
 import compiler/landin/syntax
 import core/mem
+import core/text
 
 public name_problem: (s: []u8) -> (why: []u8) ! syntax.no_room =
     split := mem.find(s, 47)
@@ -44,8 +45,7 @@ device: (s: []u8) -> (yes: bool) =
     yes = false
     return when n < 3 or n > 7
     for i in usize(0)..<n do
-        b := s[i]
-        word[i] = if b >= 65 and b <= 90 then b + 32 else b end if
+        word[i] = text.ascii_folded(s[i])
     end for
     yes = modules.among(word[0..<n], "con prn aux nul conin$ conout$")
         or (n == 4 and digit(word[3]) and modules.among(word[0..<3], "com lpt"))
@@ -55,20 +55,54 @@ local_path: (s: []u8) -> (ok: bool) =
     ok = modules.among(s, ". ..") or starts(s, "./") or starts(s, "../")
 end local_path
 
-location: (s: []u8) -> (ok: bool) ! syntax.no_room =
-    ok = false
+location_problem: (s: []u8) -> (why: []u8) ! syntax.no_room =
+    why = "a remote package's location is at most 255 bytes"
+    return when lenof s > 255
+    why = "a remote package is named HOST/OWNER/NAME, three segments, as example.com/owner/name is"
     split := mem.find(s, 47)
-    return when split == lenof s or split == 0 or mem.find(s, 46) >= split
+    return when split == lenof s
+    slash := split + 1 + mem.find(s[split + 1..<lenof s], 47)
+    return when slash == lenof s or mem.find(s[slash + 1..<lenof s], 47) < lenof s - slash - 1
+    domain := s[0..<split]
+    why = "it begins with its host, as example.com/owner/name does"
+    return when split == 0
     mut at: usize = 0
-    while at < split do
+    while at <= split do
         limit := at + mem.find(s[at..<split], 46)
-        return when limit == at or s[at] == 45 or s[limit - 1] == 45
-        for c in s[at..<limit] do return when not digit(c) and (c < 97 or c > 122) and c <> 45 end for
+        for c in s[at..<limit] do
+            if not digit(c) and (c < 97 or c > 122) and c <> 45 then
+                why = try cat(["its host ", domain, " is a lower-case DNS name: letters, digits, - and ., and no port, user or scheme"])
+                return
+            end if
+        end for
+        if limit == at then
+            why = try cat(["its host ", domain, " has an empty label"])
+            return
+        elsif s[at] == 45 or s[limit - 1] == 45 then
+            why = try cat(["a label of its host ", domain, " begins or ends with -"])
+            return
+        end if
         at = limit + 1
     end while
-    why := try name_problem(s[split + 1..<lenof s])
-    return when lenof why > 0
-    slash := split + 1 + mem.find(s[split + 1..<lenof s], 47)
-    return when device(s[0..<split]) or device(s[split + 1..<slash]) or device(s[slash + 1..<lenof s])
-    ok = s[split - 1] <> 46 and lenof s <= 255
+    if mem.find(domain, 46) == split then
+        why = try cat(["its host ", domain, " is a DNS name with a . in it, as example.com is; a package on this machine is a needs path, ./DIR or ../DIR"])
+        return
+    end if
+    name := s[split + 1..<lenof s]
+    why = try name_problem(name)
+    if lenof why > 0 then
+        why = try cat(["its last two segments, ", name, ", are the package's name, and ", why])
+        return
+    end if
+    parts: [3][]u8 = [domain, s[split + 1..<slash], s[slash + 1..<lenof s]]
+    for part in parts do
+        if device(part) then
+            why = try cat(["a segment of it is a name Windows gives a device, as ", part, " is, and vendor/ could not hold it there"])
+            return
+        end if
+    end for
+end location_problem
+
+location: (s: []u8) -> (ok: bool) ! syntax.no_room =
+    ok = modules.same(try location_problem(s), "")
 end location

@@ -19,6 +19,16 @@ version_problem: (v: []u8) -> (why: []u8) =
     why = ""
     return when commit(v)
     if lenof v > 128 then why = "a version is at most 128 bytes" return end if
+    if lenof v > 0 and (digit(v[0]) or (v[0] >= 97 and v[0] <= 102)) then
+        mut hexadecimal := true
+        for b in v do
+            if not digit(b) and (b < 97 or b > 102) and (b < 65 or b > 70) then hexadecimal = false break end if
+        end for
+        if hexadecimal then
+            why = "a commit is written whole, 40 or 64 lower-case hexadecimal digits, so it names one commit on every host"
+            return
+        end if
+    end if
     if mem.find(v, 43) < lenof v then
         why = "a release tag carries no build metadata, +..., which Semantic Versioning does not order"
         return

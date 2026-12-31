@@ -63,6 +63,7 @@ public execute: (h: host, cmd: []u8, args: [][]u8, keys: [][]u8, values: [][]u8)
         else try fetch(h, dir, vend, update) end if
     else
         try open_lock(h, dir, false, vend)
+        fail reported when invalid_lock and modules.same(cmd, "tree")
         try load(h, dir, false, false)
         fail reported when invalid_lock
         if check then try check_lock(h)

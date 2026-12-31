@@ -1,6 +1,9 @@
+import compiler/landin/diagnostics
 import compiler/landin/modules
 import compiler/landin/syntax
 import core/mem
+import core/sort
+import core/text
 
 --  Keep statement offsets into the original for reports and byte-preserving
 --  edits. Word indices are zero based. Missing optional fields read as "".
@@ -43,16 +46,45 @@ fault: (h: host, code: []u8, i: usize, k: usize, parts: [][]u8) -> none ! failur
     try problem(h, code, p.path, p.data, r.first[k], r.limit[k] - r.first[k], parts)
 end fault
 
-invalid: (h: host, i: usize, k: usize, parts: [][]u8) -> none ! failure =
-    try fault(h, "L0702", i, k, parts)
+--  A statement can fail without losing the next one. Some faults (a
+--  program package with no programs, an open profile) are known only at
+--  the end. Human output orders them by source position. The short and
+--  JSON formats collect labels in the order the parser found the faults.
+manifest_issue: type = struct
+    first: usize
+    size: usize
+    message: []u8
+end manifest_issue
+mut issues: [65536]manifest_issue = [of (first: 0, size: 0, message: "")]
+mut found: usize = 0
+
+earlier: (unused: bool, a: manifest_issue, b: manifest_issue) -> (yes: bool) =
+    _ = unused
+    yes = a.first < b.first or (a.first == b.first and modules.before(a.message, b.message))
+end earlier
+
+record_issue: (first: usize, size: usize, parts: [][]u8) -> none ! syntax.no_room =
+    fail syntax.no_room when found == lenof issues
+    issues[found] = (first: first, size: size, message: try cat(parts))
+    inc found
+end record_issue
+
+record_word: (i: usize, k: usize, parts: [][]u8) -> none ! syntax.no_room =
+    r := rows[i]
+    try record_issue(r.first[k], r.limit[k] - r.first[k], parts)
+end record_word
+
+invalid: (i: usize, k: usize, parts: [][]u8) -> none ! failure =
+    try record_word(i, k, parts)
+    fail reported
 end invalid
 
-arity: (h: host, i: usize, n: usize, form: []u8) -> none ! failure =
+arity: (i: usize, n: usize, form: []u8) -> none ! failure =
     actual := rows[i].count
     if actual < n then
-        try invalid(h, i, actual - 1, [word(i, 0), " takes ", form, if n == actual + 1 then "; a word is missing" else "; words are missing" end if])
+        try invalid(i, actual - 1, [word(i, 0), " takes ", form, if n == actual + 1 then "; a word is missing" else "; words are missing" end if])
     elsif actual > n then
-        try invalid(h, i, n, [word(i, 0), " takes ", form, "; ", word(i, n), " is one word too many"])
+        try invalid(i, n, [word(i, 0), " takes ", form, "; ", word(i, n), " is one word too many"])
     end if
 end arity
 
@@ -92,7 +124,9 @@ words: (h: host, id: usize, data: []u8, path: []u8, at: usize, lock: bool) -> (r
     r.after = if last < lenof data then last + 1 else last end if
     if last > at and data[last - 1] == 13 then dec last end if
     if last - at > 1024 and not lock then
-        try problem(h, "L0702", path, data, at, 0, ["a line of a landin.package is at most 1024 bytes"])
+        try record_issue(at, 0, ["a line of a landin.package is at most 1024 bytes"])
+        r.count = 0
+        return
     end if
     mut j := at
     while j < last do
@@ -102,17 +136,23 @@ words: (h: host, id: usize, data: []u8, path: []u8, at: usize, lock: bool) -> (r
         while j < last and data[j] <> 32 and data[j] <> 9 do
             if data[j] < 32 or data[j] > 126 then
                 if lock then try problem(h, "L0706", path, data, j, 1, ["a landin.lock is ASCII text with no control character; refine fetch writes it whole"]) end if
-                try problem(h, "L0702", path, data, j, 1, [if data[j] > 127 then "a word of a landin.package is ASCII; other text belongs in a -- comment" else "a control character is no part of a landin.package line" end if])
+                try record_issue(j, 1, [if data[j] > 127 then "a word of a landin.package is ASCII; other text belongs in a -- comment" else "a control character is no part of a landin.package line" end if])
+                r.count = 0
+                return
             end if
             inc j
         end while
         if j - first > 255 and not lock then
-            try problem(h, "L0702", path, data, first, j - first, ["a word of a landin.package is at most 255 bytes"])
+            try record_issue(first, j - first, ["a word of a landin.package is at most 255 bytes"])
+            r.count = 0
+            return
         end if
-        if lock and r.count == 5 then
-            try problem(h, "L0706", path, data, r.first[4], r.limit[4] - r.first[4], ["a landin.lock line has at most five words"])
+        if lock and r.count == 6 then
+            try problem(h, "L0706", path, data, r.first[5], r.limit[5] - r.first[5], ["a landin.lock line has at most five words"])
         elsif r.count == 16 then
-            try problem(h, "L0702", path, data, r.first[15], r.limit[15] - r.first[15], ["a statement of a landin.package has at most 16 words"])
+            try record_issue(r.first[15], r.limit[15] - r.first[15], ["a statement of a landin.package has at most 16 words"])
+            r.count = 0
+            return
         end if
         r.first[r.count] = first
         r.limit[r.count] = j
@@ -120,52 +160,140 @@ words: (h: host, id: usize, data: []u8, path: []u8, at: usize, lock: bool) -> (r
     end while
 end words
 
-validate_need: (h: host, i: usize, k: usize, remote: bool) -> none ! failure =
+validate_need: (i: usize, k: usize, remote: bool) -> none ! failure =
     s := word(i, k)
     if remote then
-        if not try location(s) then
-            try invalid(h, i, k, [s, " is no remote package: a remote package is named HOST/OWNER/NAME, three segments, as example.com/owner/name is"])
-        end if
+        reason := try location_problem(s)
+        if lenof reason > 0 then try invalid(i, k, [s, " is no remote package: ", reason]) end if
         v := word(i, k + 1)
         why := version_problem(v)
-        if lenof why > 0 then try invalid(h, i, k + 1, [v, " is no version: ", why]) end if
+        if lenof why > 0 then try invalid(i, k + 1, [v, " is no version: ", why]) end if
     else
         why := try path_problem(s)
-        if lenof why > 0 then try invalid(h, i, k, [s, ": ", why]) end if
+        if lenof why > 0 then try invalid(i, k, [s, ": ", why]) end if
     end if
 end validate_need
 
-setting: (h: host, i: usize) -> none ! failure =
+setting: (i: usize) -> none ! failure =
     key := word(i, 0)
     s := word(i, 1)
     if modules.same(key, "option") then
-        try arity(h, i, 3, "a name and a value: option NAME VALUE")
+        try arity(i, 3, "a name and a value: option NAME VALUE")
         if not modules.import_path(s) or mem.find(s, 47) < lenof s then
-            try invalid(h, i, 1, [s, " is no option name; an option is named as its declaration names it [1530]"])
+            try invalid(i, 1, [s, " is no option name; an option is named as its declaration names it [1530]"])
         end if
         v := word(i, 2)
         digits := v[if v[0] == 45 then 1 else 0 end if..<lenof v]
         if not modules.among(v, "true false") and (lenof digits > 20 or not numeric(digits)) then
-            try invalid(h, i, 2, [v, " is no option value: true, false or a decimal integer of at most twenty digits [1530]"])
+            try invalid(i, 2, [v, " is no option value: true, false or a decimal integer of at most twenty digits [1530]"])
         end if
     elsif modules.same(key, "runner") then
-        if rows[i].count < 2 then try invalid(h, i, 0, ["runner takes the command refine test runs a test program with"]) end if
+        if rows[i].count < 2 then try invalid(i, 0, ["runner takes the command refine test runs a program with: runner COMMAND WORDS..."]) end if
+    elsif not modules.among(key, "target level layout entry build-mode debug") then
+            try invalid(i, 0, [key, " is not a word of a profile, which takes target, level, option, layout, entry, build-mode, debug, runner and end"])
     else
-        try arity(h, i, 2, "one setting")
-        if modules.same(key, "debug") and not modules.among(s, "none full lines") then try invalid(h, i, 1, ["debug information is none, full or lines"])
-        elsif modules.same(key, "build-mode") and not modules.among(s, "debug release") then try invalid(h, i, 1, ["a build mode is debug or release"])
-        elsif modules.same(key, "level") and (not plain(s, false) or lenof s > 64) then try invalid(h, i, 1, [s, " is no feature level; refine targets lists each target's levels"])
-        elsif modules.same(key, "layout") and not modules.among(s, "boot ram") then try invalid(h, i, 1, ["a firmware layout is boot or ram"])
-        elsif modules.same(key, "entry") and not modules.import_path(s) then try invalid(h, i, 1, [s, " is no routine name"])
+        form: []u8 = if modules.same(key, "target") then "a target's name: target TRIPLET"
+            elsif modules.same(key, "level") then "a feature level: level LEVEL"
+            elsif modules.same(key, "layout") then "a firmware layout: layout boot or layout ram"
+            elsif modules.same(key, "entry") then "the firmware entry routine: entry NAME"
+            elsif modules.same(key, "build-mode") then "debug or release: build-mode MODE"
+            else "none, full or lines: debug WHAT" end if
+        try arity(i, 2, form)
+        if modules.same(key, "debug") and not modules.among(s, "none full lines") then try invalid(i, 1, ["debug information is none, full or lines"])
+        elsif modules.same(key, "build-mode") and not modules.among(s, "debug release") then try invalid(i, 1, ["a build mode is debug or release"])
+        elsif modules.same(key, "level") and (not plain(s, false) or lenof s > 64) then try invalid(i, 1, [s, " is no feature level; refine targets lists each target's levels"])
+        elsif modules.same(key, "layout") and not modules.among(s, "boot ram") then try invalid(i, 1, ["a firmware layout is boot or ram"])
+        elsif modules.same(key, "entry") and (not modules.import_path(s) or mem.find(s, 47) < lenof s) then try invalid(i, 1, [s, " is no routine name"])
         elsif modules.same(key, "target") and not modules.among(s, "linux-x86-64 linux-arm64 linux-rv64 windows-x86-64 windows-arm64 freebsd-x86-64 freebsd-arm64 darwin-arm64 cortex-m0 rv32 xtensa synthetic-32 wasm32 wasm32-wasi wasm32-browser") then
-            try invalid(h, i, 1, ["unknown target: ", s, "; refine targets lists the targets"])
-        elsif not modules.among(key, "target level layout entry build-mode debug") then
-            try invalid(h, i, 0, [key, " is not a word of a profile, which takes target, level, option, layout, entry, build-mode, debug, runner and end"])
+            try invalid(i, 1, ["unknown target: ", s, "; refine targets lists the targets"])
         end if
     end if
 end setting
 
+statement: (i: usize, first: usize, inout profile: usize, inout programs: usize) -> none ! failure =
+    r := rows[i]
+    id := r.owner
+    key := word(i, 0)
+    a := word(i, 1)
+    b := word(i, 2)
+    if i == first and not modules.same(key, "package") then
+        try record_word(i, 0, ["a landin.package begins with the package's name: package OWNER/NAME"])
+    end if
+    if modules.same(key, "end") then
+        if profile == 0 then try invalid(i, 0, ["end closes a profile, and none is open"]) end if
+        name := word(profile - 1, 1)
+        profile = 0
+        try arity(i, 2, try cat(["the profile's name: end ", name]))
+        if not modules.same(a, name) then try invalid(i, 1, ["end ", a, " closes profile ", name, ", which is closed by end ", name]) end if
+        return
+    elsif profile > 0 and modules.same(key, "profile") then
+        name := word(profile - 1, 1)
+        try invalid(i, 0, ["profile ", name, " is not closed: close it with end ", name, " before another begins"])
+    end if
+    mut occurrences: usize = 0
+    for j in first..<i do
+        continue when rows[j].profile <> r.profile or not modules.same(word(j, 0), key)
+        inc occurrences
+        if modules.among(key, "package kind licence") then try invalid(i, 0, [key, " is given twice"])
+        elsif modules.same(key, "program") then
+            if text.equal_ascii_caseless(utf8(a), utf8(word(j, 1))) then
+                try invalid(i, 1, ["program ", a, " is given twice, and two names that differ only in case are one file on some hosts"])
+            end if
+        elsif modules.among(key, "needs profile instead option") then
+            if modules.same(a, word(j, 1)) then try invalid(i, 1, [key, " ", a, " is given twice"]) end if
+        elsif profile > 0 then try invalid(i, 0, [key, " is given twice in profile ", word(profile - 1, 1)]) end if
+    end for
+    if occurrences >= 64 and not modules.same(key, "option") then
+        try invalid(i, 0, ["a landin.package holds at most 64 ", key, if modules.among(key, "program profile") then "s" else " lines" end if])
+    end if
+    if profile > 0 or modules.same(key, "option") then
+        if occurrences >= 128 then try invalid(i, 0, ["a landin.package holds at most 128 options"]) end if
+        try setting(i)
+    elsif modules.same(key, "package") then
+        try arity(i, 2, "the package's name: package OWNER/NAME")
+        why := try name_problem(a)
+        if lenof why > 0 then try invalid(i, 1, [a, " is no package name: ", why]) end if
+        packages[id].name = word(i, 1)
+    elsif modules.same(key, "kind") then
+        try arity(i, 2, "program or library: kind program")
+        if not modules.among(a, "program library") then try invalid(i, 1, ["a package's kind is program or library"]) end if
+        packages[id].library = modules.same(a, "library")
+    elsif modules.same(key, "program") then
+        try arity(i, 3, "the executable's name and the module it starts in: program NAME MODULE")
+        if not executable(a) then try invalid(i, 1, [a, " is no program name: letters, digits, ., _ and -, beginning with a letter or digit, at most 64, and no Windows device's name"]) end if
+        if not modules.same(b, ".") and not modules.import_path(b) then
+            try invalid(i, 2, [b, " is no module of the package: its path below the package's directory, written as an import writes it, or . for the directory itself [1420]"])
+        end if
+        inc programs
+    elsif modules.same(key, "licence") then
+        if r.count < 2 then try invalid(i, 0, ["licence takes the licence's terms, such as licence MIT OR Apache-2.0"]) end if
+    elsif modules.same(key, "needs") then
+        remote := mem.find(a, 47) < lenof a and a[0] <> 47 and a[0] <> 46 and mem.find(a, 92) == lenof a and (lenof a < 2 or a[1] <> 58)
+        if remote then try arity(i, 3, "a remote package and its version: needs HOST/OWNER/NAME v1.2.3")
+        else try arity(i, 2, "the needed package's directory, needs ../DIR, or a remote package and its version, needs HOST/OWNER/NAME v1.2.3") end if
+        try validate_need(i, 1, remote)
+    elsif modules.same(key, "instead") then
+        if r.count <> 3 and r.count <> 4 then
+            try invalid(i, if r.count < 3 then r.count - 1 else 4 end if, ["instead takes a remote package and what stands for it: instead HOST/OWNER/NAME ../DIR, or instead HOST/OWNER/NAME HOST/OTHER/NAME v1.2.3"])
+        end if
+        why := try location_problem(a)
+        if lenof why > 0 then try invalid(i, 1, [a, " is no remote package: ", why]) end if
+        if r.count == 4 and modules.same(a, b) then try invalid(i, 2, ["instead ", a, " names the package itself; name a fork's location or a local directory"]) end if
+        try validate_need(i, 2, r.count == 4)
+    elsif modules.same(key, "profile") then
+        try arity(i, 2, "the profile's name: profile NAME")
+        if not plain(a, false) or lenof a > 32 then try invalid(i, 1, [a, " is no profile name: a lower-case letter, then lower-case letters, digits, ., _ and -, at most 32"]) end if
+        if modules.same(a, "default") then try invalid(i, 1, ["default is the profile of a build that names none, and has no settings"]) end if
+        profile = i + 1
+    elsif modules.among(key, "target level layout entry build-mode debug runner") then
+        try invalid(i, 0, [key, " is a setting of a profile; write it between profile NAME and end NAME"])
+    else
+        try invalid(i, 0, [key, " is not a word of a landin.package, whose statements begin with package, kind, licence, program, needs, instead, option and profile"])
+    end if
+end statement
+
 manifest: (h: host, id: usize) -> none ! failure =
+    found = 0
     data := packages[id].data
     path := packages[id].path
     first := past
@@ -183,80 +311,26 @@ manifest: (h: host, id: usize) -> none ! failure =
         continue when r.count == 0
         fail syntax.no_room when past == lenof rows
         i := past
-        r.profile = profile
+        r.profile = if profile == 0 then 0 else profile - 1 end if
         rows[i] = r
         inc past
-        key := word(i, 0)
-        a := word(i, 1)
-        b := word(i, 2)
-        if i == first and not modules.same(key, "package") then
-            try invalid(h, i, 0, ["a landin.package begins with the package's name: package OWNER/NAME"])
-        end if
-        if modules.same(key, "end") then
-            if profile == 0 then try invalid(h, i, 0, ["end closes a profile, and none is open"]) end if
-            try arity(h, i, 2, "the profile's name: end NAME")
-            if not modules.same(a, word(profile, 1)) then try invalid(h, i, 1, ["end ", a, " closes profile ", word(profile, 1)]) end if
-            profile = 0
-            continue
-        end if
-        mut occurrences: usize = 0
-        for j in first..<i do
-            continue when rows[j].profile <> profile or not modules.same(word(j, 0), key)
-            inc occurrences
-            if modules.among(key, "package kind licence") then try invalid(h, i, 0, [key, " is given twice"])
-            elsif modules.among(key, "needs program profile instead option") then
-                if modules.same(a, word(j, 1)) then try invalid(h, i, 1, [key, " ", a, " is given twice"]) end if
-            elsif profile > 0 then try invalid(h, i, 0, [key, " is given twice in profile ", word(profile, 1)]) end if
-        end for
-        if occurrences >= 64 and not modules.same(key, "option") then
-            try invalid(h, i, 0, ["a landin.package holds at most 64 ", key, " lines"])
-        end if
-        if profile > 0 or modules.same(key, "option") then
-            if occurrences >= 128 then try invalid(h, i, 0, ["a landin.package holds at most 128 options"]) end if
-            try setting(h, i)
-        elsif modules.same(key, "package") then
-            try arity(h, i, 2, "the package's name: package OWNER/NAME")
-            why := try name_problem(a)
-            if lenof why > 0 then try invalid(h, i, 1, [a, " is no package name: ", why]) end if
-            packages[id].name = word(i, 1)
-        elsif modules.same(key, "kind") then
-            try arity(h, i, 2, "program or library: kind program")
-            if not modules.among(a, "program library") then try invalid(h, i, 1, ["a package's kind is program or library"]) end if
-            packages[id].library = modules.same(a, "library")
-            kind = i
-        elsif modules.same(key, "program") then
-            try arity(h, i, 3, "the executable's name and the module it starts in: program NAME MODULE")
-            if not executable(a) then try invalid(h, i, 1, [a, " is no program name: letters, digits, ., _ and -, beginning with a letter or digit, at most 64, and no Windows device's name"]) end if
-            if not modules.same(b, ".") and not modules.import_path(b) then
-                try invalid(h, i, 2, [b, " is no module of the package: its path below the package's directory, written as an import writes it, or . for the directory itself [1420]"])
-            end if
-            inc programs
-        elsif modules.same(key, "licence") then
-            if r.count < 2 then try invalid(h, i, 0, ["licence takes the licence's terms, such as MIT"]) end if
-        elsif modules.same(key, "needs") then
-            remote := not local_path(a) and mem.find(a, 47) < lenof a and a[0] <> 47
-            if remote then try arity(h, i, 3, "a remote package and its version: needs HOST/OWNER/NAME v1.2.3")
-            else try arity(h, i, 2, "the needed package's directory, needs ../DIR, or a remote package and its version, needs HOST/OWNER/NAME v1.2.3") end if
-            try validate_need(h, i, 1, remote)
-        elsif modules.same(key, "instead") then
-            if (r.count <> 3 and r.count <> 4) or not try location(a) then try invalid(h, i, 1, ["instead takes a remote package and its replacement"]) end if
-            try validate_need(h, i, 2, r.count == 4)
-            if modules.same(a, b) then try invalid(h, i, 2, ["instead ", a, " names the package it replaces"]) end if
-        elsif modules.same(key, "profile") then
-            try arity(h, i, 2, "the profile's name: profile NAME")
-            if not plain(a, false) or lenof a > 32 then try invalid(h, i, 1, [a, " is no profile name: a lower-case letter, then lower-case letters, digits, ., _ and -, at most 32"]) end if
-            if modules.same(a, "default") then try invalid(h, i, 1, ["default is the profile of a build that names none, and has no settings"]) end if
-            profile = i
-        elsif modules.among(key, "target level layout entry build-mode debug runner") then
-            try invalid(h, i, 0, [key, " is a setting of a profile; write it between profile NAME and end NAME"])
-        else
-            try invalid(h, i, 0, [key, " is not a word of a landin.package, whose statements begin with package, kind, licence, program, needs, instead, option and profile"])
-        end if
+        if profile == 0 and modules.same(word(i, 0), "kind") then kind = i + 1 end if
+        statement(i, first, profile, programs) else (e)
+            fail e when e <> reported
+        end
     end while
     packages[id].limit = past
-    if profile > 0 then try invalid(h, profile, 1, ["profile ", word(profile, 1), " is not closed: end it with end ", word(profile, 1)])
-    elsif first == past then try problem(h, "L0702", path, data, 0, 0, ["the landin.package is empty; it begins with package OWNER/NAME and names its kind, as the whole one in docs/commands.md does"])
-    elsif kind == 0 then try problem(h, "L0702", path, data, lenof data, 0, ["the landin.package names no kind: add kind program or kind library"])
-    elsif packages[id].library and programs > 0 then try invalid(h, kind, 1, ["a package of kind library has no program lines; a package that builds programs is kind program"])
-    elsif not packages[id].library and programs == 0 then try invalid(h, kind, 1, ["a package of kind program names its programs: add program NAME MODULE for each"]) end if
+    if profile > 0 then try record_word(profile - 1, 0, ["profile ", word(profile - 1, 1), " is not closed: end it with end ", word(profile - 1, 1)]) end if
+    if first == past then try record_issue(0, 0, ["the landin.package is empty; it begins with package OWNER/NAME and names its kind, as the whole one in docs/commands.md does"])
+    elsif kind == 0 then try record_issue(lenof data, 0, ["the landin.package names no kind: add kind program or kind library"])
+    elsif packages[id].library and programs > 0 then try record_word(kind - 1, 0, ["a package of kind library has no program lines; a package that builds programs is kind program"])
+    elsif not packages[id].library and programs == 0 then try record_word(kind - 1, 0, ["a package of kind program names its programs: add program NAME MODULE for each"]) end if
+    return when found == 0
+    if not diagnostics.collecting() then sort.sort_by(issues[0..<found], false, earlier) end if
+    for issue in issues[0..<found] do
+        problem(h, "L0702", path, data, issue.first, issue.size, [issue.message]) else (e)
+            fail e when e <> reported
+        end
+    end for
+    fail reported
 end manifest

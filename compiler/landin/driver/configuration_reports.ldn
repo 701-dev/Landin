@@ -61,7 +61,12 @@ configuration_reports: (host: context, cfg: modules.request, fs: modules.host) -
     for issue in cfg.g.reports[0..<cfg.g.used[0].reports] do
         code := issue.code
         try module_prefix(o, code)
-        if issue.source == 0 then
+        if issue.source == 0 and code == 2 and issue.first < lenof cfg.overrides then
+            try hosted.append(o, "unknown build option: ")
+            try hosted.append(o, try scanning.spelling(cfg.names, cfg.overrides[issue.first].name))
+            try hosted.append(o, "\n")
+            continue
+        elsif issue.source == 0 then
             mut message: [4096]u8 = zeroed
             n := diagnostics.rule_text(code, message)
             fail syntax.no_room when n > lenof message

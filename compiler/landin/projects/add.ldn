@@ -115,6 +115,14 @@ add: (h: host, dir: []u8, need: []u8, given: []u8) -> none ! failure =
 end add
 
 validate_add: (h: host, need: []u8, given: []u8) -> none ! failure =
+    if mem.find(need, 92) < lenof need then
+        first := used
+        _ = try cat([need])
+        for i in first..<used do
+            if pool[i] == 92 then pool[i] = 47 end if
+        end for
+        try bad(h, [need, ": a needs path is written with /, on every host, as refine add ", pool[first..<used], " writes it"])
+    end if
     for b in try cat([need, given]) do
         if b < 33 or b > 126 then try bad(h, ["refine add takes a needs path or location, and a version, each one word with no space or control character, since each becomes a word of the needs line it writes"]) end if
     end for

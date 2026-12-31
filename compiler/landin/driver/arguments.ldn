@@ -502,6 +502,13 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         p.output = if modules.same(r.mode, "asm") then "a.s" else "a.out" end if
     end if
     try check_target(errors, p.target)
+    if project and not modules.among(p.target, "cortex-m0 rv32 xtensa") then
+        for key in seen[0..<count] do
+            if modules.same(key, "--firmware-layout") then
+                try usage(errors, "--firmware-layout requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
+            end if
+        end for
+    end if
     if lines then
         try hosted.append(errors, "error[L0500]: unsupported source debugger mode for target ")
         try hosted.append(errors, p.target)

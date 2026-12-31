@@ -5,27 +5,25 @@ import core/cmp
 import core/mem
 import core/sha2
 import core/sort
+import core/text
+import strings/hex
 
 mut contents: [67108864]u8 = zeroed
 
-hex: (inout state: sha2.state_256) -> (s: []u8) ! syntax.no_room =
-    alphabet: []u8 = "0123456789abcdef"
+digest_text: (inout state: sha2.state_256) -> (s: []u8) ! syntax.no_room =
     mut digest: [32]u8 = zeroed
     sha2.finalize_256(state, digest)
-    fail syntax.no_room when lenof pool - used < 64
-    for b in digest do
-        pool[used] = alphabet[usize(b / 16)]
-        pool[used + 1] = alphabet[usize(b % 16)]
-        used = used + 2
-    end for
-    s = pool[used - 64..<used]
-end hex
+    first := used
+    size := hex.encode(digest, pool[used..<lenof pool], hex.lower) else begin fail syntax.no_room end
+    used += size
+    s = pool[first..<used]
+end digest_text
 
 fold: (s: []u8) -> (lower: []u8) ! syntax.no_room =
     first := used
     fail syntax.no_room when lenof pool - used < lenof s
     for b in s do
-        pool[used] = if b >= 65 and b <= 90 then b + 32 else b end if
+        pool[used] = text.ascii_folded(b)
         inc used
     end for
     lower = pool[first..<used]
@@ -114,7 +112,7 @@ visit: (h: host, dir: []u8, below: []u8, depth: usize, copy: []u8) -> none ! fai
             end if
             mut state := sha2.new_256()
             sha2.update_256(state, contents[0..<r.size])
-            sums[index].sum = try hex(state)
+            sums[index].sum = try digest_text(state)
         end if
     end while
 end visit
@@ -143,5 +141,5 @@ tree_sum: (h: host, dir: []u8, copy: []u8) -> (result: []u8) ! failure =
         sha2.update_256(state, item.path)
         sha2.update_256(state, "\n")
     end for
-    result = try cat(["sha256:", try hex(state)])
+    result = try cat(["sha256:", try digest_text(state)])
 end tree_sum

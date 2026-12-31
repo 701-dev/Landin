@@ -24,9 +24,10 @@ missing_entry: (w: checking.table, t: lowering.table, errors: hosted.output) -> 
         if w.owners[d.source - 1].owner == 1 and modules.same(try scanning.spelling(w.names, d.name), "main") then
             n := checking.node(w, checking.declared(w, item.declaration))
             try driver_label(w, errors, d.source, n.anchor, n.after)
-            break
+            fail refused
         end if
     end for
+    if w.owners[0].owner == 1 then try driver_label(w, errors, 1, 0, 0) end if
     fail refused
 end missing_entry
 

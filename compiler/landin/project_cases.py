@@ -78,6 +78,56 @@ def exercise(folder, exe, seed, env, manifest):
 
     default = '.landin/build/default/hello'
     big = '.landin/build/big/hello'
+    # A mapped root supplies files but does not grant a dependency.
+    probe = work / 'probe'
+    (probe / 'cmd').mkdir(parents=True)
+    package = probe / 'landin.package'
+    header = 'package demo/probe\nkind program\n'
+    program = header + 'program x cmd\n'
+    package.write_text(program)
+    source = probe / 'cmd/main.ldn'
+    main = 'public main: () -> (code: i32) =\n    code = 0\nend main\n'
+    source.write_text('import demo/deep/inner\n' + main)
+    run('undeclared-root', 'probe', 'build', '--root=demo/deep=../three/deep', status=1)
+    assert not (probe / '.landin/build/default/x').exists()
+    source.write_text(main)
+    run('hosted-layout', 'probe', 'build', '--firmware-layout=ram', status=2)
+    run('backslash', 'probe', 'add', r'..\lib', status=2)
+    run('short-commit', 'probe', 'add', 'example.com/demo/ver', 'bad', status=2)
+    package.write_text(program + 'option loud true\noption other 1\n')
+    run('unknown-options', 'probe', 'build', status=1)
+    run('unknown-options-json', 'probe', 'build', '--diagnostics=json', status=1)
+    source.write_text(NativeCLI.WORDS % 3)
+    package.write_text(program)
+    run('no-main', 'probe', 'build', status=1)
+    source.write_text(main)
+    for name, body in (
+            ('kind', 'kind thing'),
+            ('bad-program', 'kind program\nprogram con cmd'),
+            ('duplicate-program', 'kind program\nprogram x cmd\nprogram X cmd'),
+            ('profile', 'kind library\nprofile p\nprofile q\nend q\nend p'),
+            ('settings', 'kind library\nprofile p\ntarget\nrunner\nlevel x y\nprogram x cmd\nend'),
+            ('unclosed', 'kind library\nprofile p'),
+            ('remote-name', 'kind library\nneeds example/a/b v1.0.0\nneeds x-.org/a/b v1.0.0\n'
+                            'needs example.com/core/b v1.0.0\nneeds example.com/a/nul v1.0.0'),
+            ('replacement', 'kind library\ninstead\ninstead example.com/a/b example.com/a/b v1.0.0'),
+            ('profiles-limit', 'kind library\n' + ''.join(
+                f'profile p{i}\nend p{i}\n' for i in range(66)))):
+        package.write_text('package demo/probe\n' + body + '\n')
+        run(name + '-manifest', 'probe', 'tree', status=1)
+    package.write_text(header + 'program con cmd\n')
+    run('multiple-short', 'probe', 'build', '--diagnostics=short', status=1)
+    run('multiple-json', 'probe', 'build', '--diagnostics=json', status=1)
+    # A failed advertisement in an empty cache must not create even its parents.
+    package.write_text(program + 'needs example.com/demo/ver v1.5.0\n')
+    run('missing-tag', 'probe', 'fetch', status=1)
+    package.write_text(program + 'needs example.com/demo/none v1.0.0\n')
+    run('missing-repository', 'probe', 'fetch', '--update', '-v', status=1)
+    package.write_text(program)
+    run('missing-add-tag', 'probe', 'add', 'example.com/demo/ver', 'v1.5.0', status=1)
+    assert not (work / 'cache').exists()
+    shutil.rmtree(probe)
+
     run('init', '.', 'init', 'me/hello', 'hello')
     run('collision', '.', 'init', 'me/other', 'hello', status=2)
     run('library', '.', 'init', '--kind=library', 'me/util', 'util')
@@ -121,6 +171,28 @@ def exercise(folder, exe, seed, env, manifest):
     run('vendored-run', 'fetched', product=default, status=21)
     run('verify', 'fetched', 'fetch', '--check', '--vendor')
     lock = work / 'fetched/landin.lock'
+    original = lock.read_text()
+    commit = next(line.split()[3] for line in original.splitlines() if line.startswith('fetched '))
+    lock.write_text(original.replace(commit, 'c' * 40))
+    run('same-tree-commit', 'fetched', 'fetch', '--check')
+    run('same-tree-build', 'fetched', 'build')
+    lock.write_text(original)
+    marker = work / 'fetched/vendor/locked'
+    marker.write_text(marker.read_text() + 'older lock\n')
+    run('older-marker', 'fetched', 'fetch', '--check', '--vendor')
+    run('older-marker-build', 'fetched', 'build')
+    lock.write_text(original[original.index('lock 1\n'):])
+    run('uncommented-lock', 'fetched', 'tree')
+    run('noncanonical-lock', 'fetched', 'fetch', '--check', status=1)
+    lock.write_text(original.split('sha256:')[0] + 'sha256:' + '0' * 64 + '\n')
+    run('wrong-tree', 'fetched', 'build', status=1)
+    lock.write_text(original + 'x y z a b c\n')
+    run('malformed-lock', 'fetched', 'tree', status=1)
+    run('malformed-lock-build', 'fetched', 'build', status=1)
+    lock.write_text(original)
+    shutil.rmtree(work / 'fetched/vendor')
+    run('missing-commit', 'fetched', 'fetch', status=1)
+    shutil.rmtree(work / 'cache')
     lock.write_bytes(b'lock 1\ninvalid\x01\n')
     run('bad-lock', 'fetched', 'fetch', '--check', status=1)
     run('lock-failure', 'app', 'fetch', status=2, inject='flock:error=EIO:when=1')
@@ -138,7 +210,7 @@ def exercise(folder, exe, seed, env, manifest):
     run('remote-tree', 'hello', 'tree')
     run('failed-add', 'hello', 'add', words, 'v1.9.0', status=1)
     run('bad-path', 'hello', 'add', 'example.com/demo/odd', 'v1.0.0', status=1)
-    run('update', 'app', 'fetch', '--update')
+    run('update', 'app', 'fetch', '--update', '-v')
     run('updated', 'app', 'build')
     run('updated-run', 'app', product=default, status=27)
     run('vendor', 'app', 'fetch', '--vendor')
