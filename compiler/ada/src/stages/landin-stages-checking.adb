@@ -37833,7 +37833,11 @@ package body Landin.Stages.Checking is
                      Got : constant Ty.Type_Kind :=
                        Synthesise (Of_Tree, Value);
                   begin
-                     if Got = Ty.Untyped_Integer then
+                     --  A statement block has no result type to give an
+                     --  operator whose operands all leave the block.
+                     if Needs_Value_Context (Of_Tree, Value, Got) then
+                        Refuse_Missing_Context (Of_Tree, Value);
+                     elsif Got = Ty.Untyped_Integer then
                         Commit_To (Of_Tree, Value, Ty.Default_Integer);
                      elsif Got = Ty.Untyped_Float then
                         Commit_To (Of_Tree, Value, Ty.Default_Float);

@@ -94829,7 +94829,7 @@ file negative/nominal-struct-recursive-zero-array/program.ldn tokens 13
   42 45 end
   46 50 node
 file negative/non-ascii-outside-comment/program.ldn refused no rule spells 'Ã'
-file negative/none-call-else-value/main.ldn tokens 86
+file negative/none-call-else-value/main.ldn tokens 95
   208 212 oops
   212 213 :
   214 218 atom
@@ -94914,8 +94914,17 @@ file negative/none-call-else-value/main.ldn tokens 86
   550 554 code
   555 556 =
   557 558 0
-  559 562 end
-  563 570 handled
+  563 570 attempt
+  570 571 (
+  571 575 true
+  575 576 )
+  577 581 else
+  582 583 -
+  583 588 begin
+  589 595 return
+  596 599 end
+  600 603 end
+  604 611 handled
 file negative/none-call-else-value-becomes-else-none/program.ldn tokens 43
   146 153 refused
   153 154 :

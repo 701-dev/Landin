@@ -21,4 +21,5 @@ handled: () -> (code: i32) =
         _ = problem
     end
     code = 0
+    attempt(true) else -begin return end
 end handled
