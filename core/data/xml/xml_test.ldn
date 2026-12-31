@@ -439,6 +439,10 @@ check_fault: (inout each: test.case, src: []u8, expected: reason, offset: usize,
             test.check(each, e == data.refused and f.why == expected, "specific XML refusal")
             test.equal_u64(each, u64(f.at.offset), u64(offset))
             test.equal_bytes(each, f.detail, detail)
+            if expected == unsupported_encoding then
+                cursor := position(addr p)
+                test.check(each, cursor.offset > f.at.offset, "cursor stays past the encoding value")
+            end if
             return
         end
         break when ev.what == end_document

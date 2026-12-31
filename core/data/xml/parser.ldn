@@ -171,6 +171,7 @@ end name_span
 parser_value: type = struct
     raw_names: bool
     issue: reason
+    issue_at: data.position
     detail: name_span
     source: []u8
     at: usize
@@ -203,7 +204,7 @@ public parser: type = parser_value
 public parse: (source: []u8, stack: []mut frame, bindings: []mut binding,
                attrs: []mut attr_slot, scratch: []mut u8)
               -> (result: parser from source, stack, bindings, attrs, scratch) =
-    result = (raw_names: false, issue: expected_root, detail: zeroed,
+    result = (raw_names: false, issue: expected_root, issue_at: zeroed, detail: zeroed,
               source: source, at: 0, line: 1, column: 1,
               stack: stack, depth: 0,
               bindings: bindings, ns_count: 0,
@@ -231,6 +232,7 @@ public fault: (self: ptr parser) -> (result: failure from self) =
     result = (why: self.val.issue, at: position(self),
               detail: self.val.source[d.at..<d.at + d.len],
               element: self.val.source[0..<0], opening: zeroed)
+    if self.val.issue_at.line > 0 then result.at = self.val.issue_at end if
     if self.val.depth > 0 then
         top := self.val.stack[self.val.depth - 1]
         result.opening = top.opening
@@ -239,7 +241,8 @@ public fault: (self: ptr parser) -> (result: failure from self) =
 end fault
 
 --- The parser's current position in its input: byte offset, 1-based line and
---- 1-based column. After a refusal, where the refused construct begins.
+--- 1-based column. A refusal can concern an earlier construct. Use fault
+--- for its diagnostic position.
 public position: (self: ptr parser) -> (at: data.position) =
     at = (offset: self.val.at, line: self.val.line, column: self.val.column)
 end position
@@ -627,7 +630,7 @@ parse_xml_declaration: (self: ptr mut parser) -> none ! data.refused =
           or (self.val.raw_names and not equal_ascii_ci(enc_bytes, "utf-8")) then
             self.val.issue = unsupported_encoding
             self.val.detail = enc
-            set_pos(self, encoding_at.offset, encoding_at.line, encoding_at.column)
+            self.val.issue_at = encoding_at
             fail data.refused
         end if
         self.val.ascii_only = is_ascii
@@ -694,7 +697,7 @@ scan_delimited: (self: ptr mut parser, delim: []u8, missing: reason,
     end while
     if not found then
         self.val.issue = missing
-        set_pos(self, opening.offset, opening.line, opening.column)
+        self.val.issue_at = opening
         fail data.refused
     end if
     advance_ascii(self, lenof delim)
@@ -870,7 +873,7 @@ end parse_text
 require_attribute_end: (self: ptr mut parser, line: usize, col: usize) -> none ! data.refused =
     return when self.val.at < lenof self.val.source
     self.val.issue = attribute_end
-    set_pos(self, self.val.detail.at, line, col)
+    self.val.issue_at = (offset: self.val.detail.at, line: line, column: col)
     fail data.refused
 end require_attribute_end
 
@@ -962,7 +965,7 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
     tag_col := self.val.column
     advance_ascii(self, 1)
     name_sp := scan_name(self) else begin
-        set_pos(self, tag_at, tag_line, tag_col)
+        self.val.issue_at = (offset: tag_at, line: tag_line, column: tag_col)
         self.val.issue = if self.val.depth == 0 then expected_root else expected_tag end if
         fail data.refused
     end
@@ -984,7 +987,7 @@ parse_start_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused 
         ws := skip_spaces(self)
         if self.val.at >= lenof self.val.source then
             self.val.issue = unclosed_start
-            set_pos(self, tag_at, tag_line, tag_col)
+            self.val.issue_at = (offset: tag_at, line: tag_line, column: tag_col)
             fail data.refused
         end if
         b := self.val.source[self.val.at]
@@ -1210,6 +1213,8 @@ parse_end_tag: (self: ptr mut parser) -> (ev: event from self) ! data.refused =
     _ = skip_spaces(self)
     if self.val.at >= lenof self.val.source or self.val.source[self.val.at] <> u8('>') then
         self.val.issue = end_bracket
+        self.val.issue_at = position(self)
+        set_pos(self, tag_at, tag_line, tag_col)
         fail data.refused
     end if
     advance_ascii(self, 1)
@@ -1230,6 +1235,7 @@ end parse_end_tag
 --- from `attribute_at` / `namespace_at` stay valid until the next `next` call.
 public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | data.full =
     self.val.detail = zeroed
+    self.val.issue_at = zeroed
     self.val.issue = bad_namespace
     self.val.temp_used = 0
     self.val.attr_count = 0
@@ -1297,7 +1303,7 @@ public next: (self: ptr mut parser) -> (ev: event from self) ! data.refused | da
             self.val.issue = unclosed_element
             top := self.val.stack[self.val.depth - 1]
             self.val.detail = (at: top.name_at, len: top.name_len)
-            set_pos(self, top.opening.offset, top.opening.line, top.opening.column)
+            self.val.issue_at = top.opening
             fail data.refused
         end if
         if self.val.source[self.val.at] == u8('<') then

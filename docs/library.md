@@ -3271,12 +3271,13 @@ in storage the caller gives, and an optional projection into
 ### Failures, positions and what is refused
 
 - Errors use `data.refused`, `data.full` and `data.missing`.
-- `xml.position` returns the `data.position` of the offending byte,
-  attribute or construct start: its byte offset, and its line and column
-  from 1.
+- `xml.position` gives the parser cursor as a `data.position`, with a
+  zero-based byte offset and line and column from 1.
 - When `xml.next` returns `data.refused`, `xml.fault(addr p)` gives the
-  reason in `why` and the position in `at`. Its `detail` borrows the
-  offending name or encoding when available. For `xml.wrong_close`,
+  reason in `why` and the diagnostic position in `at`. For an unsupported
+  encoding this points at `encoding` while the cursor is past the quoted
+  value. The `detail` field borrows the offending name or encoding
+  when available. For `xml.wrong_close`,
   `detail` names the end tag and `element` and `opening` identify the
   start tag.
 - The data cursor caps attribute keys at 64 bytes including `@`. It
