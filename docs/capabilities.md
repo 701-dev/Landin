@@ -1187,8 +1187,9 @@ module, and no `core` module is in an import cycle or reaches half of
   between a separator, the fields between spaces and the lines, each part
   a span of the source (D3116). `text.ascii_folded` folds one ASCII
   letter at a time. `core/text/paths` joins slash-separated byte paths
-  in caller storage and reduces dot segments without consulting the
-  filesystem. For arbitrary bytes, including malformed
+  in caller storage, either preserving the spelling or reducing dot
+  segments. It can also take the directory part and trim a path for
+  display. For arbitrary bytes, including malformed
   text, `core/text/locations` indexes line starts in caller storage and
   resolves offsets through EOF to byte columns and line extents.
   `core/text/scanning` checks one UTF-8 scalar at an arbitrary byte

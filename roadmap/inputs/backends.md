@@ -3323,14 +3323,15 @@ bootstrap compiler to build itself for this comparison.
 
 ### Module and project tests
 
-At `6e621a55e0` the [test comparison](../../compiler/landin/testing_cases.py)
-ran 57 pairs on Linux x86-64. The independent driver and Ada agreed on
+At `920b9e0bd3` the [test comparison](../../compiler/landin/testing_cases.py)
+ran 66 pairs on Linux x86-64. The independent driver and Ada agreed on
 exit status, standard output, standard error and the arguments each
 runner received. The comparison checked the source tree and the contents
 of the temporary directory after each command.
 
 Use the [driver build](#installed-and-contributed-commands) above,
 then run this in the same pinned shell with `qemu-aarch64` on the path.
+Run as an ordinary user so mode 000 makes a source unreadable.
 
 ```sh
 python3 compiler/landin/testing_cases.py --refine "$refine" \
@@ -3345,8 +3346,17 @@ package module preserves the package's import restrictions.
 
 The runs include passing checks, two failures in one test, a declared
 error, a stopped program and filters that match no test. Reports from
-compilation precede discovery errors. In JSON, the labels and suggested
-edits still refer to the source of each error.
+compilation precede discovery and runner errors. The comparison makes
+a test file or an imported source unreadable and checks L0003. With a
+missing module as well, both diagnostics survive and the status is 2.
+The runner cases combine a missing executable with a missing module
+and a syntax error. In JSON, the labels and suggested edits still
+refer to the source of each error.
+
+The comparison follows Ada's current directory selection. From
+`p/a/sub`, `test --list ../..` looks for tests in `p/a` even though the
+operand names `p`. The [operand finding](../register/SR-3914.md) records
+the discrepancy.
 
 The driver generates the test hook and entry point in memory. The runner
 checks that its last argument is `./tests` and that its working directory
@@ -3362,5 +3372,8 @@ image on a board.
 
 The independent driver has room for 32,768 selected tests per module.
 For one run it captures up to 4 MiB of program output and has space for
-131,072 messages and 257 source paths. Ada still builds the independent
-driver and supplies the installed `refine test`.
+131,072 messages. Its source map lookup uses the compiler's limit of
+257 source snapshots. A map entry beyond that limit exhausts the
+workspace. An unknown file number supplied by a runner still prints
+as `file N`. Ada builds the independent driver and supplies the
+installed `refine test`.
