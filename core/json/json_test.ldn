@@ -1,0 +1,32 @@
+import core/data
+import core/test
+
+test_document_depth: (inout each: test.case) -> none ! data.full | data.refused =
+    mut input: [4002]u8 = zeroed
+    for i in usize(0)..<2001 do
+        input[i] = u8('[')
+        input[4001 - i] = u8(']')
+    end for
+    mut scratch: [1]u8 = zeroed
+    mut store: [1]u8 = zeroed
+    mut nodes: [2001]data.node = zeroed
+    mut target := data.over(nodes, store)
+    mut source := read(input[1..<4001], scratch)
+    _ = try read_document(addr source, addr target, 2000)
+    test.equal_u64(each, u64(data.nodes_used(addr target)), 2000)
+    data.clear(addr target)
+    source = read(input, scratch)
+    mut refused := false
+    _ = read_document(addr source, addr target, 2001) else (e)
+        issue := fault(addr source)
+        refused = e == data.refused and issue.offset == 2000
+    end
+    test.check(each, refused, "a document stops at 2,000 open containers")
+    source = read(input, scratch)
+    refused = false
+    skip(addr source) else (e)
+        issue := fault(addr source)
+        refused = e == data.refused and issue.offset == 128
+    end
+    test.check(each, refused, "streaming skip keeps its 128-frame stack")
+end test_document_depth

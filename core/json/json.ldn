@@ -127,11 +127,17 @@ open: (self: ptr mut reader, opener: u8) -> (opened: data.frame) ! data.refused 
         self.val.issue = (reason: "nested deeper than 128", offset: self.val.at)
         fail data.refused
     end if
+    opened = try enter(self, opener)
+end open
+
+--  Both readers check their depth budget before entering. The streaming
+--  reader's skip stack is fixed, while read_document keeps its own frames.
+enter: (self: ptr mut reader, opener: u8) -> (opened: data.frame) ! data.refused =
     opened = (count: data.unknown, note: self.val.at)
     try expect(self, opener)
     inc self.val.depth
     self.val.fresh = true
-end open
+end enter
 
 --- Enter an object of unknown size.
 public begin_record: (self: ptr mut reader) -> (opened: data.frame) ! data.refused =
