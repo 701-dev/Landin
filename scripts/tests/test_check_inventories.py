@@ -775,20 +775,21 @@ class Inventories(unittest.TestCase):
         check = checker.check_internal_oracles
         table = checker.INTERNAL_ORACLES
         self.assertEqual(checked(check, copied=[table, "compiler/ada/tests/src"]), [])
-        source = "compiler/ada/tests/src/landin-tests-mini_suite.adb"
-        body = """Landin.Testing.Register (Scratch, "sample", "one", A'Access);
-            Landin.Testing.Register
-              (Into, "mini", "split" & " name", B'Access, Divided => True);
+        source = "compiler/ada/tests/src/mini.adb"
+        harness = "compiler/ada/tests/src/landin-tests-harness_suite.adb"
+        sample = """Landin.Testing.Register (Scratch, "sample", "one", A'Access);"""
+        body = """Landin.Testing.Register
+              (Cases, "mini", "split" & " name", B'Access, Divided => True);
         """
-        row = "mini/split name\tlandin-tests-mini_suite.adb:B\n"
+        row = "mini/split name\tmini.adb:B\n"
 
         def said(rows):
-            return checked(check, written={source: body, table: rows})
+            return checked(check, written={source: body, harness: sample, table: rows})
 
         self.assertEqual(said(row), [])
         self.assertIn("missing case: mini/split name", said("")[0])
         self.assertIn("repeated case: mini/split name", said(row * 2)[0])
-        self.assertIn("must name landin-tests-mini_suite.adb:B",
+        self.assertIn("must name mini.adb:B",
                       said(row.replace(":B", ":A"))[0])
         self.assertIn("stale", said(row.replace("split name", "split"))[0])
         body += """Landin.Testing.Register (Into, "mini", Dynamic, C'Access);"""

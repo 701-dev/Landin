@@ -4231,15 +4231,18 @@ def registered_cases():
     directory = os.path.join(ROOT, "compiler/ada/tests/src")
     if not os.path.isdir(directory):
         return
-    registration = re.compile(r"Landin\.Testing\.Register\s*\(\s*Into\s*,", re.I)
+    registration = re.compile(r"Landin\.Testing\.Register\s*\(\s*(\w+)\s*,", re.I)
     arguments = re.compile(
         r'\s*"([^"\n]+)"\s*,\s*("[^"\n]+"(?:\s*&\s*"[^"\n]+")*)'
         r"\s*,\s*(\w+)\s*'Access", re.I)
     for name in sorted(os.listdir(directory)):
-        if not name.endswith("_suite.adb"):
+        if not name.endswith(".adb"):
             continue
         text = read_file(os.path.join(directory, name), encoding="utf-8")
         for call in registration.finditer(text):
+            if (name == "landin-tests-harness_suite.adb"
+                    and call[1].lower() in {"scratch", "forward", "backward"}):
+                continue
             match = arguments.match(text, call.end())
             if not match:
                 yield None, None, name, None

@@ -66,11 +66,11 @@ def expect(label, observed, expected):
         raise Disagreement(f"{label}: got {observed!r}, expected {expected!r}")
 
 
-def challenge(label, expected, actual, wrong):
+def challenge(label, expected, actual, wrong, check=expect):
     """Use exactly the same oracle for a clean observation and a known disagreement."""
-    expect(label, actual, expected)
+    check(label, actual, expected)
     try:
-        expect(label, wrong, expected)
+        check(label, wrong, expected)
     except Disagreement:
         print(label, "rejected disagreement", flush=True)
         return
@@ -93,6 +93,13 @@ def compare(reference, native, out):
     if soft != resource.RLIM_INFINITY and soft < 512 << 20:
         resource.setrlimit(resource.RLIMIT_STACK, (512 << 20, hard))
 
+    def agree(name, landin, ada):
+        if ada != landin:
+            offset = next((i for i, (a, b) in enumerate(zip(ada, landin)) if a != b),
+                          min(len(ada), len(landin)))
+            raise Disagreement(f"{name}: byte {offset} differs, see {out}: "
+                               f"{ada[offset:offset + 80]!r} vs {landin[offset:offset + 80]!r}")
+
     def pair(name, request, project=lambda data: data):
         (out / (name + ".in")).write_bytes(request)
         results = {}
@@ -102,11 +109,7 @@ def compare(reference, native, out):
             if run.returncode or run.stderr or not run.stdout:
                 raise ValueError((name, side, run.returncode, run.stderr))
             results[side] = project(run.stdout) if side == "landin" else run.stdout
-        if results["ada"] != results["landin"]:
-            offset = next((i for i, (a, b) in enumerate(zip(*results.values())) if a != b),
-                          min(map(len, results.values())))
-            context = {side: data[offset:offset + 80] for side, data in results.items()}
-            raise Disagreement(f"{name}: byte {offset} differs {context}, see {out}")
+        agree(name, results["landin"], results["ada"])
         return results
 
     for bits, tag in ((64, 64081), (32, 64080)):
@@ -114,8 +117,10 @@ def compare(reference, native, out):
         for side, data in verdicts.items():
             status, verdict = pipeline.records(data)
             expect(side, status, [0])
-            challenge(f"{side} block ownership {bits}", [1, 0, 0, 1], verdict,
-                      [verdict[0], verdict[0], *verdict[2:]])
+            original, missing, redirected, restored = verdict
+            expect(side, (missing, redirected), (0, 0))
+            challenge(f"{side} block ownership {bits}", (1, 1), (original, restored),
+                      (missing, redirected))
 
         # Hold the compiler host fixed and switch target facts. Both the
         # record padding and the array stride depend on target pointer size.
@@ -129,6 +134,8 @@ compiler.assert(offsetof box.p == {word} and alignof box == {word} and sizeof [3
 """
                 request = (65524 - int(bits == 32)).to_bytes(2, "big") + frame(host(source))
                 layouts.append(pair(f"{kind}-{bits}-{word}", request))
+            challenge(f"cross-reader {kind} {bits}", layouts[0]["ada"], layouts[0]["landin"],
+                      layouts[1]["landin"], agree)
             for side, data in layouts[0].items():
                 good = data.splitlines()
                 bad = layouts[1][side].splitlines()
@@ -186,10 +193,14 @@ def hosts(refine, out):
             if not real:
                 # The peer wrote through an alias. Replacement was refused
                 # and cancellation requested before the last snapshot.
-                suffix = b"001peer\n000\n200the fake host refuses writes\n010\n001peer\n"
-                tail = data[-len(suffix):]
-                challenge(side + " refused write", suffix, tail, tail[:-5] + b"lost\n")
-                challenge(side + " fake cancellation", suffix, tail, tail.replace(b"010\n", b"000\n"))
+                written, stale, closed, first, clear, refused, cancelled, last = data.splitlines()[-8:]
+                expect(side, (written, closed, first, clear, last),
+                       (b"000", b"000", b"001peer", b"000", b"001peer"))
+                if b"original read object changed" not in stale:
+                    raise ValueError((side, stale))
+                challenge(side + " refused write", b"200the fake host refuses writes",
+                          refused, written)
+                challenge(side + " fake cancellation", b"010", cancelled, clear)
 
     children = out / "children"
     children.mkdir()

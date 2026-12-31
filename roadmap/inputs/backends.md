@@ -3777,7 +3777,8 @@ The [map](../../compiler/tests/internal-oracles.tsv) retains all 1,411
 Ada registrations at `e9408f19bdad`. It names the procedure for each
 case, including the ten inlining cases that share `ir opt` with 47
 other tests. The 15 newcomer tests register under `driver`. In all,
-47 packages register 45 suite names. The ordinary listing has 1,410 cases. Only a fixture selection registers
+47 packages register 45 suite names. The ordinary listing has 1,410
+cases. Only a fixture selection registers
 `fixture execution/selected fixtures execute`. The harness's private
 sample registries test the harness itself and supply no selectors.
 
@@ -3816,11 +3817,11 @@ that fails to detect its deliberate error stops the run.
 
 | Contract | Independent check on each implementation | Deliberate disagreement |
 |---|---|---|
-| [Fake files](#host-files-and-snapshots) | A stale update and refused replacement leave the peer's bytes in the last snapshot. Cancellation changes from clear to set. The test directory stays empty. | Substitute the refused bytes or clear the cancellation flag in the transcript. |
+| [Fake files](#host-files-and-snapshots) | A stale update and refused replacement leave the peer's bytes in the last snapshot. Cancellation changes from clear to set. The test directory stays empty. | Supply the peer's successful write status in place of the refusal and the earlier cancellation flag in place of the later one. |
 | [Children](#child-processes-and-streams) | Read the exact environment and the report after stopping a running child. | Supply the empty environment result or the report from cancellation before launch. |
 | [Publication](#build-reports-and-source-maps) | After the fifth injected transaction step fails, all five outputs keep their identities, modes and bytes. | Substitute the files changed by a successful publication. |
-| [Layout](semantics.md#types-layout-and-constant-evaluation) | Check the word size, pointer field offset, record alignment and stride of an array of three records. | Swap the widths. Each false assertion must give L0324. |
-| [Verification](semantics.md#verification-and-semantic-parity) | Check a lowered branch, remove the first instruction's block, assign another block and restore the owner. Only the original and restored units may pass. | Substitute acceptance for the first rejection. |
+| [Layout](semantics.md#types-layout-and-constant-evaluation) | Check the word size, pointer field offset, record alignment and stride of an array of three records. | Swap the widths. Each false assertion must give L0324. The reader comparison must also reject the Ada success paired with the Landin refusal. |
+| [Verification](semantics.md#verification-and-semantic-parity) | Check a lowered branch, remove the first instruction's block, assign another block and restore the owner. Only the original and restored units may pass. | Supply the two corrupted units' verdicts in place of the original and restored verdicts. |
 | [Passes](#check-proofs-and-demand) | Execute the verified final instructions with the scalar interpreter. An unused sum must retain a counter increment or trap at the original addition. | Remove the increment or reduce the largest addend by one. The changed programs must return 0 and 7 respectively. |
 
 The stage checks use x86-64 and RV32 target facts on one host. A
