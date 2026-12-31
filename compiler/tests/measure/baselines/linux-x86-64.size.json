@@ -132,7 +132,7 @@
   "x86-64-v1/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1541001,
+    ".text": 1542774,
     ".rodata": 26862,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -371,7 +371,7 @@
   "x86-64-v1/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1544131,
+    ".text": 1545904,
     ".rodata": 26862,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -611,7 +611,7 @@
   "x86-64-v1/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1545748,
+    ".text": 1547521,
     ".rodata": 26862,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -850,7 +850,7 @@
   "x86-64-v1/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 367175,
+    ".text": 367500,
     ".rodata": 26258,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1089,7 +1089,7 @@
   "x86-64-v1/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 363893,
+    ".text": 364218,
     ".rodata": 26258,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1329,7 +1329,7 @@
   "x86-64-v1/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 364841,
+    ".text": 365166,
     ".rodata": 26258,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1568,7 +1568,7 @@
   "x86-64-v1/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 486100,
+    ".text": 486548,
     ".rodata": 26258,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -1807,7 +1807,7 @@
   "x86-64-v1/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 486100,
+    ".text": 486548,
     ".rodata": 26258,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -2047,7 +2047,7 @@
   "x86-64-v1/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 485410,
+    ".text": 486242,
     ".rodata": 26258,
     ".note.gnu.property": 48,
     ".tbss": 4,
@@ -2286,7 +2286,7 @@
   "x86-64-v2/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1545397,
+    ".text": 1547170,
     ".rodata": 27030,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2525,7 +2525,7 @@
   "x86-64-v2/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1548527,
+    ".text": 1550300,
     ".rodata": 27030,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -2765,7 +2765,7 @@
   "x86-64-v2/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1550144,
+    ".text": 1551917,
     ".rodata": 27030,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3004,7 +3004,7 @@
   "x86-64-v2/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 368838,
+    ".text": 369163,
     ".rodata": 26418,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3243,7 +3243,7 @@
   "x86-64-v2/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 365556,
+    ".text": 365881,
     ".rodata": 26418,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3483,7 +3483,7 @@
   "x86-64-v2/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 366504,
+    ".text": 366829,
     ".rodata": 26418,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3722,7 +3722,7 @@
   "x86-64-v2/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 493268,
+    ".text": 493716,
     ".rodata": 26418,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -3961,7 +3961,7 @@
   "x86-64-v2/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 493268,
+    ".text": 493716,
     ".rodata": 26418,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4201,7 +4201,7 @@
   "x86-64-v2/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 492514,
+    ".text": 493346,
     ".rodata": 26418,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4440,7 +4440,7 @@
   "x86-64-v3-crypto/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1551717,
+    ".text": 1553490,
     ".rodata": 27198,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4679,7 +4679,7 @@
   "x86-64-v3-crypto/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1554847,
+    ".text": 1556620,
     ".rodata": 27198,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -4919,7 +4919,7 @@
   "x86-64-v3-crypto/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1556464,
+    ".text": 1558237,
     ".rodata": 27198,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5158,7 +5158,7 @@
   "x86-64-v3-crypto/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 371980,
+    ".text": 372305,
     ".rodata": 26582,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5397,7 +5397,7 @@
   "x86-64-v3-crypto/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 368698,
+    ".text": 369023,
     ".rodata": 26582,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5637,7 +5637,7 @@
   "x86-64-v3-crypto/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 369649,
+    ".text": 369974,
     ".rodata": 26582,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -5876,7 +5876,7 @@
   "x86-64-v3-crypto/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 497044,
+    ".text": 497492,
     ".rodata": 26582,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6115,7 +6115,7 @@
   "x86-64-v3-crypto/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 497044,
+    ".text": 497492,
     ".rodata": 26582,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6355,7 +6355,7 @@
   "x86-64-v3-crypto/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 496354,
+    ".text": 497186,
     ".rodata": 26582,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6594,7 +6594,7 @@
   "x86-64-v3/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1546927,
+    ".text": 1548700,
     ".rodata": 27090,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -6833,7 +6833,7 @@
   "x86-64-v3/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1550057,
+    ".text": 1551830,
     ".rodata": 27090,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7073,7 +7073,7 @@
   "x86-64-v3/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1551674,
+    ".text": 1553447,
     ".rodata": 27090,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7312,7 +7312,7 @@
   "x86-64-v3/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 369936,
+    ".text": 370261,
     ".rodata": 26474,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7551,7 +7551,7 @@
   "x86-64-v3/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 366654,
+    ".text": 366979,
     ".rodata": 26474,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -7791,7 +7791,7 @@
   "x86-64-v3/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 367605,
+    ".text": 367930,
     ".rodata": 26474,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8030,7 +8030,7 @@
   "x86-64-v3/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 494612,
+    ".text": 495060,
     ".rodata": 26474,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8269,7 +8269,7 @@
   "x86-64-v3/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 494612,
+    ".text": 495060,
     ".rodata": 26474,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8509,7 +8509,7 @@
   "x86-64-v3/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 493922,
+    ".text": 494754,
     ".rodata": 26474,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8748,7 +8748,7 @@
   "x86-64-v4/none-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1548335,
+    ".text": 1550108,
     ".rodata": 27150,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -8987,7 +8987,7 @@
   "x86-64-v4/none-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1551465,
+    ".text": 1553238,
     ".rodata": 27150,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9227,7 +9227,7 @@
   "x86-64-v4/none-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 1553082,
+    ".text": 1554855,
     ".rodata": 27150,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9466,7 +9466,7 @@
   "x86-64-v4/size-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 370318,
+    ".text": 370643,
     ".rodata": 26534,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9705,7 +9705,7 @@
   "x86-64-v4/size-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 367036,
+    ".text": 367361,
     ".rodata": 26534,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -9945,7 +9945,7 @@
   "x86-64-v4/size-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 367987,
+    ".text": 368312,
     ".rodata": 26534,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -10184,7 +10184,7 @@
   "x86-64-v4/speed-all/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 495124,
+    ".text": 495572,
     ".rodata": 26534,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -10423,7 +10423,7 @@
   "x86-64-v4/speed-auto/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 495124,
+    ".text": 495572,
     ".rodata": 26534,
     ".note.gnu.property": 64,
     ".tbss": 4,
@@ -10663,7 +10663,7 @@
   "x86-64-v4/speed-off/library-wire": {
    "sections": {
     ".note.gnu.build-id": 48,
-    ".text": 494434,
+    ".text": 495266,
     ".rodata": 26534,
     ".note.gnu.property": 64,
     ".tbss": 4,
