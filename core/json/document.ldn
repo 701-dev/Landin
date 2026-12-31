@@ -14,7 +14,12 @@ document_value: (self: ptr mut reader, target: ptr mut data.tree, maximum: usize
         end if
         at := data.nodes_used(target)
         object := what == data.record
-        mut frame := try enter(self, if object then u8('{') else u8('[') end if)
+        --  peek left us at the opening byte. Each recursive call holds
+        --  its own frame, independent of the streaming reader's limit.
+        mut frame: data.frame = (count: data.unknown, note: self.val.at)
+        inc self.val.at
+        inc self.val.depth
+        self.val.fresh = true
         if object then try data.tree.begin_record(target, data.unknown)
         else try data.tree.begin_list(target, data.unknown) end if
         while try more(self, frame) do
