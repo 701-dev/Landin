@@ -61,6 +61,39 @@ POLL = 1.0
 _held = []
 
 
+def own_cgroup():
+    """This process's cgroup v2 directory, or None."""
+    try:
+        with open("/proc/self/cgroup") as stream:
+            for line in stream:
+                if line.startswith("0::"):
+                    return Path("/sys/fs/cgroup") / line[3:].strip().lstrip("/")
+    except OSError:
+        pass
+    return None
+
+
+def scope_figures(cgroup):
+    """The scope's memory cap, peak and kills under the cap."""
+    figures = {}
+    if cgroup is None:
+        return figures
+    for name, key in (("memory.max", "memory_max"), ("memory.peak", "memory_peak_bytes")):
+        try:
+            text = (cgroup / name).read_text().strip()
+        except OSError:
+            continue
+        figures[key] = int(text) if text.isdigit() else text
+    try:
+        for line in (cgroup / "memory.events").read_text().splitlines():
+            name, _, value = line.partition(" ")
+            if name == "oom_kill":
+                figures["oom_kills"] = int(value)
+    except OSError:
+        pass
+    return figures
+
+
 def directory():
     given = os.environ.get(DIRECTORY)
     if given:

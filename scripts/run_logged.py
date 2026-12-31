@@ -139,6 +139,7 @@ SESSION = "CLAUDE_CODE_SESSION_ID"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import host_slots  # noqa: E402
+from host_slots import own_cgroup, scope_figures  # noqa: E402
 
 
 def memory_max():
@@ -196,39 +197,6 @@ def scope_prefix(output, env=None, *, probe=True):
             "--unit=" + unit, "--description=run_logged.py %s" % output,
             "-p", "MemoryMax=" + cap, "-p", "MemorySwapMax=0",
             "-p", "OOMPolicy=continue", "--"]
-
-
-def own_cgroup():
-    """This process's cgroup v2 directory, or None."""
-    try:
-        with open("/proc/self/cgroup") as stream:
-            for line in stream:
-                if line.startswith("0::"):
-                    return Path("/sys/fs/cgroup") / line[3:].strip().lstrip("/")
-    except OSError:
-        pass
-    return None
-
-
-def scope_figures(cgroup):
-    """The scope's memory cap, peak and kills under the cap."""
-    figures = {}
-    if cgroup is None:
-        return figures
-    for name, key in (("memory.max", "memory_max"), ("memory.peak", "memory_peak_bytes")):
-        try:
-            text = (cgroup / name).read_text().strip()
-        except OSError:
-            continue
-        figures[key] = int(text) if text.isdigit() else text
-    try:
-        for line in (cgroup / "memory.events").read_text().splitlines():
-            name, _, value = line.partition(" ")
-            if name == "oom_kill":
-                figures["oom_kills"] = int(value)
-    except OSError:
-        pass
-    return figures
 
 
 def group_alive(group):

@@ -300,8 +300,8 @@ def failure(error):
         except ValueError:
             label = str(number)
         text += " (killed by signal %s)" % label
-        import run_logged
-        figures = run_logged.scope_figures(run_logged.own_cgroup())
+        import host_slots
+        figures = host_slots.scope_figures(host_slots.own_cgroup())
         if isinstance(figures.get("memory_max"), int):
             text += ", memory cap %d bytes" % figures["memory_max"]
             if figures.get("oom_kills"):
