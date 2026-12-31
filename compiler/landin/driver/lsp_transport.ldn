@@ -1,95 +1,11 @@
---  One reader owns read-ahead across frames. Oversized bodies are
---  drained without consuming any part of the next message.
 import compiler/landin/hosted
 import compiler/landin/modules
-import compiler/landin/processes
 import compiler/landin/syntax
 import core/data
 import core/json
 import core/mem
-import core/text
 
 channel_failure: atom
-
-wire: type = struct
-    channel: any processes.channel
-    buffer: []mut u8
-    first: usize
-    limit: usize
-end wire
-
-broken_frame: (w: wire, reason: []u8) -> none ! failure =
-    w.channel.log(reason) else begin fail channel_failure end
-    fail invalid
-end broken_frame
-
-refill: (inout w: wire, ended: []u8) -> none ! failure =
-    return when w.first < w.limit
-    w.first = 0
-    w.limit = (w.channel.read(w.buffer) else begin fail channel_failure end)
-    if w.limit == 0 then try broken_frame(w, ended) end if
-end refill
-
-header_length: (inout w: wire) -> (size: usize) ! failure =
-    mut bytes: [4100]u8 = zeroed
-    mut count: usize = 0
-    mut start: usize = 0
-    mut seen := false
-    size = 0
-    loop do
-        if count > 4096 and w.first == w.limit then
-            try broken_frame(w, "refine lsp: a header block is longer than 4096 bytes")
-        end if
-        try refill(w, if count == 0 then "refine lsp: the input ended" else "refine lsp: the input ended inside a header" end if)
-        c := w.buffer[w.first]
-        inc w.first
-        --  Header tests only match ASCII. Keep opaque extension bytes
-        --  outside those matches without requiring a UTF-8 header.
-        bytes[count] = if c >= 128 then 127 else text.ascii_folded(c) end if
-        inc count
-        break when count >= 4 and bytes[count - 4] == 13 and bytes[count - 3] == 10 and bytes[count - 2] == 13 and c == 10
-        if count == lenof bytes then try broken_frame(w, "refine lsp: a header block is longer than 4096 bytes") end if
-    end loop
-    while start < count - 2 do
-        mut stop := start
-        while bytes[stop] <> 13 or bytes[stop + 1] <> 10 do inc stop end while
-        line := bytes[start..<stop]
-        start = stop + 2
-        colon := mem.find(line, 58)
-        if colon == lenof line then try broken_frame(w, "refine lsp: a header line has no ':'") end if
-        name := text.trim_scalar((text.from_bytes(line[0..<colon]) else begin fail invalid end), 32)
-        value := text.trim_scalar((text.from_bytes(line[colon + 1..<lenof line]) else begin fail invalid end), 32)
-        if modules.same(text.bytes(name), "content-length") then
-            if seen then try broken_frame(w, "refine lsp: Content-Length is given twice") end if
-            seen = true
-            size = (text.parse_usize(text.bytes(value)) else 2147483648)
-            if lenof value > 10 or size > 2147483647 then
-                try broken_frame(w, "refine lsp: Content-Length is not a decimal length")
-            end if
-        elsif modules.same(text.bytes(name), "content-type") then
-            if not text.starts_with(value, "application/vscode-jsonrpc") or
-              (text.contains(value, "charset") and not text.contains(value, "utf-8") and not text.contains(value, "utf8")) then
-                try broken_frame(w, "refine lsp: Content-Type is not JSON-RPC in UTF-8")
-            end if
-        end if
-    end while
-    if not seen then try broken_frame(w, "refine lsp: a message has no Content-Length") end if
-end header_length
-
-receive_frame: (inout w: wire, bytes: []mut u8) -> (size: usize) ! failure =
-    size = try header_length(w)
-    mut at: usize = 0
-    while at < size do
-        try refill(w, "refine lsp: the input ended inside a message")
-        mut n := w.limit - w.first
-        if n > size - at then n = size - at end if
-        if size <= lenof bytes then
-            mem.copy(bytes[at..<at + n], w.buffer[w.first..<w.first + n]) else (err) _ = err fail invalid end
-        end if
-        w.first += n
-        at += n
-    end while
-end receive_frame
 
 send_frame: (host: context) -> none ! failure =
     mut bytes: [64]u8 = zeroed

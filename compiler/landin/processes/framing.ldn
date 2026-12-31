@@ -1,0 +1,97 @@
+--  One reader owns read-ahead across frames. Oversized bodies are
+--  drained without consuming any part of the next message.
+import core/mem
+import core/text
+
+public broken: atom
+public ended: atom
+
+public wire: type = struct
+    channel: any channel
+    prefix: []u8
+    buffer: []mut u8
+    first: usize
+    limit: usize
+end wire
+
+broken_frame: (w: wire, reason: []u8) -> none ! broken | unavailable | ended =
+    if lenof w.prefix > 0 then
+        mut bytes: [256]u8 = zeroed
+        mut line := text.over(bytes)
+        text.append(line, w.prefix) else (e) _ = e fail unavailable end
+        text.append(line, reason) else (e) _ = e fail unavailable end
+        try w.channel.log(text.used(line))
+    end if
+    fail broken
+end broken_frame
+
+refill: (inout w: wire, message: []u8) -> none ! broken | unavailable | ended =
+    return when w.first < w.limit
+    w.first = 0
+    w.limit = try w.channel.read(w.buffer)
+    if w.limit == 0 then
+        fail ended when lenof message == 0
+        try broken_frame(w, message)
+    end if
+end refill
+
+header_length: (inout w: wire) -> (size: usize) ! broken | unavailable | ended =
+    mut bytes: [4100]u8 = zeroed
+    mut count: usize = 0
+    mut start: usize = 0
+    mut seen := false
+    size = 0
+    loop do
+        if count > 4096 and w.first == w.limit then
+            try broken_frame(w, "a header block is longer than 4096 bytes")
+        end if
+        try refill(w, if count == 0 then "" else "the input ended inside a header" end if)
+        c := w.buffer[w.first]
+        inc w.first
+        --  Header tests only match ASCII. Keep opaque extension bytes
+        --  outside those matches without requiring a UTF-8 header.
+        bytes[count] = if c >= 128 then 127 else text.ascii_folded(c) end if
+        inc count
+        break when count >= 4 and bytes[count - 4] == 13 and bytes[count - 3] == 10 and bytes[count - 2] == 13 and c == 10
+        if count == lenof bytes then try broken_frame(w, "a header block is longer than 4096 bytes") end if
+    end loop
+    while start < count - 2 do
+        mut stop := start
+        while bytes[stop] <> 13 or bytes[stop + 1] <> 10 do inc stop end while
+        line := bytes[start..<stop]
+        start = stop + 2
+        colon := mem.find(line, 58)
+        if colon == lenof line then try broken_frame(w, "a header line has no ':'") end if
+        name := text.trim_scalar((text.from_bytes(line[0..<colon]) else begin fail broken end), 32)
+        value := text.trim_scalar((text.from_bytes(line[colon + 1..<lenof line]) else begin fail broken end), 32)
+        if text.equal_bytes(text.bytes(name), "content-length") then
+            if seen then try broken_frame(w, "Content-Length is given twice") end if
+            seen = true
+            size = (text.parse_usize(text.bytes(value)) else 2147483648)
+            if lenof value > 10 or size > 2147483647 then
+                try broken_frame(w, "Content-Length is not a decimal length")
+            end if
+        elsif text.equal_bytes(text.bytes(name), "content-type") then
+            if not text.starts_with(value, "application/vscode-jsonrpc") or
+              (text.contains(value, "charset") and not text.contains(value, "utf-8") and not text.contains(value, "utf8")) then
+                try broken_frame(w, "Content-Type is not JSON-RPC in UTF-8")
+            end if
+        end if
+    end while
+    if not seen then try broken_frame(w, "a message has no Content-Length") end if
+end header_length
+
+public receive_frame: (inout w: wire, bytes: []mut u8) -> (size: usize) ! broken | unavailable | ended =
+    size = try header_length(w)
+    mut at: usize = 0
+    while at < size do
+        try refill(w, "the input ended inside a message")
+        mut n := w.limit - w.first
+        if n > size - at then n = size - at end if
+        if size <= lenof bytes then
+            mem.copy(bytes[at..<at + n], w.buffer[w.first..<w.first + n]) else (err) _ = err fail broken end
+        end if
+        w.first += n
+        at += n
+    end while
+end receive_frame
