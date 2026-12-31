@@ -143,3 +143,9 @@ tree_sum: (h: host, dir: []u8, copy: []u8) -> (result: []u8) ! failure =
     end for
     result = try cat(["sha256:", try digest_text(state)])
 end tree_sum
+
+--  After loading and verifying the offline graph, no package tree is
+--  read again during doc. Lend its buffer until the next project load.
+public page_storage: () -> (space: []mut u8) =
+    space = contents[0..<lenof contents]
+end page_storage

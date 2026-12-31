@@ -2,6 +2,7 @@
 --  any of them justifies the declaration, which is reported only once.
 import compiler/landin/checking
 import compiler/landin/diagnostics
+import compiler/landin/documenting
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/sources
@@ -132,7 +133,7 @@ end emit
 
 --  Call only after successful checking. The marks belong to this pass,
 --  so the checked program stays available to lowering and reports.
-public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room =
+public warn: (w: checking.table, errors: hosted.output, problems: []documenting.issue) -> none ! syntax.no_room =
     mut marks: [32768]u8 = zeroed
     mut replaced: [32768]replacement = zeroed
     fail syntax.no_room when lenof w.declarations > lenof marks
@@ -165,8 +166,13 @@ public warn: (w: checking.table, errors: hosted.output) -> none ! syntax.no_room
         for i in usize(0)..<total do
             try add(order, count, 628, i, 0, controls[i].first)
         end for
+        for i in usize(0)..<lenof problems do
+            if problems[i].source == source then try add(order, count, 709, i, 0, problems[i].first) end if
+        end for
         for a in order[0..<count] do
-            if a.code == 628 then
+            if a.code == 709 then
+                try documenting.report(errors, snap, problems[a.key])
+            elsif a.code == 628 then
                 n := diagnostics.control_warning(errors.bytes, errors.used[0], snap, controls[a.key])
                 fail syntax.no_room when n > lenof errors.bytes
                 errors.used[0] = n

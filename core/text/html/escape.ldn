@@ -1,0 +1,24 @@
+import core/mem
+
+--- Escape bytes for HTML text or a double-quoted attribute. Replace
+--- ampersand, both angle brackets and double quote with named entities.
+--- Copy other bytes unchanged. The output must be separate from the
+--- input. Discard any partial output if the buffer fills.
+public escape: (source: []u8, into: []mut u8) -> (size: usize) ! mem.out_of_memory =
+    size = 0
+    for byte in source do
+        mut entity: []u8 = ""
+        if byte == u8('&') then entity = "&amp;"
+        elsif byte == u8('<') then entity = "&lt;"
+        elsif byte == u8('>') then entity = "&gt;"
+        elsif byte == u8('"') then entity = "&quot;"
+        else
+            fail mem.out_of_memory when size == lenof into
+            into[size] = byte
+            inc size
+            continue
+        end if
+        mem.copy(into[size..<lenof into], entity) else begin fail mem.out_of_memory end
+        size += lenof entity
+    end for
+end escape

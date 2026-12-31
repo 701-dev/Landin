@@ -88,7 +88,7 @@ test_program: (host: context, h: projects.host, item: projects.tested, chosen: [
     errors := host.errors
     compiler_host.errors = (bytes: errors.bytes[errors.used[0]..<lenof errors.bytes], used: length[0..<1])
     diagnostics.rewind(diagnostics.checkpoint(), false)
-    status = compile_product(compiler_host, args[0..<n + 3], protected, item.logical) else (e)
+    status = compile_product(compiler_host, args[0..<n + 3], protected, item.logical, 0) else (e)
         fail e when e == syntax.no_room
         if e == bad_use then 2 else 1 end if
     end

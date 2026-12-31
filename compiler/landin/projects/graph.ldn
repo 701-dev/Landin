@@ -1,3 +1,4 @@
+import compiler/landin/syntax
 import compiler/landin/files
 import compiler/landin/modules
 import core/mem
@@ -214,3 +215,30 @@ show: (h: host, id: usize, prefix: []u8, seen: []mut u8) -> none ! failure =
     end for
     seen[id] = 2
 end show
+
+--  Presentation follows the original needs order. Repeated paths to
+--  the same package contribute just one link.
+public dependencies: (owner: usize, ids: []mut usize) -> (n: usize) ! syntax.no_room =
+    mut seen: [256]bool = zeroed
+    n = 0
+    for e in edges[0..<links] do
+        continue when e.source <> owner or seen[e.target]
+        seen[e.target] = true
+        fail syntax.no_room when n == lenof ids
+        ids[n] = e.target
+        inc n
+    end for
+end dependencies
+
+public description: (id: usize) -> (kind: []u8, licence: []u8, origin: []u8) ! syntax.no_room =
+    p := packages[id]
+    kind = if p.library then "library" else "program" end if
+    origin = p.origin
+    licence = ""
+    for i in p.first..<p.limit do
+        continue when not modules.same(word(i, 0), "licence")
+        for j in usize(1)..<rows[i].count do
+            licence = try cat([licence, if j == 1 then "" else " " end if, word(i, j)])
+        end for
+    end for
+end description

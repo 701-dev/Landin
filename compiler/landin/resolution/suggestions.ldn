@@ -205,3 +205,12 @@ public near_types: (names: scanning.table, declarations: []declaration, owners: 
         inc count
     end for
 end near_types
+
+--  Configuration offers a correction only for a unique nearest name.
+public nearest_option: (names: scanning.table, written: []u8, options: []modules.option_row) -> (id: usize) ! syntax.no_room =
+    mut kept: [2]respelling = zeroed
+    mut rows: [3075]usize = zeroed
+    for setting in options do try rank_name(names, written, setting.name, 0, kept, rows) end for
+    id = kept[0].name
+    if kept[1].name <> 0 and kept[1].distance == kept[0].distance then id = 0 end if
+end nearest_option

@@ -1186,7 +1186,8 @@ module, and no `core` module is in an import cycle or reaches half of
   checks, or a named scalar (D3115); and `for` walks over the parts
   between a separator, the fields between spaces and the lines, each part
   a span of the source (D3116). `text.ascii_folded` folds one ASCII
-  letter at a time. `core/text/paths` joins slash-separated byte paths
+  letter at a time. `core/text/html` escapes bytes for HTML text and
+  double-quoted attributes. `core/text/paths` joins slash-separated byte paths
   in caller storage, either preserving the spelling or reducing dot
   segments. It can also take the directory part and trim a path for
   display. For arbitrary bytes, including malformed

@@ -1,3 +1,4 @@
+import compiler/landin/documenting
 import compiler/landin/files
 import compiler/landin/publication
 import compiler/landin/projects
@@ -88,8 +89,8 @@ syntax_failure: (cfg: modules.request, fs: modules.host, work: modules.workspace
             total := try parser.restated(snap.text, seq, faults, cfg.store, parsed.built, work.issues, parsed.position.reports, fixes)
             --  Record the recovered node count for a failed stage only.
             cfg.store.trees[i].nodes = parsed.built.nodes
-            errors.used[0] = try diagnostics.render(snap, seq, faults, cfg.store, parsed.built,
-                work.issues[0..<total], fixes, order, errors.bytes)
+            errors.used[0] = try diagnostics.append_report(snap, seq, faults, cfg.store, parsed.built,
+                work.issues[0..<total], fixes, order, errors.bytes, errors.used[0], false)
             return
         end if
     end for
@@ -309,7 +310,12 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     try next_stage(r, "checking")
     if count[0] > 0 then try failed_stage(host, r, configuration, fs, stop) end if
     try diagnose_checks(w, r, host.errors)
-    try driver_warnings.warn(w, host.errors)
+    mut problems: []documenting.issue = []
+    if r.doc > 0 and host.tools.cancellation() == 0 then
+        problems = try documenting.collect(r.doc, w, data, n, configuration.g.used[0].units, tokens, spaces)
+    end if
+    try driver_warnings.warn(w, host.errors, problems)
+    fail refused when lenof problems > 0
     fail refused when denied(host.rules, host.errors)
     mut missing := r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") and not modules.same(r.mode, "check")
     if missing then

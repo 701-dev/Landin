@@ -47,7 +47,7 @@ public execute: (h: host, cmd: []u8, args: [][]u8, keys: [][]u8, values: [][]u8)
     while at < lenof dir do
         last := at + mem.find(dir[at..<lenof dir], 47)
         part := dir[at..<last]
-        if modules.same(part, "..") and named then
+        if modules.same(part, "..") and named and not modules.same(cmd, "doc") then
             try bad(h, [dir, " goes back with .. past a directory it names, and a link there would lead elsewhere than the path reads; refine ", if modules.same(cmd, "add") then "add --project" else cmd end if, " takes a directory named without a .. after a name"])
         elsif lenof part > 0 and not modules.among(part, ". ..") then named = true end if
         at = last + 1

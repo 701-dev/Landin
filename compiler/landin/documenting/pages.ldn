@@ -1,0 +1,212 @@
+import compiler/landin/hosted
+import compiler/landin/modules
+import compiler/landin/projects
+import compiler/landin/syntax
+import core/text/html
+
+--  Each check reuses the driver's source, spelling and syntax stores.
+--  Keep only rendered fragments and copied names across that boundary.
+unit: type = struct
+    package: usize
+    path: []u8
+    dir: []u8
+    first: usize
+    limit: usize
+end unit
+item: type = struct
+    name: []u8
+    summary: []u8
+    section: []u8
+end item
+page: type = struct
+    path: []u8
+    content: []u8
+end page
+mut units: [10000]unit = [of (package: 0, path: "", dir: "", first: 0, limit: 0)]
+mut items: [65536]item = [of (name: "", summary: "", section: "")]
+mut pages: [10257]page = [of (path: "", content: "")]
+mut total: usize = 0
+mut declarations: usize = 0
+mut count: usize = 0
+mut bytes: []mut u8 = []
+mut used: [1]usize = zeroed
+
+public discover: (h: projects.host) -> (n: usize) ! projects.failure =
+    total = 0
+    bytes = projects.page_storage()
+    count = 0
+    used[0] = 0
+    declarations = 0
+    references = 0
+    for i in usize(0)..<projects.size() do
+        base := projects.directory(i)
+        name := projects.name(i)
+        jobs := try projects.modules_in(h, base, name, false, false)
+        for job in jobs do
+            fail syntax.no_room when total == lenof units
+            --  Keep the caller's spelling in diagnostics and strip that
+            --  same prefix from the source locations printed on pages.
+            mut dir := job.entry
+            if lenof job.name > lenof name and not modules.same(base, ".") then
+                dir = try projects.child_path(base, job.name[lenof name + 1..<lenof job.name])
+            end if
+            units[total] = (package: i, path: job.name, dir: dir, first: 0, limit: 0)
+            inc total
+        end for
+    end for
+    n = total
+end discover
+
+public owner: (id: usize) -> (index: usize) =
+    index = units[id - 1].package
+end owner
+
+public entry: (id: usize) -> (dir: []u8) =
+    dir = units[id - 1].dir
+end entry
+
+put: (parts: [][]u8) -> none ! syntax.no_room =
+    o: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
+    try projects.say(o, parts)
+end put
+
+escaped: (source: []u8) -> none ! syntax.no_room =
+    n := html.escape(source, bytes[used[0]..<lenof bytes]) else begin fail syntax.no_room end
+    used[0] += n
+end escaped
+
+up: (path: []u8) -> none ! syntax.no_room =
+    return when lenof path == 0
+    try put(["../"])
+    for c in path do
+        if c == 47 then try put(["../"]) end if
+    end for
+end up
+
+--  Package and module names contain only import path characters.
+link: (here: []u8, path: []u8, section: []u8, label: []u8) -> none ! syntax.no_room =
+    try put(["<a href=\""])
+    if lenof section == 0 or not modules.same(here, path) then
+        try up(here)
+        try put([path, "/index.html"])
+    end if
+    if lenof section > 0 then try put(["#item-", section]) end if
+    try put(["\"><code>", label, "</code></a>"])
+end link
+
+start: (path: []u8) -> none ! syntax.no_room =
+    project := projects.name(0)
+    try put(["<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>",
+        if lenof path == 0 then project else path end if, "</title>\n<link rel=\"stylesheet\" href=\""])
+    try up(path)
+    try put(["style.css\">\n</head>\n<body>\n<header><a href=\""])
+    try up(path)
+    try put(["index.html\">", project, "</a>"])
+    if lenof path > 0 then try put([" / ", path]) end if
+    try put(["</header>\n<main>\n"])
+    if lenof path > 0 then try put(["<h1><code>", path, "</code></h1>\n"]) end if
+end start
+
+finish: (path: []u8, first: usize) -> none ! syntax.no_room =
+    try put(["</main>\n</body>\n</html>\n"])
+    pages[count] = (path: try projects.cat([path]), content: bytes[first..<used[0]])
+    inc count
+end finish
+
+sections: (m: unit) -> none ! syntax.no_room =
+    if m.first == m.limit then
+        try put(["<p>This module declares nothing public.</p>\n"])
+        return
+    end if
+    try put(["<ul class=\"index\">\n"])
+    for each in items[m.first..<m.limit] do
+        try put(["<li>"])
+        try link(m.path, m.path, each.name, each.name)
+        if lenof each.summary > 0 then try put([" &#8212; ", each.summary]) end if
+        try put(["</li>\n"])
+    end for
+    try put(["</ul>\n"])
+    for each in items[m.first..<m.limit] do try put([each.section]) end for
+end sections
+
+fetched: (origin: []u8) -> none ! syntax.no_room =
+    if lenof origin > 0 then
+        try put([", fetched from "])
+        try escaped(origin)
+    end if
+end fetched
+
+make_pages: () -> none ! syntax.no_room =
+    for i in usize(0)..<projects.size() do
+        name := projects.name(i)
+        for m in units[0..<total] do
+            continue when m.package <> i or modules.same(m.path, name)
+            first := used[0]
+            try start(m.path)
+            try put(["<p class=\"facts\">A module of "])
+            try link(m.path, name, "", name)
+            try put([".</p>\n"])
+            try sections(m)
+            try finish(m.path, first)
+        end for
+        first := used[0]
+        try start(name)
+        (kind, licence, origin) := try projects.description(i)
+        try put(["<p class=\"facts\">A ", kind, " package"])
+        if lenof licence > 0 then try put([", licence "]) try escaped(licence) end if
+        try fetched(origin)
+        try put([".</p>\n"])
+        mut ids: [256]usize = zeroed
+        n := try projects.dependencies(i, ids)
+        if n > 0 then
+            try put(["<p>Needs "])
+            for j in usize(0)..<n do
+                if j > 0 then try put([if j + 1 == n then " and " else ", " end if]) end if
+                other := projects.name(ids[j])
+                try link(name, other, "", other)
+            end for
+            try put([".</p>\n"])
+        end if
+        try put(["<h2>Modules</h2>\n"])
+        mut root: usize = 0
+        mut any_modules := false
+        for j in usize(0)..<total do
+            m := units[j]
+            continue when m.package <> i
+            if not any_modules then try put(["<ul class=\"index\">\n"]) any_modules = true end if
+            if modules.same(m.path, name) then
+                root = j + 1
+                try put(["<li><a href=\"#declarations\"><code>", name, "</code></a>, below</li>\n"])
+            else
+                try put(["<li>"])
+                try link(name, m.path, "", m.path)
+                try put(["</li>\n"])
+            end if
+        end for
+        if any_modules then try put(["</ul>\n"])
+        else try put(["<p>This package has no module.</p>\n"]) end if
+        if root > 0 then
+            try put(["<h2 id=\"declarations\">Declarations</h2>\n"])
+            try sections(units[root - 1])
+        end if
+        try finish(name, first)
+    end for
+    first := used[0]
+    try start("")
+    project := projects.name(0)
+    try put(["<h1>", project, "</h1>\n<p class=\"facts\">The documentation of ", project,
+        " and the packages it needs.</p>\n<ul class=\"index\">\n"])
+    for i in usize(0)..<projects.size() do
+        name := projects.name(i)
+        (kind, licence, origin) := try projects.description(i)
+        _ = licence
+        try put(["<li>"])
+        try link("", name, "", name)
+        try put([" <span class=\"kind\">", kind])
+        if i == 0 then try put([", this project"]) else try fetched(origin) end if
+        try put(["</span></li>\n"])
+    end for
+    try put(["</ul>\n"])
+    try finish("", first)
+end make_pages

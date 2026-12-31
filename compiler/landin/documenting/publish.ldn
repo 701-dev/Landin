@@ -1,0 +1,160 @@
+import compiler/landin/files
+import compiler/landin/modules
+import compiler/landin/projects
+import compiler/landin/publication
+import compiler/landin/syntax
+import core/mem
+import core/text/paths
+
+cannot: (h: projects.host, parts: [][]u8) -> none ! projects.failure =
+    try projects.say(h.errors, ["error[L0005]: cannot write the documentation: "])
+    try projects.say(h.errors, parts)
+    try projects.say(h.errors, ["\n"])
+    fail projects.reported
+end cannot
+
+unlisted: (h: projects.host, tree: []u8, path: []u8) -> none ! projects.failure =
+    try cannot(h, ["cannot list or inspect ", path, ", and refine doc replaces ", tree,
+        " whole, which it could neither remove nor search for a response file this command was read from; make ", path, " readable or remove it"])
+end unlisted
+
+consumed: (h: projects.host, tree: []u8, path: []u8) -> none ! projects.failure =
+    try cannot(h, [tree, " holds ", path, ", a response file this command was read from, and refine doc replaces that directory whole; keep the response file outside .landin"])
+end consumed
+
+--  Keep the live listings in one workspace as we descend. Inner links
+--  disappear with the tree, but their targets must never be followed.
+inspect: (h: projects.host, inputs: publication.inputs, tree: []u8, dir: []u8, listing: []mut u8, start: usize) -> none ! projects.failure =
+    r := h.fs.request(files.every, dir, "", 0, listing[start..<lenof listing])
+    if r.status <> files.ok then try unlisted(h, tree, dir) end if
+    mut link_name: [4096]u8 = zeroed
+    mut at := start
+    limit := start + r.size
+    while at < limit do
+        stop := at + mem.find(listing[at..<limit], 0)
+        fail syntax.no_room when stop == limit
+        path := try projects.child_path(dir, listing[at..<stop])
+        at = stop + 1
+        check := h.fs.request(files.inspect, path, "", 0, link_name)
+        if check.status <> files.ok then try unlisted(h, tree, path) end if
+        continue when check.flag
+        if projects.predicate(h, files.directory, path) then
+            try inspect(h, inputs, tree, path, listing, limit)
+        elsif inputs.pairs > 0 then
+            f := files.ask(h.fs, files.identity_of, path)
+            for i in usize(0)..<inputs.pairs do
+                if f.object.valid and f.object.device == inputs.identities[2 * i] and f.object.inode == inputs.identities[2 * i + 1] then
+                    try consumed(h, tree, path)
+                end if
+            end for
+        end if
+    end while
+end inspect
+
+protect: (h: projects.host, inputs: publication.inputs, trees: [][]u8) -> none ! projects.failure =
+    mut listing: [8388608]u8 = zeroed
+    for tree in trees do
+        if projects.predicate(h, files.link, tree) or (projects.predicate(h, files.exists, tree) and not projects.predicate(h, files.directory, tree)) then
+            try cannot(h, [tree, " is a link or a file, and refine doc writes only a directory of its own there; move it away"])
+        end if
+    end for
+    for tree in trees do
+        continue when not projects.predicate(h, files.exists, tree)
+        try inspect(h, inputs, tree, tree, listing, 0)
+        for i in usize(0)..<inputs.count do
+            named := publication.path_at(inputs, i)
+            mut parent := named
+            while files.split(parent) > 1 do
+                parent = paths.parent(parent)
+                if files.overlaps_any(h.fs, parent, [tree]) then try consumed(h, tree, named) end if
+            end while
+        end for
+    end for
+end protect
+
+remove: (h: projects.host, path: []u8, installed: bool) -> none ! projects.failure =
+    r := files.ask(h.fs, files.remove_tree, path)
+    return when r.status == files.ok or r.status == files.missing
+    reason := try projects.read(h, files.removal_reason, "")
+    why := if lenof reason > 0 then reason else "the host gave no reason" end if
+    if installed then try cannot(h, ["the pages are written, but the earlier ones in ", path, " cannot be removed: ", why])
+    else try cannot(h, ["cannot remove ", path, ", which an earlier refine doc left: ", why]) end if
+end remove
+
+write: (h: projects.host, dir: []u8, name: []u8, content: []u8) -> none ! projects.failure =
+    path := try projects.child_path(dir, name)
+    if not projects.change(h, files.write, path, content) then try cannot(h, ["cannot write ", path]) end if
+end write
+
+stage: (h: projects.host, next: []u8) -> none ! projects.failure =
+    if not projects.change(h, files.new_directory, next, "") then try cannot(h, ["cannot make ", next]) end if
+    try write(h, next, "style.css", style)
+    for each in pages[0..<count] do
+        mut dir := next
+        mut at: usize = 0
+        while at < lenof each.path do
+            stop := at + mem.find(each.path[at..<lenof each.path], 47)
+            dir = try projects.child_path(dir, each.path[at..<stop])
+            if not projects.change(h, files.mkdir, dir, "") then try cannot(h, ["cannot make ", dir]) end if
+            at = stop + 1
+        end while
+        try write(h, dir, "index.html", each.content)
+    end for
+end stage
+
+--  Once the earlier tree moves aside, do no fallible allocation until
+--  the new tree is in place or the rollback has been attempted.
+swap: (h: projects.host, target: []u8, next: []u8, old: []u8) -> none ! projects.failure =
+    mut reason: [4096]u8 = zeroed
+    if projects.predicate(h, files.exists, old) and not projects.predicate(h, files.exists, target) then
+        restored := h.fs.request(files.rename, old, target, 0, reason)
+        if restored.status <> files.ok then
+            try cannot(h, ["the earlier pages are in ", old, ", where an interrupted refine doc left them, and cannot be put back at ", target, ": ", reason[0..<restored.size], "; rename ", old, " to ", target])
+        end if
+    end if
+    try remove(h, next, false)
+    try remove(h, old, false)
+    try stage(h, next)
+    previous := projects.predicate(h, files.exists, target)
+    if previous then
+        moved := h.fs.request(files.rename, target, old, 0, reason)
+        if moved.status <> files.ok then try cannot(h, ["cannot move the earlier ", target, " aside: ", reason[0..<moved.size]]) end if
+    end if
+    placed := h.fs.request(files.rename, next, target, 0, reason)
+    if placed.status <> files.ok then
+        why := reason[0..<placed.size]
+        if not previous then try cannot(h, ["cannot rename ", next, " to ", target, ": ", why]) end if
+        mut detail: [4096]u8 = zeroed
+        back := h.fs.request(files.rename, old, target, 0, detail)
+        if back.status == files.ok then
+            try cannot(h, ["cannot rename ", next, " to ", target, ": ", why, "; the earlier pages are back at ", target])
+        else
+            try cannot(h, ["cannot rename ", next, " to ", target, ": ", why, "; nor put the earlier pages back: ", detail[0..<back.size],
+                "; they are kept in ", old, ", and the next refine doc puts them back first"])
+        end if
+    end if
+    try remove(h, old, true)
+end swap
+
+public publish: (h: projects.host, inputs: publication.inputs) -> none ! projects.failure =
+    try make_pages()
+    fail projects.reported when h.tools.cancellation() <> 0
+    base := projects.directory(0)
+    private: []u8 = if modules.same(base, ".") then ".landin" else try projects.child_path(base, ".landin") end if
+    target := try projects.child_path(private, "doc")
+    next := try projects.cat([target, "-next"])
+    old := try projects.cat([target, "-old"])
+    if projects.predicate(h, files.link, private) then
+        try cannot(h, [private, " is a link, and refine doc removes and renames only in a directory of the project's own; make it a directory"])
+    end if
+    if not projects.change(h, files.mkdir, private, "") then
+        try cannot(h, ["cannot make ", private, ": a file is there, or the directory cannot be written"])
+    end if
+    held := files.ask(h.fs, files.lock, try projects.child_path(private, "fetching"))
+    if held.status <> files.ok then try cannot(h, ["cannot hold ", private, " against a refine fetch, add or doc"]) end if
+    defer projects.unlock(h, held.handle)
+    try protect(h, inputs, [target, next, old])
+    try swap(h, target, next, old)
+    try projects.say(h.output, ["documented ", try projects.number(projects.size()), if projects.size() == 1 then " package" else " packages" end if,
+        " and ", try projects.number(total), if total == 1 then " module" else " modules" end if, " in ", try projects.number(count), " pages: ", target, "/index.html\n"])
+end publish
