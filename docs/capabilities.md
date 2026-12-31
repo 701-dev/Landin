@@ -2611,6 +2611,13 @@ overrides, and reads remote packages offline from verified trees.
 The comparison with Ada includes local packages, Git tags, conflicting
 versions, a damaged cache, vendoring and recovery after a failed write.
 
+The independent driver can [list and run tests](../roadmap/inputs/backends.md#module-and-project-tests)
+for a module or a project. It compiles the selected module with its
+test files and keeps the generated sources in memory. A project can
+supply options and a runner through a profile. The Linux x86-64
+comparison includes Arm64 runs under QEMU, Cortex-M0 builds with a
+scripted runner, and cleanup when a runner interrupts the driver.
+
 The independent driver can [format and repair sources](../roadmap/inputs/backends.md#source-formatting-and-exact-fixes).
 `fmt` walks directories, checks the layout or prints a single file.
 Before rewriting a file, it checks that the result parses and retains

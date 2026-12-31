@@ -3320,3 +3320,47 @@ driver's filesystem and process interfaces. A command has space for
 and paths. The implementation uses a separate 64 MiB buffer for file
 contents while checking a fetched tree. The driver still uses the
 bootstrap compiler to build itself for this comparison.
+
+### Module and project tests
+
+At `6e621a55e0` the [test comparison](../../compiler/landin/testing_cases.py)
+ran 57 pairs on Linux x86-64. The independent driver and Ada agreed on
+exit status, standard output, standard error and the arguments each
+runner received. The comparison checked the source tree and the contents
+of the temporary directory after each command.
+
+Use the [driver build](#installed-and-contributed-commands) above,
+then run this in the same pinned shell with `qemu-aarch64` on the path.
+
+```sh
+python3 compiler/landin/testing_cases.py --refine "$refine" \
+    --driver "$out/pairs/independent" "$out/tests"
+```
+
+The list cases check file and declaration order, repeated filters,
+modules named by a file or a mapped root, and a project containing a
+nested package. A test module can call its private routines. A broken
+test file in a module it imports stays out of the program. A link to a
+package module preserves the package's import restrictions.
+
+The runs include passing checks, two failures in one test, a declared
+error, a stopped program and filters that match no test. Reports from
+compilation precede discovery errors. In JSON, the labels and suggested
+edits still refer to the source of each error.
+
+The driver generates the test hook and entry point in memory. The runner
+checks that its last argument is `./tests` and that its working directory
+has mode 0700 under `TMPDIR`. Existing files with the hook's preferred
+names survive. Interrupting the driver from the runner returns 130 and
+leaves no private directory, for both a standalone module and a project.
+
+A project profile runs a Linux Arm64 program under QEMU. Command-line
+settings can override the profile's runner, target and options. For
+Cortex-M0 the comparison builds the image and checks the reports for a
+scripted runner exiting with status 0 or 3. It does not execute that
+image on a board.
+
+The independent driver has room for 32,768 selected tests per module.
+For one run it captures up to 4 MiB of program output and has space for
+131,072 messages and 257 source paths. Ada still builds the independent
+driver and supplies the installed `refine test`.
