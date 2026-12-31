@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Current roadmap work: R37.376 — C bindings command.**
+**Next roadmap item: R37.377 — Site lookup (planned).**
 
 ## Questions, bugs and ideas
 

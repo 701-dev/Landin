@@ -6844,7 +6844,7 @@ supplies the installed server. Gate 52950969738 passed.
 
 ### R37.376 — C bindings command
 
-Status: active
+Status: complete
 Depends on: R37.375
 
 Port the bindings executable and its Clang adapter. Preserve the split
@@ -6853,6 +6853,13 @@ command protocol and atomic generation.
 Exit evidence: compare CLI results, generated declarations, adapters,
 headers and metadata with Ada. Compile and run the generated peers and
 check bad policies, dependency protection, child failures and cancellation.
+
+Done: The [independent command](roadmap/inputs/backends.md#c-bindings-command)
+matched Ada in 37 comparisons and passed 79 generator tests. Qualified C
+tags retain their selected layout. The shared JSON writer now indents
+metadata, and duplicate key diagnostics quote the policy spelling.
+The generated peer returned 42. A failed or cancelled Clang call leaves
+the four outputs intact. Ada still supplies the installed command.
 
 ### R37.377 — Site lookup
 

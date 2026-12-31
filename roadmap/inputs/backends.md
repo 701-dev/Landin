@@ -3478,3 +3478,44 @@ and 8 MiB of paths and text. The server packs live documents together
 and rechecks a module for semantic queries. The comparison measures
 neither edit cost nor the benefit of Ada's retained checked modules and
 shared syntax cache. Ada still supplies the installed `refine lsp`.
+
+### C bindings command
+
+The [independent executable](../../compiler/landin/native_bindings/main.ldn)
+uses the same host file, child process and publication interfaces as
+the independent driver. Its [Clang adapter](../../compiler/landin/bindings/clang.ldn)
+checks the target triple and ABI macros, preprocesses only under the
+specified roots and reads the JSON syntax tree. A second query gives the
+compatible C integer types of the selected enums. Line markers and the
+dependency list from validating the adapters both contribute to the set
+of files protected from replacement.
+
+The [comparison](../../compiler/landin/bindings_cases.py) runs the Ada
+and Landin split executables in the same directory. It compares exit
+status, both output streams and the bytes of all four files, including
+the hashes in the JSON manifest. It compiles the new Landin declarations
+with the fixture program and links that assembly with the new adapters
+and C peer. The executable returns 42 without output. A malformed policy,
+a stale selection, an output hard-linked to a transitive include, a child
+that fails or dies by signal and cancellation during a Clang call all
+leave the previous files intact.
+
+Run from the checkout root in the pinned shell on Linux x86-64.
+The [generator cases](../../bindings/test.py) also regenerate the two
+Cortex-M fixtures from pinned headers.
+
+```sh
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/debug/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/bindings_cases.py --refine "$refine" "$out/pairs"
+python3 bindings/test.py --refine "$out/pairs/libexec/landin/refine-bindings"
+```
+
+The independent command runs once per process. Its fixed workspaces
+include 128 MiB of Clang output, 4,194,304 JSON nodes shared by the
+policy and Clang replies, 64 MiB of decoded text and 256 MiB for
+retained input and generated text. It accepts up to 8,192 policy
+declarations and 128 open JSON containers. The comparison covers
+the fixtures within these limits. Ada still supplies the installed
+`refine-bindings`.
