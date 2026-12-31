@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -78,7 +79,7 @@ def compare(refine, driver, site, work):
     oracle = refine.parent.parent / 'libexec/landin/refine-site'
     count = 0
 
-    def pair(status, *args, expected=None, dispatch=False):
+    def pair(status, *args, expected=None, error=None, dispatch=False):
         nonlocal count
 
         def run(exe):
@@ -93,6 +94,8 @@ def compare(refine, driver, site, work):
             require(ada[1:] == (expected + b'\n', b''), (args, expected, ada))
         if status:
             require(not ada[1] and ada[2], (args, ada))
+        if error is not None:
+            require(error in ada[2], (args, error, ada))
         count += 1
 
     for args in (['--describe'], ['--help'], ['-h'], ['--complete'], ['--complete', '--'],
@@ -153,6 +156,7 @@ def compare(refine, driver, site, work):
     put('changed.s', (work / 'product.s').read_bytes() + b'\n')
     pair(1, 'changed.s', '--map=map', '1')
     pair(1, 'absent', '1')
+    pair(1, 'a' * 70000, '1', error=b'error[L0003]: cannot read the build')
     pair(1, 'app', '1')
     pair(1, '--map=app', 'host', '1')
     pair(1, '--diagnostics=json', '--map=map', 'changed.s', '1')
@@ -180,6 +184,25 @@ def compare(refine, driver, site, work):
     for name in ('windows.exe', 'board.elf', 'host', 'mac'):
         put('cut', (work / name).read_bytes()[:64])
         pair(1, '--map=map', 'cut', '1')
+    # Leave the identity and the fields used to read it intact. The
+    # last byte of the declared section header table is still required.
+    incomplete = b'error[L0689]: cut is not a complete'
+    for name in ('board.elf', 'host'):
+        image = (work / name).read_bytes()
+        wide = image[4] == 2
+        start, = struct.unpack_from('<Q' if wide else '<I', image, 40 if wide else 32)
+        size, count_headers = struct.unpack_from('<HH', image, 58 if wide else 46)
+        put('cut', image[:start + size * count_headers - 1])
+        pair(1, '--map=' + name + '.sources.json', 'cut', '1', error=incomplete)
+    pe = bytearray((work / 'windows.exe').read_bytes())
+    header, = struct.unpack_from('<I', pe, 60)
+    struct.pack_into('<H', pe, header + 6, 0)
+    put('cut', pe)
+    pair(1, '--map=windows.exe.sources.json', 'cut', '1',
+         error=b'error[L0689]: cut carries no build identity')
+    struct.pack_into('<H', pe, header + 6, 0xffff)
+    put('cut', pe)
+    pair(1, '--map=windows.exe.sources.json', 'cut', '1', error=incomplete)
     # A full header with a section table offset too large for the file.
     corrupt = bytearray((work / 'host').read_bytes())
     corrupt[40:48] = b'\xff' * 8
@@ -191,6 +214,15 @@ def compare(refine, driver, site, work):
     symbols = 'mac.dSYM/Contents/Resources/DWARF/mac'
     other = 'another.dSYM/Contents/Resources/DWARF/another'
     mapping = '--map=mac.s.sources.json'
+    # sizeofcmds starts after the 32-byte header, for both file kinds.
+    for name, args in (('mac', ['cut']), (symbols, ['--dsym=cut', 'mac'])):
+        image = bytearray((work / name).read_bytes())
+        extent, = struct.unpack_from('<I', image, 20)
+        put('cut', image[:32 + extent - 1])
+        pair(1, mapping, *args, '1', error=incomplete)
+        struct.pack_into('<I', image, 20, len(image))
+        put('cut', image)
+        pair(1, mapping, *args, '1', error=incomplete)
     put('cut', (work / symbols).read_bytes()[:36])
     for name in ('mac', 'mac.stripped'):
         pair(0, mapping, '--dsym=' + symbols, name, '1', expected=b'simple.ldn:1:1 (out_of_range)')

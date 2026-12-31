@@ -215,6 +215,16 @@ package body Landin.Tests.Commands_Suite is
       Host.Add_File ("app", Mach_O (2, 'u', Build));
       Host.Add_File ("app.dwarf", Mach_O (10, 'u', ""));
       Host.Add_File ("wrong.dwarf", Mach_O (10, 'v', ""));
+      --  All identity fields survive, but the declared table or
+      --  command area extends one byte beyond the file.
+      declare
+         Image : constant String := ELF (True, ".note.gnu.build-id", Note);
+         Symbols : String := Mach_O (10, 'u', "");
+      begin
+         Host.Add_File ("short.elf", Image (1 .. Image'Last - 1));
+         Symbols (21 .. 24) := LE (Symbols'Length - 32 + 1, 4);
+         Host.Add_File ("short.dwarf", Symbols);
+      end;
       --  A site is five check families at each source byte.
       for Kind in 0 .. 4 loop
          Answers (["site", "p.s",
@@ -255,6 +265,10 @@ package body Landin.Tests.Commands_Suite is
                "L0689", "stripped carries no build identity");
       Refuses (["site", "--map=p.s.sources.json", "cut.elf", "172"],
                "L0689", "cut.elf is not a complete");
+      Refuses (["site", "--map=p.s.sources.json", "short.elf", "172"],
+               "L0689", "short.elf is not a complete");
+      Refuses (["site", "--map=p.s.sources.json", "--dsym=short.dwarf",
+                "app", "172"], "L0689", "short.dwarf is not a complete");
       Refuses (["site", "--map=p.s.sources.json", "--dsym=wrong.dwarf",
                 "app", "172"], "L0689", "wrong.dwarf is not the dSYM of app");
       Refuses (["site", "--map=p.s.sources.json", "--dsym=app.dwarf",

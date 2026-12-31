@@ -47,6 +47,21 @@ package body Landin.Site_Tables is
    function Trimmed (Value : J.Integer_Value) return String is
      (Ada.Strings.Fixed.Trim (Value'Image, Ada.Strings.Both));
 
+   --  Check the whole extent a header promises, even when only some
+   --  fields are needed to identify the build. Do not add to an
+   --  unchecked file offset, which could wrap.
+   procedure Check_Extent
+     (Data : String; Offset, Count : Interfaces.Unsigned_64);
+   procedure Check_Extent
+     (Data : String; Offset, Count : Interfaces.Unsigned_64) is
+   begin
+      if Offset > Interfaces.Unsigned_64 (Data'Length)
+        or else Interfaces.Unsigned_64 (Data'Length) - Offset < Count
+      then
+         raise Truncated;
+      end if;
+   end Check_Extent;
+
    --  COUNT little-endian bytes of DATA at the zero-based OFFSET.
    function Word
      (Data : String; Offset : Interfaces.Unsigned_64; Count : Positive)
@@ -57,12 +72,7 @@ package body Landin.Site_Tables is
    is
       Value : Interfaces.Unsigned_64 := 0;
    begin
-      if Offset > Interfaces.Unsigned_64 (Data'Length)
-        or else Interfaces.Unsigned_64 (Data'Length) - Offset
-          < Interfaces.Unsigned_64 (Count)
-      then
-         raise Truncated;
-      end if;
+      Check_Extent (Data, Offset, Interfaces.Unsigned_64 (Count));
       for Index in reverse 1 .. Count loop
          Value := Value * 256 + Character'Pos
            (Data (Data'First + Natural (Offset) + Index - 1));
@@ -76,11 +86,7 @@ package body Landin.Site_Tables is
    function Slice
      (Data : String; Offset, Count : Interfaces.Unsigned_64) return String is
    begin
-      if Offset > Interfaces.Unsigned_64 (Data'Length)
-        or else Interfaces.Unsigned_64 (Data'Length) - Offset < Count
-      then
-         raise Truncated;
-      end if;
+      Check_Extent (Data, Offset, Count);
       return Data (Data'First + Natural (Offset)
                    .. Data'First + Natural (Offset + Count) - 1);
    end Slice;
@@ -126,6 +132,7 @@ package body Landin.Site_Tables is
       then
          raise Truncated;
       end if;
+      Check_Extent (Data, Headers, Count * Size);
       declare
          Table : constant String :=
            Slice (Data, Offset_Of (Names), Size_Of (Names));
@@ -184,6 +191,7 @@ package body Landin.Site_Tables is
       then
          raise Truncated;
       end if;
+      Check_Extent (Data, Cursor, Extent);
       Result.Kind :=
         (if Kind = 2 then Mach_O_Executable else Mach_O_Symbols);
       for Unused in 1 .. Count loop
@@ -244,10 +252,12 @@ package body Landin.Site_Tables is
       then
          raise Truncated;
       end if;
-      for Section in 0 .. Count - 1 loop
+      Check_Extent (Data, Header, 24);
+      Check_Extent (Data, Table, 40 * Count);
+      for Section in 1 .. Count loop
          declare
             Entry_At : constant Interfaces.Unsigned_64 :=
-              Table + 40 * Section;
+              Table + 40 * (Section - 1);
          begin
             if Until_Nul (Slice (Data, Entry_At, 8)) = ".landin" then
                Result.Build_Id := US.To_Unbounded_String (Until_Nul (Slice

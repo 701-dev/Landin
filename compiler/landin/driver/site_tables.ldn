@@ -234,6 +234,27 @@ read_sites: (r: site_request, args: [][]u8, inout result: site_answer) -> none !
     try site_lookup(r, m, rows, args, result)
 end read_sites
 
+site_suffix: []u8 = ".sources.json"
+
+resolve_with_path: (fs: any files.filesystem, memory: any mem.allocator, artifact: []u8, map: []u8,
+                    symbols: []u8, args: [][]u8, out: hosted.output, path: []mut u8, inout result: site_answer)
+                   -> none ! syntax.no_room =
+    mut table := map
+    if lenof map == 0 then
+        mem.copy(path, artifact) else (e) _ = e fail syntax.no_room end
+        mem.copy(path[lenof artifact..<lenof path], site_suffix) else (e) _ = e fail syntax.no_room end
+        table = path
+    end if
+    mut code: usize = 0
+    r: site_request = (fs: fs, memory: memory, artifact: artifact, table: table,
+        default_map: lenof map == 0, symbols: symbols, out: out, code: addr code)
+    read_sites(r, args, result) else (e)
+        fail syntax.no_room when e <> refused
+        result.code = if code == 3 then "L0003" elsif code == 688 then "L0688"
+                      elsif code == 689 then "L0689" else "L0690" end if
+    end
+end resolve_with_path
+
 --  One site number or three caller coordinates. On success out holds
 --  the original path bytes. A refusal sets code and puts its message
 --  there instead, so a debugger can supply its own presentation.
@@ -241,25 +262,13 @@ public resolve_site: (fs: any files.filesystem, memory: any mem.allocator, artif
                       symbols: []u8, args: [][]u8, out: hosted.output) -> (result: site_answer) ! syntax.no_room =
     result = (code: "", line: 0, column: 0, reason: "")
     out.used[0] = 0
-    mut path: [65536]u8 = zeroed
-    mut table := map
-    if lenof map == 0 then
-        suffix: []u8 = ".sources.json"
-        mem.copy(path, artifact) else (e) _ = e fail syntax.no_room end
-        mem.copy(path[lenof artifact..<lenof path], suffix) else (e) _ = e fail syntax.no_room end
-        table = path[0..<lenof artifact + lenof suffix]
-    end if
-    mut code: usize = 0
-    r: site_request = (fs: fs, memory: memory, artifact: artifact, table: table,
-        default_map: lenof map == 0, symbols: symbols, out: out, code: addr code)
     if lenof args <> 1 and lenof args <> 3 then
         result.code = "L0002"
         try hosted.append(out, "site resolves a site number, or a file number, a line and a column, against a build: refine site PROGRAM SITE")
         return
     end if
-    read_sites(r, args, result) else (e)
-        fail syntax.no_room when e <> refused
-        result.code = if code == 3 then "L0003" elsif code == 688 then "L0688"
-                      elsif code == 689 then "L0689" else "L0690" end if
-    end
+    size := if lenof map == 0 then lenof artifact + lenof site_suffix else usize(0) end if
+    mut storage := mem.allocate_bytes(memory, size) else begin fail syntax.no_room end
+    defer mem.release_bytes(memory, storage)
+    try resolve_with_path(fs, memory, artifact, map, symbols, args, out, mem.bytes(storage), result)
 end resolve_site

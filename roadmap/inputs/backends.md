@@ -3511,11 +3511,18 @@ python3 compiler/landin/site_cases.py --refine "$refine" --driver "$out/pairs/in
 The comparison uses assembly, Cortex-M firmware, Linux ELF with and
 without symbols, Windows PE and thin arm64 Mach-O. LLVM's `ld64.lld`,
 `dsymutil` and `llvm-strip` produce the Mac files on Linux. A second
-link supplies a different build ID and UUID. All 145 pairs matched on
+link supplies a different build ID and UUID. All 154 pairs matched on
 both output streams and the exit status. The tests remove the caller
 sources and check the path bytes and coordinates of known calls.
 They cover overlapping file ranges, malformed line offsets, missing
 and corrupt tables, and absent, truncated and mismatched debug files.
+
+Both readers require the whole section header table of an ELF or PE
+image and the whole load command area of a Mach-O executable or dSYM.
+Even when the identity is readable, a missing last byte of that table
+or area gives L0689. A PE with zero sections carries no identity.
+The Landin command now sizes the default map path from the operand.
+A 70,000-byte program name reaches the file read and gives L0003.
 
 A caller line of 2,147,483,648 used to end the Ada command with status
 70 when it converted a valid `u32` to `Natural`. Both commands now print
