@@ -383,7 +383,7 @@ adoption. Compiler and library optimization, cryptographic optimization,
 validation and hardening, and recurring documentation reviews continue
 alongside the serial phases.
 
-**Next roadmap item: R37.38 — Internal test and oracle parity (planned).**
+**Next roadmap item: R37.39 — Whole-toolchain comparison and rollback (planned).**
 
 ## Questions, bugs and ideas
 

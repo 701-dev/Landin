@@ -6936,7 +6936,7 @@ difference remains. Ada still supplies the distributed commands.
 
 ### R37.38 — Internal test and oracle parity
 
-Status: planned
+Status: complete
 Depends on: R37.379
 
 Account for every Ada-only internal test, including fake filesystems,
@@ -6946,6 +6946,14 @@ until equivalent checks run on the Landin implementation.
 Exit evidence: map each suite and case to its replacement or retained
 independent oracle. Exercise their failure paths and show that deliberate
 disagreements fail the corresponding checks on both compilers.
+
+Done: The [map and paired checks](roadmap/inputs/backends.md#internal-test-oracles)
+retain all 1,411 Ada cases in 45 suites. The selector check now reads
+split names in full and excludes private sample registries. Both native
+readers report early assertion failures, and Landin keeps the checked
+type of a deferred field offset. Both implementations detected deliberate
+disagreements in host effects, target layout, invalid IR and pass results
+on Linux x86-64.
 
 ### R37.39 — Whole-toolchain comparison and rollback
 

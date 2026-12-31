@@ -4227,20 +4227,62 @@ REQUIRED_SELECTORS = {
 
 
 def registered_cases():
-    """Every (suite, case) the test program registers, read from source."""
+    """Only registrations into the suite registry, never harness scratch cases."""
     directory = os.path.join(ROOT, "compiler/ada/tests/src")
     if not os.path.isdir(directory):
-        return None
-    out = set()
+        return
+    registration = re.compile(r"Landin\.Testing\.Register\s*\(\s*(\w+)\s*,", re.I)
+    arguments = re.compile(
+        r'\s*"([^"\n]+)"\s*,\s*("[^"\n]+"(?:\s*&\s*"[^"\n]+")*)'
+        r"\s*,\s*(\w+)\s*'Access", re.I)
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".adb"):
             continue
-        with io.open(os.path.join(directory, name), encoding="utf-8") as f:
-            text = f.read()
-        for found in re.finditer(
-                r'Landin\.Testing\.Register\s*\(\s*\w+\s*,\s*"([^"\n]+)"'
-                r'\s*,\s*"([^"\n]+)"', text):
-            out.add((found.group(1), found.group(2)))
+        text = read_file(os.path.join(directory, name), encoding="utf-8")
+        for call in registration.finditer(text):
+            if (name == "landin-tests-harness_suite.adb"
+                    and call[1].lower() in {"scratch", "forward", "backward"}):
+                continue
+            match = arguments.match(text, call.end())
+            if not match:
+                yield None, None, name, None
+                continue
+            suite, literals, procedure = match.groups()
+            case = "".join(re.findall(r'"([^"]+)"', literals))
+            yield suite, case, name, procedure
+
+
+INTERNAL_ORACLES = "compiler/tests/internal-oracles.tsv"
+
+
+def check_internal_oracles(full_run):
+    """Retiring or redirecting even one independent oracle requires an explicit edit."""
+    if not full_run:
+        return []
+    path = os.path.join(ROOT, INTERNAL_ORACLES)
+    if not os.path.isfile(path):
+        return [(INTERNAL_ORACLES, 1, "missing internal test map")]
+    expected = {}
+    out = []
+    for suite, case, name, procedure in registered_cases():
+        if suite is None:
+            out.append((INTERNAL_ORACLES, 1, "unreadable registration in " + name))
+            continue
+        selector = suite + "/" + case
+        if selector in expected:
+            out.append((INTERNAL_ORACLES, 1, "duplicate registration: " + selector))
+        expected[selector] = name + ":" + procedure
+    if not expected:
+        return out or [(INTERNAL_ORACLES, 1, "no Ada cases for the internal test map")]
+    for line, row in enumerate(read_file(path, encoding="utf-8").splitlines(), 1):
+        selector, _, owner = row.partition("\t")
+        actual = expected.pop(selector, None)
+        if actual is None:
+            out.append((INTERNAL_ORACLES, line, "stale or repeated case: " + selector))
+        elif actual != owner:
+            out.append((INTERNAL_ORACLES, line, selector + " must name " + actual))
+    for selector, owner in sorted(expected.items()):
+        out.append((INTERNAL_ORACLES, 1, "missing case: " + selector + "\t" + owner))
     return out
 
 
@@ -4254,7 +4296,7 @@ def check_harness_selectors(full_run):
     """
     if not full_run:
         return []
-    cases = registered_cases()
+    cases = {(suite, case) for suite, case, _, _ in registered_cases() if suite}
     if not cases:
         return [("compiler/ada/tests/src", 1,
                  "the test program's registrations could not be read")]
@@ -14269,6 +14311,7 @@ def main(argv):
         (check_developer_loops, (full_run,)),
         (check_loop_commands, (full_run,)),
         (check_harness_selectors, (full_run,)),
+        (check_internal_oracles, (full_run,)),
         (check_optimization_contract, (full_run,)),
         (check_array_prose, (full_run,)),
         (check_control_quotes, (full_run,)),

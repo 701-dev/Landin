@@ -747,6 +747,12 @@ assertion_layout: (w: table, key: usize) -> none ! syntax.no_room | unsupported 
     if k == syntax.k_size_of or k == syntax.k_align_of or k == syntax.k_offset_of then
         v: value = try fold(w, key)
         if v.kind == integer then
+            --  The path fold checked the selection. Keep the same usize
+            --  result as an offset expression outside an assertion.
+            if k == syntax.k_offset_of then
+                id: usize = scalar_type(w, key, 16)
+                w.rows[key].typed = id
+            end if
             mut s: modules.state = w.configuration[key - 1]
             s.measured = 1
             s.measurement = usize(v.magnitude)

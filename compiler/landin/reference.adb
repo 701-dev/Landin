@@ -33,6 +33,7 @@ with Landin.IR.Compare_Origins;
 with Landin.IR.In_Place;
 with Landin.Build_Reports;
 with Landin.IR.Distinct_Scalars;
+with Landin.IR.Testing_Support;
 with Landin.IR.Verifier;
 with Landin.Optimization;
 with Landin.Memory;
@@ -492,7 +493,9 @@ procedure Reference is
    Routines : constant Boolean := Request in 64_823 .. 64_853;
    Static_Data : constant Boolean := Request in 64_861 .. 64_867;
    Header : constant Natural :=
-     (if Target_Plans then 65_385
+     (if Tag = 64_081 then 65_520
+      elsif Tag = 64_080 then 65_519
+      elsif Target_Plans then 65_385
       elsif Arm_Routines then 65_382 - (64_838 - Request) / 4
       elsif Routines then 65_385 - (64_853 - Request) / 5
       elsif Static_Data then Request + 518 else Request);
@@ -576,7 +579,14 @@ procedure Reference is
             Resolver.Run (Work, Outcome);
          end if;
       end if;
-      if Bodies then
+      if Bodies and then P.Failed (Work) and then Stage < 2 then
+         --  A fixed assertion can fail during configuration, before
+         --  type checking. Use the same refusal frame at both stages.
+         Number (P.Report (Work).Count);
+         Put (ASCII.LF);
+         Show_Issues (P.Report (Work), False);
+         return;
+      elsif Bodies then
          Show_Types (Work, True);
          return;
       end if;
@@ -1854,6 +1864,41 @@ procedure Reference is
          if P.Failed (Work) then
             Show_Issues (P.Report (Work), False);
             return;
+         end if;
+         if Tag in 64_080 .. 64_081 then
+            --  The first instruction of a branching routine has a real
+            --  owner. Remove it, redirect it, then restore it.
+            declare
+               use type I.Verifier.Fault_Kind;
+               use type I.Item_Id;
+               Id : constant I.Item_Id := 1;
+               Owner : constant I.Block_Id := U.Block_Of (Id, 1);
+               procedure Observe;
+               procedure Observe is
+                  Fault : constant I.Verifier.Fault :=
+                    I.Verifier.Check (U, P.Target (Work));
+               begin
+                  if Fault.Kind = I.Verifier.Nothing_Wrong then
+                     Number (1);
+                  elsif Fault.Kind = I.Verifier.Block_Membership_Disagrees
+                    and then Fault.Item = Id
+                  then
+                     Number (0);
+                  else
+                     raise Program_Error;
+                  end if;
+               end Observe;
+            begin
+               Observe;
+               I.Testing_Support.Overwrite_Value_Block (U, Id, 1, I.No_Block);
+               Observe;
+               I.Testing_Support.Overwrite_Value_Block (U, Id, 1, 2);
+               Observe;
+               I.Testing_Support.Overwrite_Value_Block (U, Id, 1, Owner);
+               Observe;
+               Put (ASCII.LF);
+               return;
+            end;
          end if;
          if Static_Data or Routines then
             declare

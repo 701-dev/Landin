@@ -79,7 +79,18 @@ resolve_project: (r: modules.request, slots: []sources.record, lines: []usize, h
     data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: r.g.reports, imports: imports[0..<4096])
     used: resolution.counts = zeroed
     if r.g.used[0].errors <> 0 then
-        try show_project(r, data, used)
+        if header <= 65524 then
+            n: usize = r.g.used[0].reports
+            number(n)
+            _ = putchar(10)
+            mut i: usize = 0
+            while i < n do
+                show_issue(r.g.reports[i], data, false)
+                inc i
+            end while
+        else
+            try show_project(r, data, used)
+        end if
         return
     end if
     done := resolution.project_names(r.store, r.names, data, r.g, r.options, r.bytes) else begin
@@ -181,7 +192,11 @@ project: (slots: []sources.record, data: []u8, lines: []usize, used: usize, name
     elsif header < 64868 then
         request_tag = header + 518
     end if
-    if header < 64088 then
+    if header == 64080 or header == 64081 then
+        if header == 64080 then
+            target = try modules.rv32(names)
+        end if
+    elsif header < 64088 then
         target = try modules.xtensa(names)
     elsif header < 64106 then
         target = try modules.rv32(names)
