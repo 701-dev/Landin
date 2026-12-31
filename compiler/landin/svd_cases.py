@@ -81,6 +81,18 @@ def compare(refine, prefix, out):
                               ['--diagnostics=json', '--oops'], ['--target=a'])):
         pair(f'misuse-{i}', args, 2)
     pair('response', ['@request'], 0, setup=inputs, golden=devices.tree(toy / 'expected'))
+    for i, malformed in enumerate((b'{"schema":2,"schema":2}', b'{"a":1,}', b'[' * 65 + b']' * 65)):
+        def malformed_policy(work):
+            inputs(work)
+            (work / 'toy.json').write_bytes(malformed)
+        pair(f'bad-json-{i}', usual, 1, setup=malformed_policy)
+    for i, text in enumerate((b'', b'<device>', b'<!DOCTYPE device><device/>',
+                              b'<device/> <device/>', b'<a>' * 65 + b'</a>' * 65,
+                              source.replace(b'Example', b'A & B'),
+                              source.replace(b'Example', b'&unknown;'),
+                              source.replace(b'Example', b'&#0;'))):
+        settings = policy | dict(svd_sha256=hashlib.sha256(text).hexdigest())
+        pair(f'bad-xml-{i}', usual, 1, setup=lambda d: inputs(d, text, settings))
     for i, change in enumerate((dict(schema=1), dict(extra=True), dict(prefix='../elsewhere'),
                                 dict(core='h3'), dict(policies={}), dict(selection={'UARTA': ['CR', 'CR']}),
                                 dict(numeric_enums=['X.Y.Z']), dict(notice=['bad\nline']),

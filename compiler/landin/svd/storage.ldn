@@ -188,7 +188,8 @@ parse_json: (s: []u8, old: bool) -> (root: usize) ! failure =
         f := json.fault(addr r)
         offset = f.offset
         pointed = true
-        try invalid(["the policy is not JSON: ", f.reason])
+        why: []u8 = if eq(f.reason, "nesting limit exceeded") then "nested deeper than 64" else f.reason end if
+        try invalid(["the policy is not JSON: ", why])
         fail reported
     end
 end parse_json

@@ -94,6 +94,12 @@ malformed: (s: []u8, at: usize, parent: usize) -> none ! failure =
         loc := (locations.locate(s, line_starts[0..<size], tree[parent].at) else begin fail mem.out_of_memory end)
         why = try cat(["</", name, "> does not close <", tags[parent], ">, open since line ", try num(loc.line), ", column ", try num(loc.column)])
     elsif starts(rest, "<!DOCTYPE") then why = "a document type declaration is not read, and an SVD needs none"
+    elsif starts(rest, "&") then
+        stop := mem.find(rest, 59)
+        if stop < lenof rest and identifier(rest[1..<stop]) then
+            why = try cat(["the entity ", rest[0..<stop + 1], " is not one of the five XML predefines, and no document type declares it"])
+        elsif starts(rest, "&#") then why = "a character reference names a character XML does not admit"
+        else why = "`&` begins no reference; write &amp; for an ampersand" end if
     elsif lenof rest == 0 then
         if parent == 0 then why = "the document has no root element"
         else
@@ -101,6 +107,7 @@ malformed: (s: []u8, at: usize, parent: usize) -> none ! failure =
             why = try cat(["<", tags[parent], "> is not closed before the document ends"])
         end if
     elsif parent <> 0 then why = "< begins no tag; write &lt; for a less-than sign"
+    elsif tree[0].count > 0 then why = "only comments, processing instructions and space may follow the root element"
     end if
     try reject("L0525", ["the SVD is not XML refine svd reads: ", why])
 end malformed

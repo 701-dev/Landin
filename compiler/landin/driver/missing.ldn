@@ -77,7 +77,7 @@ suggest_directory: (host: context, last: usize, cfg: modules.request, fs: module
         -- the root, or for the first directory below a mapped package.
         try module_path(dir, raw, path)
         size := files.split(work[0..<used[0]])
-        parent := if size == 0 then "." elsif size == 1 then "/" else work[0..<size - 1] end if
+        parent: []u8 = if size == 0 then "." elsif size == 1 then "/" else work[0..<size - 1] end if
         r := host.fs.request(files.list, parent, "", 0, listing)
         continue when r.status <> files.ok
         mut i: usize = 0
