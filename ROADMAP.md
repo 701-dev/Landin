@@ -6936,7 +6936,7 @@ difference remains. Ada still supplies the distributed commands.
 
 ### R37.38 — Internal test and oracle parity
 
-Status: planned
+Status: active
 Depends on: R37.379
 
 Account for every Ada-only internal test, including fake filesystems,
