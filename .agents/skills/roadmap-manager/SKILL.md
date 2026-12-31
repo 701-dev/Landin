@@ -13,9 +13,10 @@ outside your session, so that you can be replaced at any moment.
 
 ## Starting, and after any reset
 
-`python3 scripts/manager.py brief` prints everything a generation starts
-from: the previous generation's handoff, the ledger, what is running, the
-reports not yet read and the open questions. A new manager runs
+`python3 scripts/manager.py brief` prints the last handoff saved by
+`manager.py`, the ledger, what is running, unread reports and open
+questions. After a [rotation](#prefer-in-place-rotation), use the newer
+handoff from the plugin. A new manager runs
 `manager.py begin` once instead. To adopt a ledger, run
 `manager.py begin --generation N --ledger FILE --handoff FILE` and give the printed
 brief to the labelled agent for N. This leaves N pending until it claims.
@@ -39,9 +40,10 @@ NAME`, the gate's log).
    reviewer and `integrator` with the batch identity for its integrator.
    After a shell launch call `subscribe_agent ID`. Check placement and
    any already settled result. Record the id in the ledger's Agents section.
-2. **Subscribe and end the turn.** Each generation sets `create_heartbeat`
-   to check for stalled handovers. Use `paseo wait ID --timeout S` within
-   a turn. Without notifications run `manager.py wait` and repeat on exit
+2. **Subscribe and end the turn.** Use `create_heartbeat` once per
+   manager agent to check `manager.py status` for stalled handovers.
+   Use `paseo wait ID --timeout S` within a turn.
+   Without notifications run `manager.py wait` and repeat on exit
    124. Verify notices against saved state. Background progress without a
    report counts as no event. Use `item.py stalled` to spot quiet items.
 3. **Read reports, not transcripts.** Have agents run `item.py report ITEM --save FILE`
@@ -66,9 +68,9 @@ NAME`, the gate's log).
    needs them, last.
 6. **Count each event**: `python3 scripts/manager.py event TEXT` for
    every report handled, batch formed or promoted, question answered and
-   failure routed (not for background-work progress notices). It says
-   when the generation is due to hand over and when the ledger is over
-   its budget. Read `date -u` before writing any timestamp.
+   failure routed (not for background-work progress notices). Check the
+   count against [the handover rule](#handing-over) and heed any ledger
+   budget warning. Read `date -u` before writing any timestamp.
 
 ## The ledger
 
@@ -83,11 +85,41 @@ to pause.
 
 ## Handing over
 
-Hand over when `manager.py event` says so, when your context size grows
-large (where your harness reports it), when a phase's gate is claimed,
-when you notice you are re-reading what you already handled, or before
-anything that ends the session. Write the handoff in [its form](handoff.md), to a file under
-the checkout's `.scratch/` or to standard input, then:
+Hand over when you reach the event limit in `manager.py status`, or sooner if
+context grows large, a phase's gate is claimed, you find yourself
+re-reading settled work or the session is about to end. Update
+`ledger.md` on disk and write the handoff in [its form](handoff.md).
+Keep within the `[manager]` budgets for `ledger_lines` and `handoff_bytes`.
+
+### Prefer in-place rotation
+
+When the session offers `paseo-respawn`'s `respawn` tool, call
+`respawn({ handoff, summary, continue: true, reason })` at a natural
+pause. Pass the full five-part text as `handoff`, a short description of
+the work as `summary` and the trigger as `reason`. The next session
+resumes automatically.
+
+Only the provider session changes. The same Paseo `agentId` keeps the
+transcript in one chat, all subscriptions, `waitingOn` links, heartbeats
+and `asyncquestions` ownership. Skip `handoff --launch`, `started`,
+resubscription, heartbeat creation and `take_over_questions`. On return,
+run `manager.py brief` for current disk state. Ignore the older handoff
+and the instruction to create a heartbeat in that brief.
+Use `recall_generation` for exact details from earlier handoffs or
+transcript entries.
+
+A plugin generation leaves the `manager.py` generation and event count
+unchanged. Before each rotation, record the generation and count from
+`manager.py status` in the ledger. Keep logging events. In that same
+manager generation, count from the recorded value and disregard repeated
+launch prompts from `manager.py event`. For example, rotating at 28 with
+a limit of 40 makes the next handoff due at 68. A new manager generation
+starts counting from zero.
+
+### Without session rotation
+
+Under Paseo without `respawn`, save the handoff under the checkout's
+`.scratch/` or pass `-` for standard input. Run
 
 ```sh
 python3 scripts/manager.py handoff FILE --launch
@@ -95,8 +127,7 @@ python3 scripts/manager.py handoff FILE --launch
 
 Set `[manager] launch` as in `process.local.toml.example`. The command
 checks both budgets and the handoff form and starts a detached successor.
-End this turn immediately on success. Set each generation's heartbeat
-to check `manager.py status`. After 15 minutes pending the outgoing
+End this turn immediately on success. After 15 minutes pending the outgoing
 holder can run `manager.py handoff --retry` to launch another successor
 or `manager.py handoff --cancel` to resume work.
 
@@ -112,6 +143,9 @@ generation skips the claim. Retry keeps the token. Cancellation
 retires it. The first claim wins. Stop if refused. The winner archives every other live agent
 labelled `landin-role=manager`, allowing each up to 120 seconds to settle
 before forcing archival. Repeat `started` if archiving fails.
+
+Outside Paseo, save the handoff and ledger for a manual restart.
+Automatic launch requires a manager begun under Paseo.
 
 ## What you do not do
 

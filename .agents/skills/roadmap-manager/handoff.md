@@ -1,8 +1,8 @@
 # The handoff a generation of the roadmap manager writes
 
-The next generation starts from this text, the ledger and what the tools
-print, and from nothing else. Write what no tool records; `item.py
-status`, the reports and the questions reach it anyway. Each part opens
+Make this text self-contained alongside the ledger and tool output, even
+when the transcript survives. Write what no tool records. `item.py status`,
+the reports and the questions reach the next generation anyway. Each part opens
 with its label at the start of a line, and `manager.py handoff` refuses a
 handoff without one.
 
