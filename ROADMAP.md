@@ -6863,7 +6863,8 @@ the command's fixed workspaces.
 Qualified C tags retain their selected layout. The shared JSON writer
 indents metadata, and duplicate key diagnostics quote the policy spelling.
 The generated peer returned 42. A failed or cancelled Clang call leaves
-the four outputs intact. Ada still supplies the installed command.
+the four outputs intact. Ada still supplies the installed command. Gate
+52987318807 passed.
 
 ### R37.377 — Site lookup
 
@@ -6883,6 +6884,7 @@ checks any dSYM UUID. All 154 comparisons matched Ada. Both readers reject
 incomplete section tables and Mach-O command areas, report missing identity
 for zero-section PE files and give L0003 for unreadable long paths. Ada now
 preserves full u32 coordinates without exiting 70. Ada remains in production.
+Gate 52987318807 passed.
 
 ### R37.378 — Debug adapter
 
@@ -6901,7 +6903,7 @@ Done: The [independent adapter](roadmap/inputs/backends.md#debug-adapter)
 matched Ada over GDB and LLDB directly and through the installed dispatcher.
 It shares framing with the language server and checks panic maps against the
 executable. The comparison handles LLDB events racing their replies. Ada still
-supplies the installed command.
+supplies the installed command. Gate 52987318807 passed.
 
 ### R37.379 — SVD generation and installed command parity
 
