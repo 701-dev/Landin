@@ -55,7 +55,7 @@ class ImageBuilds(unittest.TestCase):
 
     def test_signal_reports_the_scope_without_assuming_oom(self):
         figures = {"memory_max": 24 << 30, "oom_kills": 1}
-        with mock.patch("run_logged.scope_figures", return_value=figures):
+        with mock.patch("host_slots.scope_figures", return_value=figures):
             text = firmware_limits.failure(RuntimeError("assemble exited -9"))
             self.assertIn("SIGKILL", text)
             self.assertIn("memory cap %d" % (24 << 30), text)
