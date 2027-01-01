@@ -1,34 +1,31 @@
 import compiler/landin/files
 import compiler/landin/native_processes as native
 import core/data
+import core/io
 import core/mem
 import core/text
-import platform/posix
+import hosted/blocking
 import strings/base64
 
---  Selection needs only the magic and ABI byte. Read the prefix directly:
---  hosted/system's read-only open also asks for descriptor status, which
---  needs statx on Linux and fails under WSL 1 even for a readable PE.
+--  Debugger selection needs only the magic and ABI byte. An executable
+--  may be larger than any protocol buffer.
 image_header: (path: []u8, into: []mut u8) -> (r: files.reply) =
+    system := blocking.new()
     r = zeroed
-    loop do
-        opened := posix.open_at(posix.working_directory, text.os_string_over(path), posix.reading, 0) else (err)
-            continue when err == posix.eintr
-            r.status = if err == posix.enoent or err == posix.enotdir then files.missing else files.refused end if
-            return
-        end
-        while r.size < lenof into do
-            n := posix.read(opened, into[r.size..<lenof into]) else (err)
-                continue when err == posix.eintr
-                r.status = files.refused
-                break
-            end
-            break when n == 0
-            r.size += n
-        end while
-        posix.close(opened) else begin r.status = files.refused end
+    opened := io.open_read(system, text.os_string_over(path)) else (err)
+        r.status = if err == mem.not_found then files.missing else files.refused end if
         return
-    end loop
+    end
+    while r.size < lenof into do
+        n := io.read(system, opened, into[r.size..<lenof into]) else (err)
+            _ = err
+            r.status = files.refused
+            break
+        end
+        break when n == 0
+        r.size += n
+    end while
+    io.close(system, opened) else begin r.status = files.refused end
 end image_header
 
 select_lldb: (header: []u8) -> (yes: bool) =

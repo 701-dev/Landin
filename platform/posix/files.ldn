@@ -11,6 +11,7 @@
 import core/text
 import platform/libc
 import platform/linux
+import platform/linux/numbers
 
 fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> browser then
     --- Open for reading only.
@@ -450,6 +451,27 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
         try system_lock_range(opened, shared_lock, start, length, false, false)
     end unlock_range
 
+    --  A C `timespec` as POSIX's time value; one the system could not
+    --  have given reads as zero nanoseconds rather than trapping.
+    stat_time: (stamp: libc.timespec) -> (time: time_value) =
+        kept: bool = stamp.nanoseconds >= 0
+                     and stamp.nanoseconds < 1000000000
+        part: u32 = if kept then u32(stamp.nanoseconds) else 0 end if
+        time = (seconds: stamp.seconds, nanoseconds: part)
+    end stat_time
+
+    from_stat: (record: libc.file_status) -> (result: status) =
+        result = (device: u64(record.device), inode: u64(record.inode),
+                  kind: kind_of_mode(u32(record.mode)),
+                  size: u64(record.bytes),
+                  permissions: u32(record.mode) & 0o7777,
+                  links: u64(record.links), user: user_id(record.uid),
+                  group: group_id(record.gid),
+                  accessed: stat_time(record.accessed),
+                  modified: stat_time(record.modified),
+                  changed: stat_time(record.changed))
+    end from_stat
+
     --  The system's own calls beneath the facility above: Linux's system
     --  calls through platform/linux, and the C library through
     --  platform/libc on Darwin and FreeBSD, whose system interface it is.
@@ -522,25 +544,45 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
                       changed: time_of(record.changed))
         end status_of_record
 
-        system_status: (at: descriptor, path: ptr u8, follow: bool)
-                       -> (result: status) ! errno =
+        --  WSL 1 and older kernels lack statx. newfstatat accepts the
+        --  same directory, path and flags, including AT_EMPTY_PATH.
+        linux_status: (at: descriptor, path: ptr u8, flags: i32)
+                      -> (result: status) ! errno =
             mut record: linux.file_status = zeroed
-            flags: i32 = if follow then 0 else linux.at_symlink_nofollow end if
             outcome: i32 = linux.statx(i32(at), path, flags,
                                        linux.statx_basic_stats, addr record)
-            fail errno_of(-outcome) when outcome < 0
-            result = status_of_record(record)
+            if outcome == 0 then
+                result = status_of_record(record)
+                return
+            end if
+            fail errno_of(-outcome) when outcome <> -number(enosys)
+
+            --  The three Linux LP64 ABIs use the kernel's struct stat
+            --  for libc too. Only the layout is needed here.
+            fail unlisted when alignof libc.file_status <> 8
+              or sizeof libc.file_status <> libc.file_status_size
+            mut old: libc.file_status = zeroed
+            answer := linux.system_call(numbers.newfstatat_number, i64(i32(at)),
+                                        i64(usize(path)), i64(usize(addr old)),
+                                        i64(flags), 0, 0)
+            fail errno_of(i32(-answer)) when answer < 0
+            result = from_stat(old)
+            --  Linux packs the low eight minor bits below the twelve
+            --  major bits and the remaining minor bits above them.
+            major := (old.device >> 8) & 0xfff
+            minor := (old.device & 0xff) | ((old.device >> 12) & 0xfff00)
+            result.device = (major << 32) | minor
+        end linux_status
+
+        system_status: (at: descriptor, path: ptr u8, follow: bool)
+                       -> (result: status) ! errno =
+            flags: i32 = if follow then 0 else linux.at_symlink_nofollow end if
+            result = try linux_status(at, path, flags)
         end system_status
 
-        --  The status of an open file: statx of an empty path relative to it.
         system_status_of: (opened: descriptor) -> (result: status) ! errno =
-            mut record: linux.file_status = zeroed
             empty: [1]u8 = [0]
-            outcome: i32 = linux.statx(i32(opened), addr empty[0],
-                                       linux.at_empty_path,
-                                       linux.statx_basic_stats, addr record)
-            fail errno_of(-outcome) when outcome < 0
-            result = status_of_record(record)
+            result = try linux_status(opened, addr empty[0], linux.at_empty_path)
         end system_status_of
 
         system_read_at: (source: descriptor, offset: u64, into: []mut u8)
@@ -771,27 +813,6 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
             fail failure() when libc.close(i32(closing)) <> 0
         end system_close
 
-        --  A C `timespec` as POSIX's time value; one the system could not
-        --  have given reads as zero nanoseconds rather than trapping.
-        time_of: (stamp: libc.timespec) -> (time: time_value) =
-            kept: bool = stamp.nanoseconds >= 0
-                         and stamp.nanoseconds < 1000000000
-            part: u32 = if kept then u32(stamp.nanoseconds) else 0 end if
-            time = (seconds: stamp.seconds, nanoseconds: part)
-        end time_of
-
-        status_of_record: (record: libc.file_status) -> (result: status) =
-            result = (device: u64(record.device), inode: u64(record.inode),
-                      kind: kind_of_mode(u32(record.mode)),
-                      size: u64(record.bytes),
-                      permissions: u32(record.mode) & 0o7777,
-                      links: u64(record.links), user: user_id(record.uid),
-                      group: group_id(record.gid),
-                      accessed: time_of(record.accessed),
-                      modified: time_of(record.modified),
-                      changed: time_of(record.changed))
-        end status_of_record
-
         --  The record is checked against the native header's size before it
         --  is used, as abi/core-io-file-identity holds it to that header: a
         --  disagreement is `unlisted`, which no errno describes.
@@ -807,7 +828,7 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
                                   if follow then 0
                                   else libc.at_symlink_nofollow end if) end if
             fail failure() when outcome <> 0
-            result = status_of_record(record)
+            result = from_stat(record)
         end system_status
 
         system_status_of: (opened: descriptor) -> (result: status) ! errno =
@@ -815,7 +836,7 @@ fixed if compiler.os <> windows and compiler.os <> wasi and compiler.os <> brows
               or sizeof libc.file_status <> libc.file_status_size
             mut record: libc.file_status = zeroed
             fail failure() when libc.fstat(i32(opened), addr record) <> 0
-            result = status_of_record(record)
+            result = from_stat(record)
         end system_status_of
 
         system_read_at: (source: descriptor, offset: u64, into: []mut u8)

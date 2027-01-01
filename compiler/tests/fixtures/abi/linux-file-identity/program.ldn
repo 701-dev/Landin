@@ -2,6 +2,7 @@ import core/io
 import core/text
 import hosted/blocking
 import platform/linux
+import platform/posix
 
 --  On Linux hosted/system reads file identity through platform/posix with
 --  platform/linux's statx, which no C function stands between and no C
@@ -10,6 +11,7 @@ import platform/linux
 --  `struct statx` and to the C library's own statx of the same path, and
 --  makes the hard link and symbolic link the identities are checked on.
 
+extern(c) identity_without_statx: () -> (installed: i32)
 extern(c) identity_setup: () -> (good: bool)
 extern(c) identity_path: (which: i32) -> (path: cstring)
 extern(c) identity_cleanup: () -> none
@@ -22,6 +24,36 @@ path_of: (which: i32) -> (path: text.os_string) =
     named: []u8 = []u8(identity_path(which))
     path = text.os_string_over(named)
 end path_of
+
+--  Compare the old syscall with statx on the same inode, and check
+--  the descriptor lookup that hosted read-only opens depend on.
+fallback: (state: blocking.host) -> (good: bool) ! ... =
+    good = false
+    at := posix.working_directory
+    before := try posix.status_at(at, path_of(0), true)
+    installed := identity_without_statx()
+    return when installed < 0
+    if installed == 0 then
+        good = true
+        return
+    end if
+    mut record: linux.file_status = zeroed
+    first: []u8 = []u8(identity_path(0))
+    return when linux.statx(linux.at_fdcwd, addr first[0], 0,
+                            linux.statx_ino, addr record) <> -38
+    after := try posix.status_at(at, path_of(2), true)
+    link := try posix.status_at(at, path_of(2), false)
+    return when link.kind <> posix.symbolic_link or after.kind <> posix.regular
+      or before.device <> after.device or before.inode <> after.inode
+      or before.links <> after.links or before.permissions <> after.permissions
+      or before.user <> after.user or before.group <> after.group
+      or before.modified.seconds <> after.modified.seconds
+      or before.modified.nanoseconds <> after.modified.nanoseconds
+    opened := try io.open_read(state, path_of(0))
+    defer io.close(state, opened) else none
+    found := try io.status_of_file(state, opened)
+    good = found.kind == io.regular and found.size == before.size
+end fallback
 
 public main: () -> (code: i32) =
     code = 1
@@ -63,7 +95,10 @@ public main: () -> (code: i32) =
         failed = problem == io.io_failed
         false
     end
-    identity_cleanup()
+    defer identity_cleanup()
     return when same or not failed or blocking.last_errno(state) <> 2
+    code = 31
+    checked := fallback(state) else false
+    return when not checked
     code = 42
 end main

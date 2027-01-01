@@ -1,5 +1,10 @@
 #define _GNU_SOURCE 1
+#include <errno.h>
 #include <fcntl.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -63,4 +68,21 @@ bool identity_setup(void)
     if (fd < 0) { identity_cleanup(); return false; }
     close(fd);
     return true; /* paths[4] deliberately does not exist. */
+}
+
+/* Only this process loses statx. QEMU user mode does not implement
+   PR_SET_SECCOMP, so keep its ordinary identity checks in that case. */
+int32_t identity_without_statx(void)
+{
+    struct sock_filter rules[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_statx, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog program = {sizeof rules / sizeof rules[0], rules};
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) return -1;
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program, 0, 0))
+        return errno == EINVAL || errno == ENOSYS ? 0 : -1;
+    return 1;
 }
