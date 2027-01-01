@@ -4,14 +4,40 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/optimization
 import compiler/landin/wasm
+import compiler/landin/syntax
 
-location: (b: wasm.buffer, c: frames.context, mode: usize, root: usize, whole: bool,
+--  A multi-result frame slot is a synthetic record. Its return list
+--  supplies field types even when the checker needed no expression
+--  descriptor for the whole list. Keep the frame's physical offsets.
+resolve: (c: frames.context, mode: usize, root: usize, field: usize, tail: usize) -> (p: frames.part) ! failure =
+    if mode <> 0 then
+        --  A copied operation can address a slot in its caller. Resolve
+        --  the path with the bindings of the slot's original routine.
+        s := c.t.slots[c.r.slot_base + root - 1]
+        fail wasm.invalid when not lowering.origin_view(c.w, c.t, c.r, s.inlined)
+        if mode == 1 and field <> 0 and s.kind == checking.nominal and s.shape <> 0 and s.shape <= lenof c.w.store.items
+          and c.w.store.items[s.shape - 1].kind == syntax.k_return_list then
+            p = try frames.resolve(c, mode, root, field, 0)
+            p.shape = checking.field_type(c.w, s.shape, checking.child(c.w, s.shape, field))
+            p = try frames.path(c, p, tail)
+            return
+        end if
+    end if
+    p = try frames.resolve(c, mode, root, field, tail)
+end resolve
+
+location: (b: wasm.buffer, c: frames.context, mode: usize, root: usize, whole: bool, transfer: bool,
            p: frames.part) -> none ! failure =
     try wasm.unsigned(b, mode)
     try wasm.unsigned(b, root)
     try wasm.unsigned(b, p.offset)
     mut n: usize = 0
-    if mode == 1 and whole then
+    --  Only a clear or the source of a copy consumes the byte count.
+    --  Scalar helper slots may have no measured source type.
+    if not transfer then
+        try wasm.unsigned(b, 0)
+        return
+    elsif mode == 1 and whole then
         n = try frames.slot_bytes(c, root)
     elsif p.shape <> 0 then
         extent := try optimization.extent(c.w, p.shape)
@@ -25,7 +51,7 @@ end location
 storage: (h: hosted.context, b: wasm.buffer, c: frames.context, v: lowering.instruction) -> none ! failure =
     w := c.w
     op := v.op
-    mut p := try frames.resolve(c, v.mode, v.root, v.base, v.path)
+    mut p := try resolve(c, v.mode, v.root, v.base, v.path)
     if v.payload <> 0 and (op == 20 or op == 21 or op == 22 or op == 27 or op == 29) then
         p = try frames.field_part(c, p, v.extra, usize(v.payload), 0)
     end if
@@ -48,7 +74,7 @@ storage: (h: hosted.context, b: wasm.buffer, c: frames.context, v: lowering.inst
     elsif op == 22 or op == 23 or op == 28 then fields += 4
     elsif op == 25 then inc fields end if
     try wasm.unsigned(b, fields)
-    try location(b, c, v.mode, v.root, v.base == 0 and v.path == 0, p)
+    try location(b, c, v.mode, v.root, v.base == 0 and v.path == 0, op == 24, p)
     try flag(b, indexed)
     try wasm.unsigned(b, count)
     if packed then
@@ -81,8 +107,8 @@ storage: (h: hosted.context, b: wasm.buffer, c: frames.context, v: lowering.inst
             try wasm.unsigned(b, part.offset)
         end if
     elsif op == 22 or op == 23 then
-        source := try frames.resolve(c, v.from_mode, v.from_root, v.from_base, v.from_path)
-        try location(b, c, v.from_mode, v.from_root, v.from_base == 0 and v.from_path == 0, source)
+        source := try resolve(c, v.from_mode, v.from_root, v.from_base, v.from_path)
+        try location(b, c, v.from_mode, v.from_root, v.from_base == 0 and v.from_path == 0, true, source)
     elsif op == 28 then
         which := usize(v.payload)
         extent := try optimization.variant_case_extent(w, p.shape, which)
@@ -104,13 +130,13 @@ validation: (h: hosted.context, b: wasm.buffer, c: frames.context, id: usize, v:
         if v.op == lowering.load then
             slot := c.t.slots[c.r.slot_base + usize(v.payload) - 1]
             check = slot.sealed == 0
-            shape = slot.shape
+            shape = frames.slot_shape(c, slot)
         elsif v.op == 14 and v.payload <> 0 then
-            shape = c.t.slots[c.r.slot_base + usize(v.payload) - 1].shape
+            shape = frames.slot_shape(c, c.t.slots[c.r.slot_base + usize(v.payload) - 1])
         elsif v.op == lowering.read_datum then
             shape = c.t.items[usize(v.payload) - 1].shape
         elsif v.op == 18 or v.op == 20 or v.op == 27 then
-            mut p := try frames.resolve(c, v.mode, v.root, v.base, v.path)
+            mut p := try resolve(c, v.mode, v.root, v.base, v.path)
             if v.payload <> 0 then p = try frames.field_part(c, p, v.extra, usize(v.payload), 0) end if
             if v.op == 20 and p.shape <> 0 then
                 p.shape = h.w.rows[p.shape].element

@@ -4,6 +4,7 @@ import compiler/landin/lowering
 import compiler/landin/optimization
 import compiler/landin/syntax
 import compiler/landin/wasm
+import compiler/landin/verifier
 
 --  Platform imports have a checked prototype but no body or frame slots.
 --  The bridge uses scalar arguments and an optional scalar result.
@@ -29,6 +30,32 @@ imported: (h: hosted.context, b: wasm.buffer, r: lowering.item) -> none ! failur
     try wasm.unsigned(b, 0)
 end imported
 
+--  An evidence call has no written function type. Follow the verified
+--  capture back to its function address or witness entry to recover the
+--  provider's ordered errors, which determine its Wasm status ordinals.
+provider: (h: hosted.context, r: lowering.item, v: lowering.instruction) -> (target: usize) ! wasm.invalid =
+    t := h.t
+    mut pos := t.operands[v.start] - 1
+    mut fn := t.values[r.value_base + pos]
+    if fn.op == lowering.load then
+        while pos <> 0 do
+            dec pos
+            put := t.values[r.value_base + pos]
+            if put.op == lowering.store and put.payload == fn.payload then
+                fn = t.values[r.value_base + t.operands[put.start] - 1]
+                break
+            end if
+        end while
+    end if
+    if fn.op == 63 then
+        target = verifier.calls_entry(h.w, t, fn, verifier.calls_witness(h.w, t, fn.payload))
+    else
+        fail wasm.invalid when fn.op <> 60
+        target = usize(fn.payload)
+    end if
+    fail wasm.invalid when target == 0 or target > t.used[0]
+end provider
+
 --  The indirect operand is the function table index. The remaining
 --  operands already include any address used to return an aggregate.
 indirect: (h: hosted.context, b: wasm.buffer, r: lowering.item, v: lowering.instruction) -> none ! failure =
@@ -47,16 +74,27 @@ indirect: (h: hosted.context, b: wasm.buffer, r: lowering.item, v: lowering.inst
     end if
     w := h.w
     sig := usize(v.payload)
-    fail wasm.invalid when sig == 0
+    if sig == 0 then
+        target := try provider(h, r, v)
+        faults := h.t.items[target - 1].faults
+        fail wasm.invalid when faults == 0
+        try error_codes(h, b, h.t.items[target - 1])
+        return
+    end if
     key := checking.signature_node(w, sig)
     errors := checking.signature_part(w, sig, checking.child(w, key, 2))
     fail wasm.invalid when errors == 0
+    try written_errors(h, b, errors)
+end indirect
+
+written_errors: (h: hosted.context, b: wasm.buffer, errors: usize) -> none ! failure =
+    w := h.w
     count := if w.rows[errors].owner <> 0 then usize(1) else w.rows[errors].members end if
     try wasm.unsigned(b, count)
     for i in usize(1)..count do
         try wasm.unsigned(b, h.names.holders[checking.atom_at(w, errors, i) - 1])
     end for
-end indirect
+end written_errors
 
 --  Record which functions need table slots before assigning any indexes.
 --  The two data passes use exactly the same projection as the native image.

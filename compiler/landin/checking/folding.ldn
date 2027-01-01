@@ -419,6 +419,8 @@ evaluate_part: (w: table, key: usize, kind: usize, needed: bool, root: bool) -> 
         selection: usize = child(w, key, 1)
         reached: row = try path(w, selection, selection)
         v = zeroed
+        --  A rejected layout already explains the missing offset.
+        return when reached.progress == 3
         if reached.kind <> 0 then
             v = positive(integer, u128(reached.offset))
         end if

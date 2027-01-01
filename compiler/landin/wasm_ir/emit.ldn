@@ -34,19 +34,38 @@ signature: (h: hosted.context, b: wasm.buffer, r: lowering.item) -> none ! failu
     end for
     try flag(b, r.result <> 0)
     if r.result <> 0 then try wasm.unsigned(b, r.kind) end if
+    try error_codes(h, b, r)
+end signature
+
+--  The checker sorts the effect set for propagation. Wasm ordinals
+--  follow the written signature whenever it declares the set explicitly.
+error_codes: (h: hosted.context, b: wasm.buffer, r: lowering.item) -> none ! failure =
+    faults := r.faults
+    if faults <> 0 and h.w.cells[faults].target <> 0 and r.job <> 0 then
+        job := h.w.work[r.job]
+        part := checking.child(h.w, job.routine, 2)
+        if part <> 0 and job.inferred == 0 then
+            fail wasm.invalid when not lowering.origin_view(h.w, h.t, r, 0)
+            errors := h.w.rows[part].identity
+            if errors <> 0 and h.w.rows[errors].members <> 0 then
+                try written_errors(h, b, errors)
+                return
+            end if
+        end if
+    end if
     mut count: usize = 0
-    mut at := r.faults
+    mut at := faults
     while at <> 0 do
         inc count
         at = h.w.cells[at].target
     end while
     try wasm.unsigned(b, count)
-    at = r.faults
+    at = faults
     while at <> 0 do
         try wasm.unsigned(b, h.names.holders[h.w.cells[at].id - 1])
         at = h.w.cells[at].target
     end while
-end signature
+end error_codes
 
 --  The body carries the instruction's original id even after the
 --  optimizer has reordered the blocks.
@@ -119,15 +138,18 @@ site: (b: wasm.buffer, bases: []usize, file: usize, first: usize) -> none ! wasm
 end site
 
 routine: (h: hosted.context, b: wasm.buffer, r: lowering.item, bases: []usize,
-          info: []hosted.witness_table, inout sig: usize) -> none ! failure =
+          info: []hosted.witness_table, values: []mut frames.location, inout sig: usize) -> none ! failure =
     mut cells: [16384]frames.location = zeroed
-    mut values: [73728]frames.location = zeroed
     mut starts: [16384]usize = zeroed
     mut offsets: [131072]usize = zeroed
     fail syntax.no_room when r.slots > lenof cells or r.values > lenof values
     for i in usize(0)..<r.slots do cells[i].kind = 1 end for
     work: frames.frame_workspace = (spills: [], saves: [], slot_fields: starts[0..<r.slots], field_offsets: offsets[0..<lenof offsets])
     plan: frames.context = (w: h.w, t: h.t, r: r, slots: cells[0..<r.slots], values: values[0..<r.values], frame_work: work, reference: false)
+    --  Synthetic result records keep syntax keys in the instance view.
+    --  An inlined block may refer to a different instance of the same body.
+    defer lowering.inst_end(h.w, h.t)
+    fail wasm.invalid when not lowering.origin_view(h.w, h.t, r, 0)
     frame := try frames.layout(plan, 0, 0, 128 * 65536 - 16)
     try wasm.unsigned(b, frame.size)
     try site(b, bases, r.source, r.first)
@@ -160,6 +182,7 @@ routine: (h: hosted.context, b: wasm.buffer, r: lowering.item, bases: []usize,
             if lenof bases > 0 then try flag(b, v.op == 11 and (v.extra <> 0 or v.shape <> 0)) end if
             try wasm.unsigned(b, v.count)
             for arg in h.t.operands[v.start..<v.start + v.count] do try wasm.unsigned(b, arg) end for
+            fail wasm.invalid when not lowering.origin_view(h.w, h.t, r, block.inlined)
             try validation(h, b, plan, id, v)
             try payload(h, b, plan, v, info, sig)
         end for
@@ -168,6 +191,7 @@ end routine
 
 public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool, storage: []mut u8) -> none ! failure =
     fail syntax.no_room when lenof storage < size
+    defer lowering.inst_end(h.w, h.t)
     facts := storage[0..<fact_capacity]
     mut count: [2]usize = zeroed
     b: wasm.buffer = (bytes: facts[0..<lenof facts], used: count[0..<1])
@@ -212,15 +236,20 @@ public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool,
             if v.op == 60 then exposed[usize(v.payload) - 1] = true end if
         end for
     end for
+    lowering.inst_end(h.w, h.t)
     for r in items do
         continue when r.datum <> 0 or r.foreign <> 0
         for block in h.t.blocks[r.block_base..<r.block_base + r.blocks] do
             for id in block.start..<block.start + block.count do
                 v := h.t.values[r.value_base + id - 1]
-                if v.op == 67 then try indirect(h, b, r, v) end if
+                if v.op == 67 then
+                    fail wasm.invalid when not lowering.origin_view(h.w, h.t, r, block.inlined)
+                    try indirect(h, b, r, v)
+                end if
             end for
         end for
     end for
+    lowering.inst_end(h.w, h.t)
     mut live: [32768]usize = zeroed
     mut witnesses: [32768]hosted.witness_table = zeroed
     fail syntax.no_room when nt > lenof witnesses
@@ -264,7 +293,11 @@ public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool,
         continue when items[i].datum == 0
         datum := try hosted.describe(h, i + 1)
         try wasm.unsigned(b, usize(datum.size))
-        try wasm.unsigned(b, usize(datum.align))
+        --  Linear memory places a slice at its word alignment. Native
+        --  object writers may overalign a standalone two-word image.
+        shape := h.w.rows[items[i].shape]
+        alignment := if shape.kind == checking.slice then shape.alignment else datum.align end if
+        try wasm.unsigned(b, usize(alignment))
         try flag(b, not datum.absent and datum.kind <> hosted.thread_data)
     end for
     try tables(h, b, live, info, false)
@@ -274,10 +307,13 @@ public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool,
         continue when datum.absent or datum.kind == hosted.thread_data
         try initialize(h, b, datum)
     end for
+    --  Wasm locals have no spill homes. Layout writes only zero offsets
+    --  to these entries, so all routines can share one blank workspace.
+    mut values: [73728]frames.location = zeroed
     mut sig := lenof items
     for r in items do
         continue when r.datum <> 0 or r.foreign <> 0
-        try routine(h, b, r, bases[0..<n], info, sig)
+        try routine(h, b, r, bases[0..<n], info, values, sig)
     end for
     source: wasm.reader = (bytes: facts[0..<count[0]], used: count[1..<2])
     output: wasm.buffer = (bytes: h.o.bytes, used: h.o.used)

@@ -146,6 +146,49 @@ signature_contract: (w: table, key: usize) -> none ! syntax.no_room =
     end if
 end signature_contract
 
+--  D6795. Match source types before lowering. In particular a usize
+--  address and a u32 count share an i32 carrier in the module.
+wasm_import: (w: table, key: usize, symbol: []u8) -> (ok: bool) =
+    ok = false
+    results := child(w, key, 1)
+    return when results == 0 or w.store.items[results - 1].slots <> 1
+    return when w.rows[w.rows[child(w, results, 1)].identity].kind <> 8
+    system := scanning.spelling(w.names, w.target.system) else []
+    mut shape: []u8 = ""
+    if modules.same(system, "browser") then
+        if modules.among(symbol, "__browser_start __browser_now") then shape = "p"
+        elsif modules.among(symbol, "__browser_join __browser_delay") then shape = "w"
+        elsif modules.among(symbol, "__browser_read __browser_write __browser_try_read") then shape = "wpp"
+        elsif not modules.same(symbol, "__browser_finish") then return
+        end if
+    elsif modules.among(symbol, "__wasm_memory_grow __wasi_fd_close __wasi_fd_sync __wasi_fd_datasync") then shape = "w"
+    elsif modules.among(symbol, "__wasi_fd_write __wasi_fd_read") then shape = "wpwp"
+    elsif modules.same(symbol, "__wasi_fd_seek") then shape = "wswp"
+    elsif modules.among(symbol, "__wasi_fd_filestat_get __wasi_fd_prestat_get") then shape = "wp"
+    elsif modules.same(symbol, "__wasi_fd_filestat_set_size") then shape = "wl"
+    elsif modules.same(symbol, "__wasi_fd_readdir") then shape = "wpplp"
+    elsif modules.among(symbol, "__wasi_fd_prestat_dir_name __wasi_path_create_directory __wasi_path_remove_directory __wasi_path_unlink_file") then shape = "wpp"
+    elsif modules.same(symbol, "__wasi_path_open") then shape = "wwppwllwp"
+    elsif modules.same(symbol, "__wasi_path_filestat_get") then shape = "wwppp"
+    elsif modules.same(symbol, "__wasi_path_rename") then shape = "wppwpp"
+    elsif modules.among(symbol, "__wasi_random_get __wasi_args_sizes_get __wasi_args_get __wasi_environ_sizes_get __wasi_environ_get") then shape = "pp"
+    elsif modules.same(symbol, "__wasi_clock_time_get") then shape = "wlp"
+    elsif modules.same(symbol, "__wasi_poll_oneoff") then shape = "pppp"
+    elsif modules.among(symbol, "__wasi_fd_pread __wasi_fd_pwrite") then shape = "wpwlp"
+    elsif not modules.same(symbol, "__wasm_memory_size") then return
+    end if
+    item := node(w, key)
+    first := first_parameter(item)
+    return when item.slots + 1 <> first + lenof shape
+    for i in usize(0)..<lenof shape do
+        kind := w.rows[w.rows[child(w, key, first + i)].identity].kind
+        code: []u8 = if kind == 16 then "p" elsif kind == 8 then "w" elsif kind == 9 then "l"
+                     elsif kind == 14 then "s" else "?" end if
+        return when code[0] <> shape[i]
+    end for
+    ok = true
+end wasm_import
+
 routine_contracts: (w: table) -> none ! syntax.no_room =
     mut main: usize = 0
     for i in usize(1)..<lenof w.declarations + 1 do
@@ -178,7 +221,7 @@ routine_contracts: (w: table) -> none ! syntax.no_room =
             try link_fault(w, key, key, true)
             continue
         end if
-        if w.target.hosted <> 0 and (item.alignment <> 0 or item.section <> 0 or item.region <> 0 or item.vector <> 0 or item.boot <> 0 or item.keep <> 0) then
+        if (w.target.hosted <> 0 or w.target.abi == 0) and (item.alignment <> 0 or item.section <> 0 or item.region <> 0 or item.vector <> 0 or item.boot <> 0 or item.keep <> 0) then
             try link_fault(w, key, key, true)
         elsif sort == 0 and (item.keep <> 0 or item.boot <> 0 or item.vector <> 0) and template(w, key) then
             for j in usize(4)..<item.slots + 1 do
@@ -200,6 +243,13 @@ routine_contracts: (w: table) -> none ! syntax.no_room =
             continue
         end if
         symbol := scanning.spelling(w.names, name) else []
+        if sort == 0 and item.external <> 0 and w.target.abi == 0 and w.target.hosted <> 0 then
+            continue when w.rows[key].invalid <> 0
+            if not wasm_import(w, key, symbol) then
+                try link_fault(w, key, key, false)
+                continue
+            end if
+        end if
         if sort == 4 and (w.target.hosted <> 0 or w.target.riscv <> 0) and not data_name(symbol, w.target.hosted <> 0) then
             try link_fault(w, key, key, false)
             continue
