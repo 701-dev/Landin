@@ -1,9 +1,10 @@
-"""Compare the two installed and direct debug adapters on Linux x86-64."""
+"""Compare the two installed and direct debug adapters on Linux x86-64 and arm64."""
 import argparse
 from contextlib import contextmanager, redirect_stdout
 import difflib
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import select
@@ -222,6 +223,48 @@ def signalled(argv, program, work):
         adapter.close()
 
 
+def pe_header(argv, work):
+    """WSL 1 can read the PE but lacks statx. Reproduce that on Linux."""
+    launcher = work / 'without-statx'
+    subprocess.run(['cc', '-x', 'c', '-', '-o', launcher], check=True, text=True, input=r"""
+#include <errno.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    struct sock_filter rules[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_statx, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog filter = {sizeof rules / sizeof rules[0], rules};
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) ||
+        prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter))
+        return 1;
+    execv(argv[1], argv + 1);
+    return 2;
+}
+""")
+    program = work / 'program.exe'
+    program.write_bytes(b'MZ' + bytes(62))
+    # No PowerShell on this search path. The launch must reach the LLDB
+    # relay and answer immediately, even after a failed program lookup.
+    adapter = session.Adapter(['env', 'PATH=', launcher, *argv], work / 'pe.dap.jsonl', limit=10)
+    try:
+        adapter.require('initialize', adapterID='landin')
+        for path, expected in [('missing.exe', 'cannot read the program'),
+                               (program.name, "cannot start LLDB's adapter")]:
+            answer = adapter.request('launch', cwd=str(work), program=path, debuggerPath='lldb-dap.exe')
+            assert not answer['success'] and answer['message'].startswith(expected), answer
+    finally:
+        adapter.close()
+
+
 def relay(argv, work):
     # A Mach-O header selects LLDB even on Linux.
     program = work / 'image'
@@ -297,17 +340,20 @@ def sessions(argv, refine, program, work):
                                                     'lldb-remote', debugger='lldb',
                                                     remote=remote, limit=20)
     # The shared runner owns QEMU and its short, private Unix socket.
+    machine = platform.machine()
+    target = session.HOST_TARGETS[('Linux', machine)]
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([sys.executable, session.__file__, '--refine', argv[0] if len(argv) > 1 else refine,
                         *(['--adapter', argv[0]] if len(argv) == 1 else []), '--program', program,
-                        '--debugger=gdb', '--qemu=qemu-x86_64', '--output', tmp],
+                        '--debugger=gdb', f'--qemu=qemu-{machine}', '--output', tmp],
                        check=True, stdout=subprocess.PIPE, timeout=90)
-        shutil.copyfile(Path(tmp) / 'linux-x86-64-gdb.dap.jsonl', work / 'gdb-remote.dap.jsonl')
+        shutil.copyfile(Path(tmp) / f'{target}-gdb.dap.jsonl', work / 'gdb-remote.dap.jsonl')
         results['gdb-remote'] = json.loads((Path(tmp) / 'result.json').read_text())
     results['faults'] = session.run_faults(argv, refine, work, 'fault')
     additional(argv, program, work / 'additional.dap.jsonl')
     unresolved(argv, program, work)
     signalled(argv, program, work)
+    pe_header(argv, work)
     relay(argv, work)
     for debugger in ('gdb', 'lldb'):
         cancellation(argv, work, debugger)
@@ -349,7 +395,7 @@ def compare(refine, pairs, exe, out, installed=None):
                 same(route + ' CLI', expected, calls)
                 same(route + ' debugger checks', wanted, checks)
                 paths = sorted(p.name for p in original.glob('*.dap.jsonl'))
-                assert len(paths) == 13
+                assert len(paths) == 14
                 for path in paths:
                     same(f'{route} {path}', transcript(original / path), transcript(destination / path))
                 print(f'{route}: {len(calls)} CLI/channel pairs and {len(paths)} transcript pairs passed')
