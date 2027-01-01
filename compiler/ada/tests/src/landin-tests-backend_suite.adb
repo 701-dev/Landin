@@ -1586,6 +1586,19 @@ package body Landin.Tests.Backend_Suite is
                     and then Contains
                       (Text, LF & HT & "ccmp x16, x17, #0, hs" & LF
                        & HT & "b.lo ");
+                  if Facts = Landin.Targets.Darwin_Arm64 then
+                     declare
+                        Cell : constant String :=
+                          ".zerofill __DATA,__landin_stack,Llandin_";
+                     begin
+                        Landin.Testing.Check
+                          (Item, Contains (Whole, Cell & "limit_key,8,3")
+                           and then Contains (Whole, Cell & "limit_slot,8,3")
+                           and then Contains (Whole, Cell & "report_stack,")
+                           and then Contains (Whole, Cell & "report_latch,"),
+                           "Mach-O stack cells are independent of user bss");
+                     end;
+                  end if;
                when RV64 =>
                   Tested := Contains (Text, HT & "bltu sp, x5, ")
                     and then Index (Text, HT & "bltu sp, x5, ")

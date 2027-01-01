@@ -356,10 +356,10 @@ thread_start: (h: hosted.context, symbols_on: bool) -> none ! syntax.no_room =
     try hosted.append(o, prefix[1..<count])
     try hosted.append(o, "landin_thread_start_line:\n")
     try hosted.append(o, "\t.asciz \"landin: a pthread key's slot read through tpidrro_el0 disagrees with pthread_getspecific\\012\"\n")
-    try hosted.append(o, "\t.zerofill __DATA,__bss,")
+    try hosted.append(o, "\t.zerofill __DATA,__landin_stack,")
     try hosted.append(o, prefix)
     try hosted.append(o, "landin_limit_key,8,3\n")
-    try hosted.append(o, "\t.zerofill __DATA,__bss,")
+    try hosted.append(o, "\t.zerofill __DATA,__landin_stack,")
     try hosted.append(o, prefix)
     try hosted.append(o, "landin_limit_slot,8,3\n")
 end thread_start
