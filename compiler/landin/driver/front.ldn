@@ -38,11 +38,16 @@ target: (r: request, names: scanning.table) -> (t: modules.target) ! scanning.fu
     elsif modules.same(name, "xtensa") then
         t = try modules.xtensa(names)
         t.salt = r.cpu == 2
-    elsif modules.same(name, "synthetic-32") then
-        t = try modules.rv32(names)
-        t.riscv = 0
-        t.arch = try scanning.intern(names, "synthetic_32")
-        t.abi = 0
+    elsif modules.among(name, "synthetic-32 wasm32 wasm32-wasi wasm32-browser") then
+        t = zeroed
+        t.bits = 32
+        t.arch = try scanning.intern(names, if modules.same(name, "synthetic-32") then "synthetic_32" else "wasm32" end if)
+        if modules.among(name, "wasm32-wasi wasm32-browser") then
+            t.hosted = 1
+            t.system = try scanning.intern(names, if modules.same(name, "wasm32-wasi") then "wasi" else "browser" end if)
+        else
+            t.system = try scanning.intern(names, "freestanding")
+        end if
     elsif modules.same(name, "linux-rv64") then
         t = try modules.linux_rv64(names)
         t.riscv = r.cpu
@@ -184,9 +189,11 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut startup: []u8 = ""
     --  Check reads the same optional static startup sources as compile.
     --  Only an emission needs them to be present.
-    if r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") then
+    if r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64 linux-rv64") then
         startup = "platform/linux"
-    elsif not modules.same(r.mode, "check") and modules.among(r.plan.target, "windows-x86-64 windows-arm64") then
+    elsif modules.among(r.plan.target, "freebsd-x86-64 freebsd-arm64") then
+        startup = "platform/libc/entry"
+    elsif modules.among(r.plan.target, "windows-x86-64 windows-arm64") then
         startup = "platform/windows"
     end if
     mut faults: [4096]scanner.fault = zeroed
@@ -349,10 +356,12 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     mut cells: [65537]checking.cell = zeroed
     mut contexts: [4096]checking.issue_context = zeroed
     mut count: [12]usize = zeroed
-    mut fills: [1]usize = zeroed
+    --  The checker owns the list head. Lowering records each emitted
+    --  caller source once, in first-use order, in the remaining slots.
+    mut fills: [source_capacity + 1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<1], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.
@@ -382,7 +391,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     try dependency_warnings(host, configuration, fs, later)
     fail refused when lenof problems > 0
     fail refused when denied(host.rules, host.errors)
-    mut missing := r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64") and not modules.same(r.mode, "check")
+    mut missing := r.plan.static_link and modules.among(r.plan.target, "linux-x86-64 linux-arm64 linux-rv64") and not modules.same(r.mode, "check")
     if missing then
         startup := try scanning.intern(w.names, "platform/linux")
         for unit in w.units[0..<configuration.g.used[0].units] do

@@ -182,7 +182,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         v: lowering.instruction = inst(c, edge.id)
         try raw(c, try cat(c, try step_name(c, edge.serial), ":"))
         try debug.row(d, h.o, item, edge.id)
-        try trap_sites.call(d, reports, h.o, v.source, v.first, edge.reason)
+        try trap_sites.call(d, reports, h.o, v.source, v.first, edge.reason, false)
         --  Branch relaxation counts the call and both inline words.
         state[1] = state[1] + 12
         inc i
@@ -193,7 +193,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         try debug.row(d, h.o, item, 0)
         try ins(c, "mov sp, x29")
         if reports.enabled then
-            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4)
+            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4, false)
             state[1] = state[1] + 12
         else
             try ins(c, "brk #1")

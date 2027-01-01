@@ -59,11 +59,26 @@ reach: (c: context, live: []mut usize) -> none =
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         live[i] = 0
-        if r.datum <> 0 or r.parameters == 0 or r.c_abi <> 0 or c.names.symbols[i].visible then
+        --  A leading destination for a stored result is not a
+        --  parameter of the routine's signature.
+        destination := r.kind == checking.nominal or r.kind == checking.fixed_array
+        if r.datum <> 0 or r.parameters == 0 or (destination and r.parameters == 1)
+          or r.c_abi <> 0 or c.names.symbols[i].visible then
             live[i] = 1
         end if
         inc i
     end while
+    --  Forming a function address exposes its target even when the
+    --  routine taking that address has no direct caller.
+    for index in usize(0)..<t.used[0] do
+        r := t.items[index]
+        for j in r.value_base..<r.value_base + r.values do
+            v := t.values[j]
+            if v.op == 60 then
+                live[usize(v.payload) - 1] = 1
+            end if
+        end for
+    end for
     follow(c, live)
 end reach
 

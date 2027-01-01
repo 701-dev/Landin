@@ -83,7 +83,7 @@ resolve: (c: context, mode: usize, root: usize, base: usize, tail: usize) -> (p:
         at_part.shape = c.h.t.items[root - 1].shape
     else
         s: lowering.slot = slot(c, root)
-        at_part.shape = s.shape
+        at_part.shape = frames.slot_shape(c.plan, s)
         at_part.packed_field = s.packed_field
     end if
     if base <> 0 then
@@ -94,14 +94,14 @@ resolve: (c: context, mode: usize, root: usize, base: usize, tail: usize) -> (p:
             at_part.offset = c.plan.slots[root - 1].offset - try frames.field_offset(c.plan, root, base)
             s: lowering.slot = slot(c, root)
             if s.kind == checking.nominal then
-                record: checking.row = frames.frame_record(c.plan, s.shape)
+                record: checking.row = frames.frame_record(c.plan, at_part.shape)
                 field: usize = checking.target_result_part(c.h.w, record, base)
-                at_part.shape = checking.field_type(c.h.w, s.shape, field)
+                at_part.shape = checking.field_type(c.h.w, at_part.shape, field)
                 if record.policy == 2 then
                     at_part.packed_field = field
                 end if
-            elsif c.h.w.rows[s.shape].kind == checking.fixed_array then
-                at_part.shape = c.h.w.rows[s.shape].element
+            elsif c.h.w.rows[at_part.shape].kind == checking.fixed_array then
+                at_part.shape = c.h.w.rows[at_part.shape].element
             else
                 at_part.shape = 0
             end if

@@ -44,6 +44,13 @@ public rank_atoms: (c: context) -> none =
         c.names.tried[i] = 0
         inc i
     end while
+    --  The IR includes completed nominal layouts even if their only
+    --  consumers are imported signatures or unreachable routines.
+    for id in usize(1)..c.w.count[checking.high] do
+        if c.w.rows[id].kind == checking.nominal and c.w.rows[id].progress == 2 then
+            mark_shape(c, id)
+        end if
+    end for
     i = 0
     while i < c.t.used[0] do
         r: lowering.item = c.t.items[i]
@@ -61,6 +68,7 @@ public rank_atoms: (c: context) -> none =
         j = 0
         while j < r.values do
             v: lowering.instruction = c.t.values[r.value_base + j]
+            mark_shape(c, v.shape)
             if v.op == lowering.atom_op then
                 c.names.holders[usize(v.payload) - 1] = 1
             end if

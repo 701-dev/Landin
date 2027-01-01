@@ -316,6 +316,18 @@ array_slot: (c: context, mode: usize, root: usize) -> (yes: bool) =
     yes = s.kind == checking.fixed_array
 end array_slot
 
+--  A field copied between aggregates at one assignment site
+--  moves its representation, as a bulk copy does. An atom read for
+--  its value still checks the set at the point of use.
+field_copy: (c: context, id: usize, v: lowering.instruction) -> (yes: bool) =
+    yes = false
+    return when v.op <> 18 or v.mode == 0 or id == c.plan.r.values
+    next := inst(c, id + 1)
+    yes = next.op == 19 and next.inside == v.inside
+      and next.source == v.source and next.first == v.first and next.limit == v.limit
+      and operand(c, id + 1, 1) == id
+end field_copy
+
 storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     mut place: []u8 = ""
     mut shape: usize = 0
@@ -410,7 +422,7 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
     end if
     if v.op == 14 or v.op == 16 or v.op == 18 or v.op == 20 then
         try deliver(c, id, place)
-        if v.kind == 8 and shape <> 0 then
+        if v.kind == 8 and shape <> 0 and not field_copy(c, id, v) then
             try validate_atoms(c, id, shape)
         end if
     else

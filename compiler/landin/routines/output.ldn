@@ -225,7 +225,7 @@ end carry
 panic_value: (c: context, id: usize, reason: usize) -> none ! syntax.no_room =
     if c.reports.enabled then
         v: lowering.instruction = inst(c, id)
-        try trap_sites.call(c.d, c.reports, c.h.o, v.source, v.first, reason)
+        try trap_sites.call(c.d, c.reports, c.h.o, v.source, v.first, reason, vector_upper(c))
     else
         try ins(c, "ud2")
     end if
@@ -367,7 +367,8 @@ end arg_reg
 --  A return with no result can begin with an epilogue label and
 --  frame directives. A shared exit can even fall through. Attach a
 --  pending source row only to the first actual instruction.
-place_row: (c: context, row: usize, code: usize, id: usize) -> none ! syntax.no_room =
+place_row: (c: context, row: usize, code: usize, id: usize) -> (pending: bool) ! syntax.no_room =
+    pending = false
     return when row == code
     o: hosted.output = c.h.o
     last: usize = o.used[0]
@@ -385,6 +386,7 @@ place_row: (c: context, row: usize, code: usize, id: usize) -> none ! syntax.no_
         i = stop + 1
     end while
     return when i == code and i < last
+    pending = i == last
     o.used[0] = row
     try hosted.append(o, o.bytes[code..<i])
     if i < last then

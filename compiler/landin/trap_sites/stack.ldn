@@ -1,0 +1,70 @@
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+--  A libc or kernel32 call cannot rely on space remaining on a failed
+--  stack. One thread claims the report stack and ends the process. Keep
+--  the frame record on the original stack for unwinding.
+symbol: (h: hosted.context, before: []u8, after: []u8) -> none ! syntax.no_room =
+    try hosted.append(h.o, before)
+    try hosted.append(h.o, hosted.word(h, h.prefix))
+    try hosted.append(h.o, "landin_report_")
+    try hosted.append(h.o, after)
+end symbol
+
+claim_x86: (h: hosted.context) -> none ! syntax.no_room =
+    try symbol(h, "\tmovl $1, %eax\n\txchgl %eax, ", "latch(%rip)\n")
+    try symbol(h, "\ttestl %eax, %eax\n\tjz ", "latch_claimed\n")
+    try symbol(h, "", "latch_waiting:\n\tpause\n")
+    try symbol(h, "\tjmp ", "latch_waiting\n")
+    try symbol(h, "", "latch_claimed:\n")
+    try symbol(h, "\tleaq ", "stack+16384(%rip), %rsp\n")
+    if h.coff then
+        --  Exception dispatch checks both stack bounds in the TEB.
+        try symbol(h, "\tmovq %rsp, %gs:8\n\tleaq ", "stack(%rip), %rax\n\tmovq %rax, %gs:16\n")
+    end if
+end claim_x86
+
+address: (h: hosted.context, name: []u8) -> none ! syntax.no_room =
+    try symbol(h, "\tadrp x9, ", name)
+    try symbol(h, if h.mach then "@PAGE\n\tadd x9, x9, " else "\n\tadd x9, x9, :lo12:" end if, name)
+    try hosted.append(h.o, if h.mach then "@PAGEOFF\n" else "\n" end if)
+end address
+
+claim_arm: (h: hosted.context) -> none ! syntax.no_room =
+    try address(h, "latch")
+    try symbol(h, "\tmov w10, #1\n", "latch_exchange:\n")
+    try symbol(h, "\tldaxr w11, [x9]\n\tstlxr w12, w10, [x9]\n\tcbnz w12, ", "latch_exchange\n")
+    try symbol(h, "\tcbz w11, ", "latch_claimed\n")
+    try symbol(h, "", "latch_waiting:\n\twfe\n")
+    try symbol(h, "\tb ", "latch_waiting\n")
+    try symbol(h, "", "latch_claimed:\n")
+    try address(h, "stack")
+    try hosted.append(h.o, "\tadd x9, x9, #16384\n\tmov sp, x9\n")
+    if h.coff then
+        try hosted.append(h.o, "\tstr x9, [x18, #8]\n")
+        try address(h, "stack")
+        try hosted.append(h.o, "\tstr x9, [x18, #16]\n")
+    end if
+end claim_arm
+
+reserve: (h: hosted.context, name: []u8, alignment: []u8, size: []u8) -> none ! syntax.no_room =
+    try hosted.append(h.o, if h.coff then "\t.pushsection .bss$landin_report_" else "\t.pushsection .bss.landin_report_" end if)
+    try hosted.append(h.o, name)
+    try hosted.append(h.o, if h.coff then ",\"bw\"\n" else ",\"aw\",@nobits\n" end if)
+    try hosted.append(h.o, "\t.balign ")
+    try hosted.append(h.o, alignment)
+    try symbol(h, "\n", name)
+    try hosted.append(h.o, ":\n\t.zero ")
+    try hosted.append(h.o, size)
+    try hosted.append(h.o, "\n\t.popsection\n")
+end reserve
+
+report_storage: (h: hosted.context) -> none ! syntax.no_room =
+    if h.mach then
+        try symbol(h, "\t.zerofill __DATA,__bss,", "stack,16384,4\n")
+        try symbol(h, "\t.zerofill __DATA,__bss,", "latch,4,2\n")
+    else
+        try reserve(h, "stack", "16", "16384")
+        try reserve(h, "latch", "4", "4")
+    end if
+end report_storage

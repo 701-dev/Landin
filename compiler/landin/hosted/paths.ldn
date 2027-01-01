@@ -1,0 +1,21 @@
+import compiler/landin/modules
+import compiler/landin/syntax
+import core/mem
+import core/text
+
+--  Debug paths and map paths agree even for a project-supplied library.
+public recorded_name: (o: output, path: []u8, logical: []u8) -> none ! syntax.no_room =
+    if modules.library_root(logical[0..<mem.find(logical, 47)]) then
+        try append(o, "/landin-library/")
+        try append(o, logical)
+        try append(o, "/")
+        slash := text.find_last_byte(path, 47) else (e)
+            _ = e
+            try append(o, path)
+            return
+        end
+        try append(o, path[text.offset(slash) + 1..<lenof path])
+    else
+        try append(o, path)
+    end if
+end recorded_name

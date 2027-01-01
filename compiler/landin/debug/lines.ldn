@@ -34,7 +34,12 @@ public preamble: (c: context) -> none ! syntax.no_room =
         end if
         try hosted.decimal(o, u128(i))
         try hosted.append(o, " ")
-        try quoted(o, path(c, i))
+        name := h.names.scratch
+        name.used[0] = 0
+        owner := h.w.owners[i - 1].owner
+        logical := hosted.word(h, h.w.units[owner - 1].logical)
+        try hosted.recorded_name(name, path(c, i), logical)
+        try quoted(o, name.bytes[0..<name.used[0]])
         try hosted.append(o, "\n")
     end while
 end preamble
@@ -133,8 +138,10 @@ public naked_body: (c: context, item: usize) -> none ! syntax.no_room =
     end if
     for i in usize(1)..r.values do
         try mark(c, h.o, "value", item, i)
-        try row(c, h.o, item, i)
         v := h.t.values[r.value_base + i - 1]
+        --  x86 holds a line until the instruction it describes. The
+        --  implicit return has no bytes before the fall-through trap.
+        if h.arm or v.op == 68 then try row(c, h.o, item, i) end if
         if v.op == 68 then
             text := hosted.word(h, usize(v.payload))
             mut start: usize = 0
@@ -150,6 +157,7 @@ public naked_body: (c: context, item: usize) -> none ! syntax.no_room =
             end while
         end if
         try mark(c, h.o, "after", item, i)
+        if not h.arm and v.op <> 68 then try row(c, h.o, item, i) end if
     end for
     try hosted.append(h.o, if h.arm then "\tbrk #1\n" else "\tud2\n" end if)
     try finish(c, item)

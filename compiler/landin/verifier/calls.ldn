@@ -186,11 +186,10 @@ calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: u
     return when test.count <> 1 or t.operands[test.start] <> next + 1
     branch: lowering.instruction = t.values[r.value_base + stop - 1]
     if branch.op == lowering.jump and not diverges then
-        --  A failing call returning none can have an empty recovery
-        --  arm too. In that case if-conversion emits no selection.
-        --  Check the declared result since a hidden destination also
-        --  gives the call instruction itself a none result.
-        if kind == 3 and at == id + 1 and stop == at + 2 and branch.extra == 0 then
+        --  No selection is needed for none or a discarded scalar.
+        --  Exactly load, test, jump proves the result has no users
+        --  (operands are block-local). Exclude hidden destinations.
+        if not calls_stored(kind) and at == id + 1 and stop == at + 2 and branch.extra == 0 then
             ok = true
             return
         end if

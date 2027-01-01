@@ -15,16 +15,23 @@ access_at: (c: context, id: usize) -> (user: usize) =
         user = id + 1
         return
     end if
-    return when not feeds(c, id, lowering.store) or id + 3 > c.plan.r.values
-    store: lowering.instruction = inst(c, id + 1)
-    read: lowering.instruction = inst(c, id + 2)
-    return when store.inside <> read.inside or read.op <> lowering.load or read.payload <> store.payload
-    s: lowering.slot = slot(c, usize(store.payload))
-    return when s.address == 0 or s.declaration <> 0 or c.refs[usize(store.payload) - 1] <> 2
-    if feeds(c, id + 2, 14) or feeds(c, id + 2, 15) then
+    if feeds(c, id, lowering.store) and carried(c, id + 1) then
         user = id + 3
     end if
 end access_at
+
+--  Even when another use keeps the address itself live, its temporary
+--  can disappear if the next two instructions load and dereference it.
+carried: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or id + 2 > c.plan.r.values
+    store := inst(c, id)
+    read := inst(c, id + 1)
+    return when store.inside <> read.inside or read.op <> lowering.load or read.payload <> store.payload
+    s := slot(c, usize(store.payload))
+    return when s.address == 0 or s.declaration <> 0 or c.refs[usize(store.payload) - 1] <> 2
+    yes = feeds(c, id + 1, 14) or feeds(c, id + 1, 15)
+end carried
 
 --  Look past a temporary carrying the address when all of its uses are
 --  indirect accesses in this block. A missing use keeps pending positive.
@@ -150,11 +157,16 @@ fold_address: (c: context, id: usize, place: []u8) -> (yes: bool) ! syntax.no_ro
         n = try reach(c, id, place, found[0..<32])
     end if
     return when n == 0
+    try remember(c, place, found[0..<n])
+    yes = true
+end fold_address
+
+remember: (c: context, place: []u8, found: []usize) -> none ! syntax.no_room =
     start: usize = c.addresses.used[0]
     try hosted.append(c.addresses, place)
     try hosted.append(c.addresses, "\n")
     mut i: usize = 0
-    while i < n do
+    while i < lenof found do
         target: usize = found[i]
         v: lowering.instruction = inst(c, target)
         if v.op == 14 or v.op == 15 then
@@ -164,8 +176,7 @@ fold_address: (c: context, id: usize, place: []u8) -> (yes: bool) ! syntax.no_ro
         end if
         inc i
     end while
-    yes = true
-end fold_address
+end remember
 
 folded_operand: (c: context, id: usize) -> (s: []u8 from c) =
     start: usize = c.reached[id - 1] - 2

@@ -49,7 +49,17 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
         end if
     elsif op == lowering.store then
         a: usize = operand(c, id, 1)
-        try carry(c, width(c, a), try source_operand(c, a), try home(c, usize(v.payload)))
+        if carried(c, id) then
+            pair: [2]usize = [id + 1, id + 2]
+            if gp(c, a) then
+                try remember(c, try join(c, "(", try val(c, a), ")"), pair[0..<2])
+            else
+                try binary(c, "movq", try source_operand(c, a), "%rcx")
+                try remember(c, "(%rcx)", pair[0..<2])
+            end if
+        else
+            try carry(c, width(c, a), try source_operand(c, a), try home(c, usize(v.payload)))
+        end if
     elsif op >= 30 and op <= 32 then
         try measure(c, id, v)
     elsif op == 13 then
@@ -201,6 +211,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     else
         try native_entry(c)
     end if
+    mut pending: usize = 0
     mut exits: usize = 0
     mut i: usize = 0
     while i < plan.r.blocks do
@@ -223,6 +234,11 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
                 last: lowering.instruction = inst(c, pred.start + pred.count - 1)
                 transferred = usize(last.payload) <> i and (last.op <> 77 or last.extra <> i)
             end if
+            --  Loop alignment can insert instructions on a fallthrough
+            --  edge. Attribute its padding to the preceding branch.
+            if pending <> 0 and (transferred or not allocation.s.loops[i - 1].entered_within) then
+                try debug.row(d, h.o, item, pending)
+            end if
             if transferred then
                 try ins(c, ".p2align 5")
             elsif not allocation.s.loops[i - 1].entered_within then
@@ -243,7 +259,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
             try debug.row(d, h.o, item, id)
             code: usize = h.o.used[0]
             try instruction(c, id, exits > 1)
-            try place_row(c, row, code, id)
+            pending = if try place_row(c, row, code, id) then id else 0 end if
             try debug.mark(d, h.o, "after", item, id)
             inc j
         end while
@@ -251,7 +267,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     h.names.scratch.used[0] = 0
     if exits > 1 then
         try raw(c, try cat(c, try label(c, 1), "_epilogue:"))
-        try epilogue(c, state[3] <> 0)
+        try epilogue(c, state[3] <> 0, pending)
     end if
     try emit_traps(c)
     if state[2] <> 0 then
@@ -259,7 +275,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         try debug.row(d, h.o, item, 0)
         try ins(c, "movq %rbp, %rsp")
         if reports.enabled then
-            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4)
+            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4, vector_upper(c))
         else
             try ins(c, "ud2")
         end if
