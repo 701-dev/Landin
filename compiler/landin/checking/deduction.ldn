@@ -403,6 +403,9 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 mut selected: selection = w.selections[w.count[calls]]
                 selected.deduction = env.actuals
                 w.selections[w.count[calls]] = selected
+            else
+                --  Record discovery without creating a live call edge.
+                w.rows[key].discovery_job = chosen
             end if
         end if
         inc phase

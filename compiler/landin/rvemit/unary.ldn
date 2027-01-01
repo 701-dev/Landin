@@ -28,29 +28,28 @@ range_edge: (c: context, wide: bool, sign: bool, upper: bool, bound: u128) -> no
     if sign then
         op = "blt"
     end if
-    stop: []u8 = try trap(c)
     if wide then
         next: []u8 = try fresh(c)
         try immediate(c, 12, bound)
         try immediate(c, 13, bound >> 32)
         if upper then
-            try branch(c, op, "x13, x11", stop)
+            try branch(c, op, "x13, x11", try trap(c))
         else
-            try branch(c, op, "x11, x13", stop)
+            try branch(c, op, "x11, x13", try trap(c))
         end if
         try binary(c, "bne", "x11, x13", next)
         if upper then
-            try branch(c, "bltu", "x12, x10", stop)
+            try branch(c, "bltu", "x12, x10", try trap(c))
         else
-            try branch(c, "bltu", "x10, x12", stop)
+            try branch(c, "bltu", "x10, x12", try trap(c))
         end if
         try raw(c, try cat(c, next, ":"))
     else
         try immediate(c, 6, bound)
         if upper then
-            try branch(c, op, "x6, x5", stop)
+            try branch(c, op, "x6, x5", try trap(c))
         else
-            try branch(c, op, "x5, x6", stop)
+            try branch(c, op, "x5, x6", try trap(c))
         end if
     end if
 end range_edge

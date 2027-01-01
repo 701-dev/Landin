@@ -1,0 +1,162 @@
+import compiler/landin/verifier
+import compiler/landin/checking
+import compiler/landin/debug
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A double word begins on an even register pair. Once an argument
+--  spills, all remaining carriers occupy the outgoing area below a7.
+bank: type = struct
+    next: usize
+    words: usize
+    bytes: usize
+end bank
+
+carrier: (inout b: bank, wide: bool) -> (reg: usize, offset: usize) =
+    if wide then b.next = (b.next + 1) / 2 * 2 end if
+    reg = b.next
+    offset = 0
+    width: usize = if wide then 2 else 1 end if
+    if reg < 6 then
+        b.next += width
+        b.words = b.next
+    else
+        if wide then b.bytes = (b.bytes + 7) / 8 * 8 end if
+        offset = b.bytes
+        b.bytes += 4 * width
+    end if
+end carrier
+
+parameters: (p: emission) -> none ! syntax.no_room =
+    o := p.h.o
+    r := p.plan.r
+    if r.c_abi <> 0 then
+        try c_entry(p)
+        return
+    end if
+    mut b: bank = zeroed
+    for i in usize(1)..r.parameters do
+        slot := lowering.parameter(p.h.t, r, i)
+        cell := p.h.t.slots[r.slot_base + slot - 1]
+        wide := frames.target_size(p.plan, cell.kind) == 8
+        (reg, offset) := carrier(b, wide)
+        if reg < 6 then
+            if wide then
+                try line(o, "mv x5, ", registers[reg], "")
+                try line(o, "mv x27, ", registers[reg + 1], "")
+            else try line(o, "mv x6, ", registers[reg], "") end if
+        else
+            try hosted.append(o, "mv x6, x8\n")
+            try advance(o, "x6", offset)
+            if wide then try hosted.append(o, "lw x27, 4(x6)\nlw x5, 0(x6)\n")
+            else try hosted.append(o, "lw x6, 0(x6)\n") end if
+        end if
+        aggregate := cell.kind == checking.nominal or cell.kind == checking.fixed_array
+        if not aggregate then try save(p, r.values + slot, if wide then "x5" else "x6" end if) end if
+        if aggregate or cell.home <> 0 then try aggregate_parameter(p, slot, cell.home) end if
+    end for
+end parameters
+
+invoke: (p: emission, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    h := p.h
+    return when try c_call(p, id, v)
+    args := h.t.operands[v.start..<v.start + v.count]
+    start: usize = if v.op == 67 then 1 else 0 end if
+    mut b: bank = zeroed
+    for i in start..<v.count do
+        wide := p.plan.values[args[i] - 1].size == 8
+        (reg, offset) := carrier(b, wide)
+        if reg < 6 then
+            try load(p, args[i], registers[reg])
+        else
+            try load(p, args[i], "x5")
+            mut base: []u8 = "sp"
+            mut disp := offset
+            if offset > 2040 then
+                try hosted.append(h.o, "mv x6, sp\n")
+                try advance(h.o, "x6", offset)
+                base = "x6"
+                disp = 0
+            end if
+            try memory_word(h.o, true, 4, "x5", base, disp, false)
+            if wide then try memory_word(h.o, true, 4, "x27", base, disp + 4, false) end if
+        end if
+    end for
+    try call_window(p, v, b)
+    if v.extra <> 0 then try save(p, p.plan.r.values + v.extra, "x31") end if
+    if p.plan.values[id - 1].size <> 0 then try save(p, id, "x10") end if
+end invoke
+
+call_window: (p: emission, v: lowering.instruction, b: bank) -> none ! syntax.no_room =
+    h := p.h
+    area := (b.bytes + 15) / 16 * 16
+    if area > p.used[2] then p.used[2] = area end if
+    if v.op == 67 then
+        try load(p, h.t.operands[v.start], "x30")
+        try amount(h.o, "jalr ra, 0(x30), ", b.words)
+    else
+        try hosted.append(h.o, "call ")
+        try hosted.append(h.o, hosted.name(h, usize(v.payload)))
+        try amount(h.o, ", ", b.words)
+    end if
+end call_window
+
+leave: (p: emission, d: debug.context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    r := p.plan.r
+    h := p.h
+    if v.op == 79 then
+        try load(p, h.t.operands[v.start], "x31")
+    else
+        if r.c_abi <> 0 then try c_result(p, v)
+        elsif r.kind == checking.nominal or r.kind == checking.fixed_array then
+            try load(p, r.values + lowering.parameter(h.t, r, 1), "x5")
+            try frame_address(h.o, "x6", p.plan.slots[r.result - 1].offset)
+            try transfer(p, try frames.slot_bytes(p.plan, r.result), true, false)
+        elsif v.count > 0 then
+            try load(p, h.t.operands[v.start], "x10")
+        end if
+        try hosted.append(h.o, "li x31, 0\n")
+    end if
+    try debug.mark(d, h.o, "epilogue", p.item, id)
+    if p.shared then
+        try hosted.append(h.o, "j ")
+        try label(h, p.item, 1, "_exit")
+    else try hosted.append(h.o, "landin.leave\n") end if
+end leave
+
+--  An erased receiver carries a pointer to its table in word two.
+--  Parent cells follow all of the current table's function entries.
+evidence: (p: emission, v: lowering.instruction) -> none ! syntax.no_room =
+    h := p.h
+    if v.op == 62 then
+        try hosted.append(h.o, "la x5, ")
+        try hosted.append(h.o, hosted.word(h, h.prefix))
+        try amount(h.o, "landin_evidence_", usize(v.payload))
+        return
+    end if
+    operand := h.t.operands[v.start]
+    if v.op == 64 then
+        projection := h.t.values[p.plan.r.value_base + operand - 1]
+        try load(p, h.t.operands[projection.start], "x5")
+    else
+        try load(p, operand, "x5")
+        source := verifier.calls_witness(h.w, h.t, v.payload)
+        mut index := v.extra
+        if v.op == 65 then
+            table := h.w.evidence[source]
+            index += table.entries
+            mut parents: [256]usize = zeroed
+            n := (lowering.ancestors(h.w, table.concept_id, parents[0..<256], 0) else begin fail syntax.no_room end)
+            for key in parents[0..<n] do
+                parent := checking.find_table(h.w, key, table.represented)
+                index += h.w.evidence[parent].entries
+            end for
+        elsif h.t.witnesses[source].pair_id == usize(v.payload) then
+            try hosted.append(h.o, "lw x5, 4(x5)\n")
+        end if
+        try advance(h.o, "x5", (index + 1) * 4)
+    end if
+    try hosted.append(h.o, "lw x5, 0(x5)\n")
+end evidence

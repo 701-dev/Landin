@@ -275,6 +275,7 @@ def native(exe, out):
     shutil.copy2(exe, fixture / BIN)
     require(digest(exe) == digest(fixture / BIN), exe)
     fixtures = ['positive/binding-inferred', 'negative/r491-match-extra-paren',
+                'negative/inout-field-beside-a-view-of-its-binding',
                 'runtime/add-exits-with-its-sum', 'abi/link-symbol-exports',
                 'abi/auxiliary-from-c', 'abi/r670-noreturn']
     home = os.environ.get('LANDIN_GNAT_HOME') or Path(shutil.which('gnat')).parents[1]

@@ -234,12 +234,18 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
         end for
         if not rv and not xt then try hosted.append(out, "\n") end if
     end if
+    usage := rvemit.stack_usage(h)
     if entry_id <> 0 then
         temp.used[0] = 0
+        if (xt or rv) and usage == 2 then
+            try hosted.append(temp, hosted.word(h, h.prefix))
+            try hosted.append(temp, "landin_stack_limit")
+            f.limit_cell = temp.bytes[0..<temp.used[0]]
+        end if
         try firmware.startup(f)
         try hosted.append(out, "\n")
     end if
-    measure := handler <> 0 and prepares_stack(t)
+    measure := handler <> 0 and usage == 2
     mut measured: handler_frames = zeroed
     if rv then
         mut near := true
@@ -254,12 +260,13 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
             continue when live[i - 1] == 0 or item.blocks == 0 or item.datum <> 0
             stage := item.declaration <> 0 and w.store.items[checking.declared(w, item.declaration) - 1].boot <> 0
             if stage then try firmware.stage_start(f) end if
-            frame := try xtensa.routine_with_handler(d, i, serial, handler, codes)
+            frame := try xtensa.emit_routine(d, i, serial, handler, codes, usage == 2, objective)
             measured.sizes[i - 1] = frame
             if frame <> 0 then measured.depths[i - 1] = frame + 16 end if
             if stage then try firmware.stage_end(f) end if
         end for
         try machine_data(h)
+        if usage <> 0 then try xtensa.stack_helpers(h) end if
     else
         try cortex_routines(h, d, f, sections, live, nodes, objective, modules.same(level, "armv8-m.main"), handler, codes, host.errors, measured)
     end if
@@ -284,7 +291,10 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
     mut side: [1048576]u8 = zeroed
     mut path: [8192]u8 = zeroed
     mut lengths: [2]usize = zeroed
-    if r.plan.debug then
+    callers := w.caller_fills[1..<lenof w.caller_fills]
+    mut filled: usize = 0
+    while filled < lenof callers and callers[filled] <> 0 do inc filled end while
+    if r.plan.debug or filled > 0 then
         mut names_of: [source_capacity][]u8 = [of ""]
         mut hashes: [source_capacity]build_reports.digest = zeroed
         for i in usize(0)..<lenof w.slots do
@@ -294,7 +304,7 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
             logical: names_of[0..<lenof w.slots], cache: hashes[0..<lenof hashes])
         doc: hosted.output = (bytes: side[0..<lenof side], used: lengths[0..<1])
         name: hosted.output = (bytes: path[0..<lenof path], used: lengths[1..<2])
-        plan.identity = try build_reports.create_map_with_description(plan, sources_of, [], false, scratch, out, doc, [additional])
+        plan.identity = try build_reports.create_map_with_description(plan, sources_of, callers[0..<filled], false, scratch, out, doc, [additional])
         try hosted.append(name, plan.output)
         try hosted.append(name, ".sources.json")
     end if

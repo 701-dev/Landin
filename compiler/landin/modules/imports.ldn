@@ -164,7 +164,11 @@ discover: (fs: host, names: scanning.table, facts: target, g: graph, store: synt
         next: []u8 = try scanning.spelling(names, second)
         word: []u8 = try scanning.spelling(names, path)
         builtin: bool = among(word, "landin/compiler landin/assembler landin/linker")
-        if builtin then
+        if main.snapshot <> 0 and (builtin or not permitted(facts, head, next, depth)) then
+            --  Named files defer builtin and availability diagnostics
+            --  to configuration. A missing root ends loading first.
+            g.nodes[t.start + id - 1].import_error = if builtin then 203 else 15 end if
+        elsif builtin then
             try complain(g, 203, t.source, item)
         elsif main.snapshot <> 0 and among(word, "compiler assembler linker") then
             --  Named files use the implicit toolchain bindings without a module edge.

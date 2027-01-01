@@ -1,4 +1,4 @@
-"""Compare verified Xtensa assembly, linked boot and RAM images and execution."""
+"""Compare Xtensa driver products or verified assembly, linked images and execution."""
 import argparse
 import json
 from pathlib import Path
@@ -219,12 +219,73 @@ def cases(output, refine, selectors, writers, images, tools):
                             True, objective, True, arithmetic=SIGNED)
 
 
+def driver_requests():
+    import stack_reports_cases as stack
+    from driver_cases import cases as driver_cases, source
+
+    common = [f'--library={ROOT}', '--target=xtensa', 'main.ldn']
+    check = ['check', *common]
+    compile_asm = ['compile', *common, '--emit=asm', '-o', 'product']
+    setup = 'compiler.stack_prepare(memory[0..<2048], fibre, 3)'
+    large = stack.LARGE.replace('512', '1024')
+    deep = stack.HANDLER.replace('BODY', '    deep()').replace(
+        'public panic_handler', 'deep: () -> none =\n' + large + '\nend deep\npublic panic_handler')
+    for name, program in [('deep', deep), ('recursive', stack.HANDLER.replace('BODY', stack.RECURSIVE))]:
+        for flags in (check, compile_asm):
+            yield name + '-' + flags[0], [*flags, '--optimize=none'], program.replace('SETUP', setup).encode(), 1
+    yield 'prepared', check, source('runtime/stack-exhausted-reaches-the-handler'), 0
+    clobber = source('runtime/assembly-saved-registers').split(b'public main:')[0]
+    fixed = stack.HANDLER.replace('BODY', stack.SMALL).replace('SETUP', '0').replace(
+        'seen = i32(argument)', 'seen = i32(clobber(u64(argument)))').encode()
+    fixed = fixed.replace(b'fibre: (', clobber + b'\nfibre: (')
+    yield 'fixed', compile_asm, fixed, 0
+    yield 'reserved', check, fixed.replace(b'at a10', b'at a7'), 1
+    for name, args, data, status in driver_cases():
+        if name in ('xtensa-late-entry', 'xtensa-panic-none', 'xtensa-panic-size', 'xtensa-panic-speed'):
+            yield name, args, data, status
+        if name == 'xtensa-mixed':
+            yield 'import', args, b'import core/panic\n' + data, status
+    peer = ROOT / 'compiler/tests/fixtures/abi/xtensa-c-peer/program.ldn'
+    yield 'c-window', compile_asm, peer.read_bytes(), 0
+    for fixture in ('assembly-operands', 'aggregate-results-across-early-exits',
+                    'multi-result-field-element-store', 'u64-register-pairs',
+                    'wrapping-add-and-subtract-cross-the-boundaries', 'defer-cleanups-follow-control-edges'):
+        flags = [*compile_asm, '--debug=lines'] if fixture.startswith('defer-') else compile_asm
+        yield fixture, flags, source('runtime/' + fixture), 0
+
+
+def compare_driver(args):
+    from whole_cases import capture, require
+
+    for name, flags, data, status in driver_requests():
+        folder = args.output.resolve() / name
+        folder.mkdir(parents=True)
+        reference = capture(folder, 'ada', args.refine.resolve(), flags, data)
+        require(reference['status'] == status, (name, (folder / 'ada/stderr').read_text()))
+        if status == 1:
+            code = 'L0330' if name == 'reserved' else 'L0508'
+            require(code in (folder / 'ada/stderr').read_text(), name)
+        for label, exe in [('landin', args.landin), ('collisions', args.collisions)]:
+            if exe is not None:
+                actual = capture(folder, label, exe.resolve(), flags, data)
+                require(actual == reference, (name, label, folder))
+        print(name, 'matched', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("refine", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--tools", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--tools", type=Path)
+    mode.add_argument("--landin", type=Path, help="compare native driver products and refusals")
+    parser.add_argument("--collisions", type=Path, help="also check a forced-collision driver")
     args = parser.parse_args()
+    if args.landin:
+        compare_driver(args)
+        return
+    if args.collisions:
+        parser.error("--collisions requires --landin")
     output, refine = args.output.resolve(), args.refine.resolve()
     output.mkdir(parents=True)
     tools = Tools(args.tools)

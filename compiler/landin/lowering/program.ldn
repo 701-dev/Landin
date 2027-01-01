@@ -316,6 +316,7 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
     end while
     try inst_tables(w, t)
     try scan_live(w, t, false)
+    if w.count[0] == 0 then try checking.handler_contract(w) end if
     fail unsupported when w.count[0] <> 0
     try wide_register(w, t)
     try scan_live(w, t, true)
@@ -369,14 +370,15 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
     end while
 end build_with_entry
 
---  Constraints materialize their providers before the constrained
---  instance is entered. Body discovery then follows the instance view.
+--  The checker has already ordered ranked instances and their
+--  providers. Only follow constraints here for unranked instances,
+--  where the instance view supplies the fallback discovery order.
 instance_tree: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
     return when t.live_jobs[job] >= 3 or t.live_jobs[job] == 0 or w.work[job].arity == 0
     t.live_jobs[job] = 3
     task: checking.instance = w.work[job]
     mut i: usize = 0
-    while i < task.hidden do
+    while task.discovery == 0 and i < task.hidden do
         try instance_providers(w, t, w.cells[task.evidence + i].id, 0)
         inc i
     end while

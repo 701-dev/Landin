@@ -214,6 +214,16 @@ public configure: (r: request) -> none ! syntax.no_room | syntax.invalid_tree | 
     return when n.errors <> 0
     n.stage = 1
     r.g.used[0] = n
+    for t in r.store.trees[0..<n.files] do
+        for i in usize(1)..t.imports do
+            id := try syntax.slot(r.store, t, t.nodes, i)
+            code := r.g.nodes[t.start + id - 1].import_error
+            if code <> 0 then
+                try complain(r.g, code, t.source, try syntax.element(r.store, t, id))
+            end if
+        end for
+    end for
+    return when r.g.used[0].errors <> 0
     mut phase: usize = 0
     while phase < 2 do
         mut source: usize = 1

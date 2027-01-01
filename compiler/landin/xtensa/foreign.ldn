@@ -1,0 +1,211 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Windowed ILP32 never splits a record across registers and the
+--  stack. Results up to four words come back in the register window.
+c_part: type = struct
+    kind: usize
+    bytes: usize
+    reg: usize
+    offset: usize
+end c_part
+
+c_place: (inout b: bank, kind: usize, bytes: usize, alignment: usize) -> (part: c_part) =
+    if alignment >= 8 then b.next = (b.next + 1) / 2 * 2 end if
+    width := (bytes + 3) / 4
+    part = (kind: kind, bytes: bytes, reg: b.next, offset: 0)
+    if b.bytes == 0 and b.next + width <= 6 then
+        b.next += width
+    else
+        part.reg = 6
+        part.offset = (b.bytes + alignment - 1) / alignment * alignment
+        b.bytes = part.offset + width * 4
+    end if
+    b.words = b.next
+end c_place
+
+--  A record can be byte aligned. Pack and unpack at its actual byte
+--  extent so the last word never touches neighbouring storage.
+record_words: (o: hosted.output, part: c_part, incoming: bool) -> none ! syntax.no_room =
+    for i in usize(0)..<part.bytes do
+        reg := registers[part.reg + i / 4]
+        if incoming then
+            try hosted.append(o, "srli x7, ")
+            try hosted.append(o, reg)
+            try amount(o, ", ", i % 4 * 8)
+            try memory_word(o, true, 1, "x7", "x29", i, false)
+        elsif i % 4 == 0 then
+            try memory_word(o, false, 1, reg, "x29", i, false)
+        else
+            try memory_word(o, false, 1, "x7", "x29", i, false)
+            try amount(o, "slli x7, x7, ", i % 4 * 8)
+            try hosted.append(o, "or ")
+            try hosted.append(o, reg)
+            try line(o, ", ", reg, ", x7")
+        end if
+    end for
+end record_words
+
+c_extend: (o: hosted.output, kind: usize, reg: []u8) -> none ! syntax.no_room =
+    if kind == 11 or kind == 12 then try extend(o, kind, reg, reg) end if
+end c_extend
+
+c_entry: (p: emission) -> none ! syntax.no_room =
+    r := p.plan.r
+    o := p.h.o
+    mut b: bank = zeroed
+    for i in usize(1)..r.parameters do
+        slot := lowering.parameter(p.h.t, r, i)
+        dest := r.values + slot
+        if i == 1 and r.kind == checking.nominal then
+            if try frames.slot_bytes(p.plan, r.result) > 16 then
+                try hosted.append(o, "mv x5, x10\n")
+                b.next = 1
+            else try frame_address(o, "x5", p.plan.slots[r.result - 1].offset) end if
+            try save(p, dest, "x5")
+            continue
+        end if
+        kind := p.h.t.slots[r.slot_base + slot - 1].kind
+        bytes := try frames.slot_bytes(p.plan, slot)
+        part := c_place(b, kind, bytes, try frames.slot_alignment(p.plan, slot))
+        if part.reg == 6 then
+            try hosted.append(o, "mv x6, x8\n")
+            try advance(o, "x6", part.offset)
+            if kind == checking.nominal then
+                try frame_address(o, "x5", p.plan.slots[slot - 1].offset)
+                try transfer(p, bytes, true, false)
+            else
+                try memory(o, false, bytes, "x5", "x6")
+                try save(p, dest, "x5")
+            end if
+        elsif kind == checking.nominal then
+            try frame_address(o, "x29", p.plan.slots[slot - 1].offset)
+            try record_words(o, part, true)
+        else try save(p, dest, registers[part.reg]) end if
+    end for
+end c_entry
+
+c_result: (p: emission, v: lowering.instruction) -> none ! syntax.no_room =
+    r := p.plan.r
+    o := p.h.o
+    if r.kind == checking.nominal then
+        bytes := try frames.slot_bytes(p.plan, r.result)
+        if bytes > 16 then
+            try load(p, r.values + lowering.parameter(p.h.t, r, 1), "x5")
+            try hosted.append(o, "mv x10, x5\n")
+            try frame_address(o, "x6", p.plan.slots[r.result - 1].offset)
+            try transfer(p, bytes, true, false)
+        else
+            try frame_address(o, "x29", p.plan.slots[r.result - 1].offset)
+            try record_words(o, (kind: r.kind, bytes: bytes, reg: 0, offset: 0), false)
+        end if
+    elsif v.count > 0 then
+        try load(p, p.h.t.operands[v.start], "x10")
+        try c_extend(o, r.kind, "x10")
+    end if
+end c_result
+
+c_argument: (p: emission, part: c_part, value: usize) -> none ! syntax.no_room =
+    o := p.h.o
+    if part.reg == 6 then
+        if part.kind == checking.nominal then
+            try load(p, value, "x6")
+            try hosted.append(o, "mv x5, sp\n")
+            try advance(o, "x5", part.offset)
+            try transfer(p, part.bytes, true, false)
+        else
+            try load(p, value, "x5")
+            try c_extend(o, part.kind, "x5")
+            try hosted.append(o, "mv x6, sp\n")
+            try advance(o, "x6", part.offset)
+            try hosted.append(o, "sw x5, 0(x6)\n")
+            if part.bytes == 8 then try hosted.append(o, "sw x27, 4(x6)\n") end if
+        end if
+    elsif part.kind == checking.nominal then
+        try load(p, value, "x29")
+        try record_words(o, part, false)
+    else
+        try load(p, value, registers[part.reg])
+        try c_extend(o, part.kind, registers[part.reg])
+    end if
+end c_argument
+
+--  A direct call uses its instantiation's declaration. Indirect calls
+--  carry the callable type whose parameters describe the C window.
+c_call: (p: emission, id: usize, v: lowering.instruction) -> (handled: bool) ! syntax.no_room =
+    handled = false
+    h := p.h
+    mut sig: usize = 0
+    mut job: usize = 0
+    mut key: usize = 0
+    mut index := v.start
+    if v.op == 67 then
+        sig = usize(v.payload)
+        return when sig == 0
+        key = checking.signature_node(h.w, sig)
+        inc index
+    else
+        callee := h.t.items[usize(v.payload) - 1]
+        return when callee.c_abi == 0 or callee.job == 0
+        job = callee.job
+        key = h.w.work[job].routine
+    end if
+    proto := checking.node(h.w, key)
+    return when proto.c_abi == 0
+    handled = true
+    mut b: bank = zeroed
+    results := checking.child(h.w, key, 1)
+    mut answer: c_part = zeroed
+    mut address: usize = 0
+    if results <> 0 and h.w.store.items[results - 1].slots > 0 then
+        shape := signature_type(h, sig, job, checking.child(h.w, results, 1))
+        if h.w.rows[shape].kind == checking.nominal then
+            answer.kind = checking.nominal
+            extent := try optimization.extent(h.w, shape)
+            answer.bytes = usize(extent.size)
+            address = h.t.operands[index]
+            inc index
+            if answer.bytes > 16 then
+                try load(p, address, "x10")
+                b.next = 1
+                b.words = 1
+            end if
+        end if
+    end if
+    for i in checking.first_parameter(proto)..proto.slots do
+        node := checking.child(h.w, key, i)
+        continue when h.w.store.items[node - 1].kind <> syntax.k_parameter
+        shape := signature_type(h, sig, job, node)
+        kind := h.w.rows[shape].kind
+        mut bytes := frames.target_size(p.plan, kind)
+        mut alignment: usize = if bytes == 8 then 8 else 4 end if
+        if kind == checking.nominal then
+            extent := try optimization.extent(h.w, shape)
+            bytes = usize(extent.size)
+            alignment = extent.alignment
+        end if
+        part := c_place(b, kind, bytes, alignment)
+        try c_argument(p, part, h.t.operands[index])
+        inc index
+    end for
+    try call_window(p, v, b)
+    if address <> 0 then
+        if answer.bytes <= 16 then
+            try load(p, address, "x29")
+            try record_words(h.o, answer, true)
+        end if
+    elsif p.plan.values[id - 1].size <> 0 then try save(p, id, "x10") end if
+end c_call
+
+signature_type: (h: hosted.context, sig: usize, job: usize, node: usize) -> (shape: usize) =
+    if sig == 0 then
+        shape = h.w.rows[lowering.inst_view_key(h.w, h.t, job, node)].identity
+    else
+        shape = checking.signature_part(h.w, sig, node)
+    end if
+    shape = lowering.inst_view_key(h.w, h.t, job, shape)
+end signature_type

@@ -1,0 +1,133 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/syntax
+import compiler/landin/xtmachine
+
+--  A block can clobber any ordinary register, so the entire routine
+--  uses the fixed logical bank. Select as we go so branch expansion
+--  draws its labels before the following instruction draws its own.
+flush: (p: emission) -> none ! syntax.no_room =
+    return when not p.assembly
+    o := p.h.o
+    c: xtmachine.context = (o: p.native, serial: p.serial, mode: xtmachine.full, frame: u64(p.extent + 240), far: true)
+    empty: xtmachine.step = (places: [], folded: 0, amount: 0, compared: "")
+    mut i := p.used[3]
+    while i < o.used[0] do
+        start := i
+        while i < o.used[0] and o.bytes[i] <> 10 do inc i end while
+        text := o.bytes[start..<i]
+        if lenof text > 0 and (text[0] == 9 or text[0] == 46) then
+            try line(p.native, text, "", "")
+        else
+            xtmachine.select_word(c, text, empty) else begin fail syntax.no_room end
+        end if
+        inc i
+    end while
+    o.used[0] = p.used[3]
+end flush
+
+physical: [14]usize = [0, 8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 14, 15]
+
+--  Literal register names and fixed operands reserve their registers
+--  before the first general operand. Placeholders are not literals.
+public asm_registers: (h: hosted.context, text: []u8, parts: []lowering.ops_operand, chosen: []mut usize) -> none ! syntax.no_room =
+    mut held: [14]bool = zeroed
+    mut i: usize = 0
+    while i < lenof text do
+        if text[i] == 35 then
+            while i < lenof text and text[i] <> 10 do inc i end while
+        elsif text[i] == 123 and i + 1 < lenof text and text[i + 1] == 123 then
+            i += 2
+        elsif text[i] == 123 then
+            while i < lenof text and text[i] <> 125 do inc i end while
+        elsif checking.asm_word(text[i]) then
+            first := i
+            while i < lenof text and checking.asm_word(text[i]) do inc i end while
+            if i - first <= 3 then
+                mut name: [3]u8 = zeroed
+                for j in first..<i do name[j - first] = text[j] end for
+                if name[0] == 65 then name[0] = 97 end if
+                held[checking.xtensa_register(name[0..<i - first])] = true
+            end if
+        else inc i end if
+    end while
+    fail syntax.no_room when lenof parts > lenof chosen
+    for j in usize(0)..<lenof parts do
+        continue when parts[j].register == 0
+        id := checking.xtensa_register(hosted.word(h, parts[j].register))
+        fail syntax.no_room when id == 0
+        chosen[j] = physical[id]
+        held[id] = true
+    end for
+    mut next: usize = 1
+    for j in usize(0)..<lenof parts do
+        continue when chosen[j] <> 0
+        while next <= 6 and held[next] do inc next end while
+        fail syntax.no_room when next > 6
+        chosen[j] = physical[next]
+        inc next
+    end for
+end asm_registers
+
+substitute: (p: emission, text: []u8, parts: []lowering.ops_operand, chosen: []usize) -> none ! syntax.no_room =
+    mut i: usize = 0
+    while i < lenof text do
+        ch := text[i]
+        inc i
+        if (ch == 123 or ch == 125) and i < lenof text and text[i] == ch then
+            inc i
+            try hosted.append(p.native, text[i - 1..<i])
+        elsif ch == 123 then
+            first := i
+            while i < lenof text and text[i] <> 125 do inc i end while
+            mut j: usize = 0
+            while j < lenof parts and not modules.same(hosted.word(p.h, parts[j].name), text[first..<i]) do inc j end while
+            fail syntax.no_room when j == lenof parts
+            try hosted.append(p.native, "a")
+            try hosted.decimal(p.native, u128(chosen[j]))
+            inc i
+        else try hosted.append(p.native, text[i - 1..<i]) end if
+    end while
+    try hosted.append(p.native, "\n")
+end substitute
+
+--  Address formation uses a8 through a11. Stage all inputs before
+--  loading any register, snapshot every output before storing a slot.
+assembly_block: (p: emission, v: lowering.instruction) -> none ! syntax.no_room =
+    h := p.h
+    parts := h.t.assembly_parts[v.extra..<v.extra + v.assembly_count]
+    text := hosted.word(h, usize(v.payload))
+    mut chosen: [256]usize = zeroed
+    try asm_registers(h, text, parts, chosen)
+    mut arg := v.start
+    for i in usize(0)..<lenof parts do
+        part := parts[i]
+        continue when part.direction == 1 or part.direction == 3
+        try load(p, h.t.operands[arg], "x5")
+        inc arg
+        if signed_kind(part.kind) and word_width(part.kind) < 4 then try extend(h.o, part.kind, "x5", "x5") end if
+        try amount(h.o, "\tl32i a8, a7, 20\n\ts32i a8, a7, ", 128 + chosen[i] * 4)
+    end for
+    for i in usize(0)..<lenof parts do
+        continue when parts[i].direction == 1 or parts[i].direction == 3
+        try hosted.append(h.o, "\tl32i a")
+        try hosted.decimal(h.o, u128(chosen[i]))
+        try amount(h.o, ", a7, ", 128 + chosen[i] * 4)
+    end for
+    try flush(p)
+    try substitute(p, text, parts, chosen)
+    for i in usize(0)..<lenof parts do
+        continue when parts[i].output == 0
+        try hosted.append(h.o, "\ts32i a")
+        try hosted.decimal(h.o, u128(chosen[i]))
+        try amount(h.o, ", a7, ", 128 + chosen[i] * 4)
+    end for
+    for i in usize(0)..<lenof parts do
+        continue when parts[i].output == 0
+        try amount(h.o, "\tl32i a8, a7, ", 128 + chosen[i] * 4)
+        try hosted.append(h.o, "\ts32i a8, a7, 20\n")
+        try save(p, p.plan.r.values + parts[i].output, "x5")
+    end for
+end assembly_block

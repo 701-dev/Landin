@@ -49,6 +49,7 @@ end file
 public state: type = struct
     target: usize
     inactive: usize
+    import_error: usize
     fact: usize
     directive: usize
     assertion: usize

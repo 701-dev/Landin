@@ -1288,7 +1288,7 @@ sh_assign: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room | uns
         try sh_copy(b, key, temp, into, id)
     --  Treat a distinct conversion like other calls for placement.
     --  Only a frame destination can receive the stored result directly.
-    elsif w.rows[rhs].distinct_cast <> 0 or k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block or ((k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_try_expression) and not sh_constructor(w, rhs)) then
+    elsif w.rows[rhs].distinct_cast <> 0 or k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block or ((k == syntax.k_call or (k == syntax.k_labeled_application and kind <> checking.fixed_array) or k == syntax.k_try_expression) and not sh_constructor(w, rhs)) then
         if into.mode == sh_frame and k <> syntax.k_if_statement and k <> syntax.k_match_statement and k <> syntax.k_bare_block then
             try sh_into(b, rhs, scope, id, into)
             return
@@ -1383,7 +1383,8 @@ keeps_view: (w: checking.table, key: usize, raw: usize, arg: usize, ordinal: usi
         --  calls. Keep the snapshot if the signature is unavailable.
         yes = true
         --  A dispatched operation can also have an implicit receiver.
-        return when w.store.items[checking.child(w, key, 1) - 1].kind <> syntax.k_name_reference
+        head := checking.child(w, key, 1)
+        return when w.store.items[head - 1].kind == syntax.k_member_selection and type_at(w, checking.child(w, head, 1)) == checking.erased_type
         sig := ops_signature(w, key) else (e)
             _ = e
             return

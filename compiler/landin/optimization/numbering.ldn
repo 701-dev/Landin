@@ -196,6 +196,12 @@ local_number: (b: local_body, id: usize, v: lowering.instruction) -> (same: usiz
     op: usize = v.op
     literal: bool = local_constant(b, id)
     return when not literal and (op < 5 or op > 7) and (op < 9 or op > 12) and (op < 33 or op > 58) and op <> 69 and op <> 74
+    --  A slice address with a record element owns a fresh run of
+    --  fields. Distinct runs do not have the same IR descriptor.
+    if op == 7 and v.shape <> 0 then
+        element := b.w.rows[v.shape]
+        return when element.kind == checking.nominal and checking.target_result_count(b.w, element) <> 0
+    end if
     return when v.assembly_count <> 0 or v.base <> 0 or v.from_base <> 0 or v.path <> 0 or v.from_path <> 0 or v.below <> 0
     return when v.mode == 2 and b.slots[v.root - 1].exposed
     return when v.from_mode == 2 and b.slots[v.from_root - 1].exposed

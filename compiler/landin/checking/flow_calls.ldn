@@ -256,11 +256,13 @@ flow_call: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! 
             while i <= w.store.items[returns - 1].slots do
                 part: usize = child(w, returns, i)
                 mut refs: usize = try call_origins(w, part, ordered, e.state)
+                first := w.facts[0].next + 1
                 while refs > 1 do
                     f: fact = w.facts[refs]
                     e.value = try push_field(w, e.value, f.tag, 0, f.source, reference_site(f), w.store.items[part - 1].name)
                     refs = f.next
                 end while
+                restore_order(w, first)
                 inc i
             end while
         elsif carries(w, w.rows[key].typed, false, 0) then

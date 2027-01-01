@@ -136,7 +136,18 @@ check_callbacks: (w: table, files: usize) -> none ! syntax.no_room =
     for i in usize(1)..lenof w.declarations do
         if w.declarations[i - 1].sort == 2 then
             key := declared(w, i)
-            if template(w, key) then try validate_template(w, key) end if
+            if template(w, key) then
+                try validate_template(w, key)
+                --  Symbolic C records need target support before any
+                --  substitution, even if no field is known to be invalid.
+                body := child(w, key, 1)
+                n := node(w, body)
+                if w.target.abi == 0 and w.rows[key].invalid == 0 and n.kind == syntax.k_struct_body
+                  and (n.policy == 1 or n.policy == 3) then
+                    try report(w, 346, body, key, true, false)
+                    w.rows[key].invalid = 1
+                end if
+            end if
         end if
     end for
     mut source: usize = 1
@@ -259,6 +270,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         end if
         if item.kind == syntax.k_function_declaration then
             try routine_storage(w, p)
+            if w.rows[w.rows[p].identity].progress == 3 then valid = false end if
         elsif not try unique_part(w, key, first, i) then
             valid = false
         end if
@@ -309,6 +321,8 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         end if
     end if
     return when item.c_abi == 0
+    --  An unavailable layout already explains why the signature cannot be formed.
+    return when not valid and w.target.abi == 0
     --  The primary span is the whole signature. Pick the first
     --  incompatible part in the same order as Validate_C_Signature.
     mut blame: usize = faults
@@ -332,6 +346,12 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
     end if
     if blame <> 0 then
         try report(w, 346, key, blame, false, false)
+        valid = false
+    --  Only returning, bodyless platform imports may use the C spelling
+    --  without a C ABI. Linkage checks the decoded name and prototype.
+    elsif w.target.abi == 0 and (w.target.hosted == 0 or item.kind <> syntax.k_function_declaration
+      or item.external == 0 or (results <> 0 and count == 0)) then
+        try report(w, 346, key, key, false, true)
         valid = false
     elsif valid and item.variadic <> 0 and (not modules.c_variadic_calls(w.names, w.target) or first > item.slots or (item.kind == syntax.k_function_declaration and item.external == 0)) then
         try report(w, 346, key, key, false, true)

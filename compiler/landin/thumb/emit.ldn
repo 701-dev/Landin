@@ -150,16 +150,18 @@ epilogue: (c: context) -> none ! syntax.no_room =
     try cfi(c, ".cfi_remember_state")
     try save_high(c, false)
     try save_bank(c, false)
+    if scrub(c) then return when try clear_frame(c) end if
     if c.layout.leaf then
         if c.layout.homes > 508 then
             try immediate(c, 2, c.layout.homes)
             try emit(c, "add sp, r2")
+            if scrub(c) then try emit(c, "movs r2, #0") end if
         elsif c.layout.homes > 0 then
             try binary(c, "add", "sp", try hash_num(c, c.layout.homes))
         end if
         try cfa(c, pushed(c))
         if c.layout.low <> 0 then
-            try unary(c, "pop", try low_list(c))
+            try restore_low(c)
         end if
         try low_cfi(c, true)
     else
@@ -178,7 +180,7 @@ epilogue: (c: context) -> none ! syntax.no_room =
         try cfi(c, ".cfi_restore r11")
         try emit(c, "add sp, #8")
         try cfa(c, 16 + c.layout.kept)
-        try emit(c, "pop {r4, r5, r6, r7}")
+        try restore_low(c)
         try low_cfi(c, true)
         if c.layout.kept <> 0 then
             try emit(c, "pop {r0, r1}")
@@ -234,7 +236,9 @@ compact: (c: context, start: usize) -> none =
     last: usize = o.used[0]
     o.used[0] = start
     mut pos: usize = start
-    mut skip: bool = false
+    mut opened: usize = 0
+    mut saved_at := start
+    mut saved_line: []u8 = ""
     mut previous: []u8 = ""
     while pos < last do
         mut stop: usize = pos
@@ -242,17 +246,22 @@ compact: (c: context, start: usize) -> none =
             inc stop
         end while
         line: []u8 = o.bytes[pos..<stop]
-        if c.state[recording] <> 0 and starts(line, "@~<") then
+        if c.state[recording] <> 0 and (starts(line, "@~<") or starts(line, "@~>")) then
             mut key: usize = 0
             mut i: usize = 3
             while i < lenof line do
                 key = key * 10 + usize(line[i]) - 48
                 inc i
             end while
-            skip = c.read[key - 1] == 0
-        elsif c.state[recording] <> 0 and starts(line, "@~>") then
-            skip = false
-        elsif not skip and not redundant_move(line, previous) then
+            if starts(line, "@~<") then
+                opened = key
+                saved_at = o.used[0]
+                saved_line = previous
+            elsif key <> 0 and key == opened and c.read[key - 1] == 0 then
+                o.used[0] = saved_at
+                previous = saved_line
+            end if
+        elsif not redundant_move(line, previous) then
             debug_line: bool = starts(line, "\t.loc ") or starts(line, "\t.cfi_")
             first: usize = o.used[0]
             branch_copy(o, pos, stop + 1)
@@ -339,6 +348,9 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         try enter(c, probe)
         mut block: usize = 0
         while i < c.plan.r.values do
+            --  Names retained by branches, literals and panic edges
+            --  outlive the instruction. Discard its other formatting.
+            c.h.names.scratch.used[0] = c.state[retained]
             id: usize = c.p.s.sequence[i]
             v: lowering.instruction = inst(c, id)
             if v.inside <> block then
@@ -399,6 +411,9 @@ attempt: (base: context, count: usize, staging: usize, area: usize, record: bool
     first: usize = c.h.o.used[0]
     serial: usize = c.serial[0]
     try body(c, true, record)
+    if scrub(c) and wide_result(c) and c.layout.homes > 0 then
+        c.state[used_low] = c.state[used_low] | 16
+    end if
     c.layout = cortex.finish(c.p, c.frame, staging, area, c.state[calls] == 0, u64(c.state[used_low]))
     c.h.o.used[0] = first
     c.serial[0] = serial
@@ -411,7 +426,7 @@ public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usi
 end routine
 
 public routine_in: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize, placed: bool, handler: usize, codes: []usize) -> (layout: cortex.frame) ! syntax.no_room =
-    mut state: [26]usize = zeroed
+    mut state: [28]usize = zeroed
     mut edges: [16384]panic_edge = zeroed
     mut literals: [32]literal = zeroed
     mut carries: [16]usize = zeroed
@@ -422,7 +437,7 @@ public routine_in: (h: hosted.context, d: debug.context, p: cortex.context, id: 
     empty: frames.frame = zeroed
     initial: cortex.frame = zeroed
     prefix: usize = try hosted.data_prefix(h)
-    c: context = (h: h, d: d, p: p, item: id, placed: placed, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<26], handler: handler, codes: codes, edges: edges[0..<lenof edges], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
+    c: context = (h: h, d: d, p: p, item: id, placed: placed, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<lenof state], handler: handler, codes: codes, edges: edges[0..<lenof edges], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
     first: usize = h.o.used[0]
     saved: usize = serial[0]
     record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2

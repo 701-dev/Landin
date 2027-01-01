@@ -205,6 +205,31 @@ scaled: (c: context, base: []u8, index: []u8, stride: usize) -> (s: []u8 from c)
     s = try join(c, try join(c, "(", base, ","), index, try cat(c, scale, ")"))
 end scaled
 
+--  A proved element access can absorb a small constant adjustment
+--  to its sole index. Keep the unadjusted register live to the access.
+fold_index: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    return when c.plan.reference or id >= c.plan.r.values or c.uses[id - 1] <> 1
+    v := inst(c, id)
+    return when (v.op <> 42 and v.op <> 43) or v.loose == 0
+    next := inst(c, id + 1)
+    return when next.inside <> v.inside or (next.op <> 20 and next.op <> 21) or next.loose == 0
+    return when operand(c, id + 1, 1) <> id or x86.packed_part(c.allocation, id + 1) or not gp(c, operand(c, id, 1))
+    by := inst(c, operand(c, id, 2))
+    return when by.op <> lowering.number
+    bits := constant(by, 8)
+    yes = bits <= 65536 or bits >= (u128(1) << 64) - 65536
+end fold_index
+
+displacement: (c: context, amount: i128) -> (s: []u8 from c) ! syntax.no_room =
+    s = ""
+    if amount < 0 then
+        s = try cat(c, "-", try num(c, usize(-amount)))
+    elsif amount > 0 then
+        s = try num(c, usize(amount))
+    end if
+end displacement
+
 indexed: (c: context, id: usize, v: lowering.instruction, p: address) -> (s: []u8 from c) ! syntax.no_room =
     mut selected: part = (shape: p.shape, offset: 0)
     if v.payload <> 0 then
@@ -213,10 +238,32 @@ indexed: (c: context, id: usize, v: lowering.instruction, p: address) -> (s: []u
     r: checking.row = c.h.w.rows[selected.shape]
     stride: usize = usize(try optimization.array_stride(c.h.w, selected.shape))
     inside: part = try path(c, r.element, v.below)
-    index: usize = operand(c, id, 1)
+    mut index: usize = operand(c, id, 1)
+    mut moved: i128 = 0
+    if index + 1 == id and fold_index(c, index) then
+        change := inst(c, index)
+        by := inst(c, operand(c, index, 2))
+        moved = i128(constant(by, 8))
+        if moved > 65536 then moved = moved - (i128(1) << 64) end if
+        if change.op == 43 then moved = -moved end if
+        index = operand(c, index, 1)
+    end if
     mut reg: []u8 = "%rax"
-    if gp(c, index) then
+    --  The combined byte displacement must fit a signed 32-bit field.
+    plain: bool = v.path == 0 and v.extra == 0 and inside.offset <= 2147483647
+    mut offset: i128 = 0
+    if plain and v.mode == 1 then
+        offset = -i128(c.plan.slots[p.root - 1].offset - p.base - inside.offset)
+    elsif plain then
+        offset = i128(inside.offset)
+    end if
+    combined := offset + moved * i128(stride)
+    if moved <> 0 and (combined < -2147483648 or combined > 2147483647) then
+        try binary(c, "movq", try val(c, index), reg)
+        try binary(c, "addq", try cat(c, "$", try displacement(c, moved)), reg)
+    elsif gp(c, index) then
         reg = try val(c, index)
+        offset = combined
     else
         try binary(c, "movq", try val(c, index), "%rax")
     end if
@@ -241,12 +288,9 @@ indexed: (c: context, id: usize, v: lowering.instruction, p: address) -> (s: []u
         scale = 1
         reg = "%rax"
     end if
-    plain: bool = v.path == 0 and v.extra == 0 and inside.offset <= 2147483647
     mut base: []u8 = "%rcx"
-    mut disp: []u8 = ""
     if plain and v.mode == 1 then
         base = "%rbp"
-        disp = try cat(c, "-", try num(c, c.plan.slots[p.root - 1].offset - p.base - inside.offset))
     else
         if plain and v.mode == 2 and v.base == 0 and c.plan.slots[v.root - 1].kind == 2 then
             base = try home(c, v.root)
@@ -256,11 +300,9 @@ indexed: (c: context, id: usize, v: lowering.instruction, p: address) -> (s: []u
         end if
         if not plain then
             try add_offset(c, inside.offset, "%rcx")
-        elsif inside.offset <> 0 then
-            disp = try num(c, inside.offset)
         end if
     end if
-    s = try cat(c, disp, try scaled(c, base, reg, scale))
+    s = try cat(c, try displacement(c, offset), try scaled(c, base, reg, scale))
 end indexed
 
 through_slot: (c: context, id: usize, p: address) -> none ! syntax.no_room =

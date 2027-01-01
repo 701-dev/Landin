@@ -1,4 +1,4 @@
-"""Build the private IR exporter and the standalone WebAssembly writer."""
+"""Compare Wasm output through the standalone writer or an independent driver."""
 import argparse
 from pathlib import Path
 import os
@@ -127,6 +127,96 @@ def controls(out, refine, export, wrapper, programs):
     print("truncated and trailing facts, oversized linear memory refused", flush=True)
 
 
+def driver_requests():
+    """Cases that need the independent frontend and its IR projection."""
+    import driver_cases
+
+    for target, opt, name in (
+            ("wasm32", "speed", "flexible-member-trailing-bytes"),
+            ("wasm32", "none", "placement-alignment-firmware"),
+            ("wasm32", "none", "c-library-directories"),
+            ("wasm32", "speed", "fibre-join-first-failure"),
+            ("wasm32", "speed", "library-shared-cache"),
+            ("wasm32-wasi", "size", "r440-callback-pointer-witness"),
+            ("wasm32", "speed", "r450-optimal-layout-composition"),
+            ("wasm32", "speed", "rv64-indexed-address"),
+            ("wasm32", "none", "written-type-c-function")):
+        yield name, target, opt, driver_cases.source("runtime/" + name), 1
+
+    for target, name, kind in (
+            ("wasm32-browser", "__browser_unknown", "u32"),
+            ("wasm32-browser", "__browser_join", "usize"),
+            ("wasm32-browser", "__browser_start", "u32"),
+            ("wasm32-browser", "__wasi_fd_close", "u32"),
+            ("wasm32-wasi", "__wasm_memory_grow", "usize"),
+            ("wasm32-wasi", "__browser_join", "u32")):
+        source = (f'extern(c) link(symbol: "{name}") operation: (id: {kind}) -> (s: u32)\n'
+                  'public main: () -> (code: i32) = i32(operation(1)) end main\n')
+        yield target + name, target, "size", source.encode(), 1
+
+    for name, result in (("never", "noreturn"), ("void", "none"), ("signed", "(s: i32)")):
+        source = (f'extern(c) link(symbol: "__wasm_memory_grow") grow: (n: u32) -> {result}\n'
+                  'public main: () -> (code: i32) = 0 end main\n')
+        yield name, "wasm32-wasi", "size", source.encode(), 1
+    yield "generic-layout", "wasm32-wasi", "size", (
+        b"pair: type (t: type) = layout(c) struct a: t end pair\n"
+        b"old: type = pair(u32)\npublic main: () -> (code: i32) = 0 end main\n"), 1
+    yield "pages", "wasm32-wasi", "size", (ROOT / "compiler/tests/wasi/pages.ldn").read_bytes(), 0
+    yield "browser", "wasm32-browser", "size", (
+        b"import platform/browser\npublic main: () -> (code: i32) = i32(browser.finish()) end main\n"), 0
+    yield "empty-slice-field", "wasm32", "size", (
+        b"pair: type = struct a: []u32 end pair\n"
+        b"mut r: [3]pair = [3 of (a: [])]\n"
+        b"public main: () -> (code: i32) = i32(lenof r[0].a) end main\n"), 0
+    for label, declaration, field in (
+            ("record", "pair = zeroed", "r.a"),
+            ("field", "pair = (a: zeroed)", "r.a"),
+            ("repeated", "[3]pair = [3 of zeroed]", "r[0].a")):
+        source = ("pair: type = struct a: []u32 end pair\n"
+                  f"mut r: {declaration}\n"
+                  f"public main: () -> (code: i32) = i32(lenof {field}) end main\n")
+        yield "zeroed-slice-" + label, "wasm32", "size", source.encode(), 1
+    yield "packed", "wasm32", "size", (
+        b"row: type = layout(c, packed) struct a: u8 b: u32 end row\n"
+        b"public main: () -> (code: i32) = i32(sizeof row) end main\n"), 0
+    for target, opt, name in (
+            ("wasm32-wasi", "size", "hosted-heap-kept"),
+            ("wasm32-wasi", "size", "core-mem-zero-prefix"),
+            ("wasm32-wasi", "size", "core-tree-indices"),
+            ("wasm32-wasi", "size", "find-program-volume"),
+            ("wasm32", "none", "core-text-builder"),
+            ("wasm32", "none", "atomic-accesses-at-every-ordering"),
+            ("wasm32", "speed", "compiler-square-root"),
+            ("wasm32", "speed", "codec-json"),
+            ("wasm32", "speed", "declaration-name-and-summary"),
+            ("wasm32-wasi", "size", "vector-masked-edges"),
+            ("wasm32", "none", "wide-products-of-widened-words"),
+            ("wasm32", "speed", "wide-shift-counts-past-the-width"),
+            ("wasm32", "none", "array-parameter-into-array-field"),
+            ("wasm32", "speed", "multi-result-field-element-store"),
+            ("wasm32", "speed", "generic-scalar-result-origin"),
+            ("wasm32", "none", "generic-evidence-indirect")):
+        yield name, target, opt, driver_cases.source("runtime/" + name), 0
+
+
+def compare_driver(out, refine, driver):
+    from whole_cases import capture
+
+    differences = []
+    for name, target, opt, source, status in driver_requests():
+        folder = out / name
+        folder.mkdir()
+        args = ["compile", f"--target={target}", f"--library={ROOT}", f"--optimize={opt}",
+                "main.ldn", "-o", "out.wasm"]
+        reference = capture(folder, "ada", refine, args, source)
+        actual = capture(folder, "landin", driver, args, source)
+        if reference["status"] != status or actual != reference:
+            differences.append(name)
+        print(name, reference["status"], actual["status"], actual == reference, flush=True)
+    if differences:
+        raise ValueError(f"Wasm driver differences in {out}: {differences}")
+
+
 def main():
     if sys.argv[1:2] == ["--emit"]:
         return compile_module(*sys.argv[2:4], sys.argv[4:])
@@ -134,10 +224,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("refine", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--driver", type=Path,
+                        help="compare this independent driver directly with refine")
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     refine = args.refine.resolve()
+    if args.driver:
+        compare_driver(out, refine, args.driver.resolve())
+        return 0
     export = exporter(out)
     programs = readers(refine, out, "compiler/landin/wasm_probe")
     wrapper = adapter(out, export, programs["x86_64"][0])

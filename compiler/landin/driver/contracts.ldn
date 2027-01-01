@@ -201,6 +201,11 @@ image_budget: (r: request, w: checking.table, t: lowering.table, errors: hosted.
     elsif modules.same(target_name, "darwin-arm64") then holder = "a Darwin static image holds on "
     elsif modules.same(target_name, "linux-rv64") then holder = "RV64's AUIPC reaches on "
     elsif modules.same(target_name, "windows-arm64") then holder = "a Windows image holds on "
+    elsif w.target.bits == 32 and not modules.same(target_name, "synthetic-32")
+      and lenof r.firmware_entry == 0 and not modules.same(r.mode, "exe") then
+        --  Assembly with no reset entry is not bound to a device.
+        limit = 4294967295
+        holder = "the 32-bit address space holds on "
     elsif modules.same(target_name, "cortex-m0") then
         limit = 32768
         holder = "the flash of "
@@ -223,7 +228,7 @@ image_budget: (r: request, w: checking.table, t: lowering.table, errors: hosted.
     try hosted.append(errors, " bytes that ")
     try hosted.append(errors, holder)
     try hosted.append(errors, target_name)
-    if modules.same(target_name, "cortex-m0") then try hosted.append(errors, "'s constrained reference profile holds") end if
+    if modules.same(target_name, "cortex-m0") and limit == 32768 then try hosted.append(errors, "'s constrained reference profile holds") end if
     try hosted.append(errors, "\n  = note: every image the program lowers counts before section GC; make the static data smaller, or allocate it when the program runs (D537)\n")
     fail refused
 end image_budget

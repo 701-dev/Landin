@@ -1,5 +1,6 @@
 import compiler/landin/checking
 import compiler/landin/lowering
+import compiler/landin/optimization
 import compiler/landin/syntax
 
 --  Descendant indices are relative to the end of the descriptor roots.
@@ -10,7 +11,9 @@ public tree: type = struct
 end tree
 
 view_image: (c: context, shape: usize, target: usize, first: u128, count: u128) -> none ! syntax.no_room =
-    element: checking.row = c.w.rows[c.w.rows[shape].element]
+    --  An instance used only as a type argument may not have been
+    --  placed yet. Even [] needs a non-null, element-aligned base.
+    element := try optimization.extent(c.w, c.w.rows[shape].element)
     try scalar_start(c, word_bytes(c))
     if target == 0 then
         try decimal(c.o, u128(element.alignment))

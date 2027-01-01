@@ -22,6 +22,8 @@ public row: type = struct
     fields: usize
     atom_source: usize
     initializer_seen: usize
+    --  Ordinary body or declaration-only inferred call, by syntax node.
+    discovery_job: usize
     source: usize
     typed: usize
     diverges: usize
@@ -139,6 +141,21 @@ public declared: (w: table, index: usize) -> (key: usize) =
 end declared
 
 --  Resolution records the loop's node within its own source tree.
+--  The enclosing pattern follows its leaves in postorder. Only the
+--  outer binding has a source. Its span starts before the leaf,
+--  unlike patterns inside the source expression.
+destructuring_owner: (w: table, key: usize) -> (owner: usize) =
+    owner = 0
+    tree := w.store.trees[w.rows[key].source - 1]
+    for parent in key + 1..tree.start + tree.nodes do
+        item := node(w, parent)
+        if item.kind == syntax.k_destructuring_binding and item.first <= w.store.items[key - 1].first and child(w, parent, 1) <> 0 then
+            owner = parent
+            return
+        end if
+    end for
+end destructuring_owner
+
 traversal_owner: (w: table, key: usize) -> (owner: usize) =
     owner = 0
     index: usize = w.meanings[key - 1].declared
@@ -199,6 +216,12 @@ held_before: (a: issue_context, b: issue_context) -> (yes: bool) =
     return when b.held == 0
     if a.inferred <> b.inferred then
         yes = a.inferred > b.inferred
+    elsif (a.job == 0) <> (b.job == 0) then
+        yes = a.job == 0
+    elsif a.job == 0 then
+        --  Ordinary bodies are checked in source order, even when
+        --  reachability queued a later routine first.
+        yes = a.primary < b.primary
     else
         yes = a.held < b.held
     end if

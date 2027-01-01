@@ -92,18 +92,34 @@ end rank_atoms
 --  failure can name a narrower set than the routine that returns it.
 public atom_codes: (c: context, routine: lowering.item, id: usize, shape: usize, codes: []mut usize)
                    -> (count: usize) ! syntax.no_room =
+    count = try checked_codes(c, routine, id, shape, codes, true)
+end atom_codes
+
+public checked_codes: (c: context, routine: lowering.item, id: usize, declared: usize, codes: []mut usize, returning: bool)
+                      -> (count: usize) ! syntax.no_room =
     w: checking.table = c.w
+    mut shape: usize = declared
     count = 0
     mut faults: usize = 0
     if shape == 0 then
-        faults = saved_faults(c.t, routine, id)
-        if faults == 0 then
-            return when id == routine.values
+        origin := saved_origin(c.t, routine, id)
+        faults = origin.faults
+        --  An indirect call records its prototype in the instruction.
+        --  Validate against that contract before propagating the code.
+        if origin.signature <> 0 then
+            key := checking.signature_node(w, origin.signature)
+            shape = checking.signature_part(w, origin.signature, checking.child(w, key, 2))
+            if shape <> 0 then faults = 0 end if
+        end if
+        if shape == 0 and faults == 0 then
+            return when not returning or id == routine.values
             after: lowering.instruction = c.t.values[routine.value_base + id]
             return when after.op <> 79 or c.t.operands[after.start] <> id
             faults = routine.faults
             return when faults == 0
         end if
+    end if
+    if faults <> 0 then
         mut cursor: usize = faults
         while cursor <> 0 do
             inc count
@@ -132,4 +148,4 @@ public atom_codes: (c: context, routine: lowering.item, id: usize, shape: usize,
         codes[j] = code
         inc i
     end while
-end atom_codes
+end checked_codes

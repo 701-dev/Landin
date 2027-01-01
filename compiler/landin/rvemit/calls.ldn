@@ -171,9 +171,17 @@ invoke: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
             if a.pair then
                 try memory(c, true, 4, 27, base, try num(c, off + 4))
             end if
-        elsif a.pair and c.plan.values[a.id - 1].reg <> 0 then
-            try two(c, "mv", a.reg, c.plan.values[a.id - 1].reg)
-            try two(c, "mv", a.reg + 1, c.p.values[a.id - 1].high)
+        elsif a.pair then
+            place := c.plan.values[a.id - 1]
+            if place.reg <> 0 then
+                try two(c, "mv", a.reg, place.reg)
+                try two(c, "mv", a.reg + 1, c.p.values[a.id - 1].high)
+            else
+                --  Each argument word has its own frame displacement.
+                --  The high word can still be in range when the low one isn't.
+                try home(c, false, 4, a.reg + 1, place.offset - 4)
+                try home(c, false, 4, a.reg, place.offset)
+            end if
         else
             try load(c, a.id, a.reg)
         end if

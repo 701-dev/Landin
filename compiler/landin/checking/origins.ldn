@@ -88,6 +88,7 @@ reference_site: (f: fact) -> (site: usize) =
 end reference_site
 
 origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room =
+    first := w.facts[0].next + 1
     set = 0
     mut i: usize = state
     while i > 1 do
@@ -97,12 +98,14 @@ origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room 
         end if
         i = f.next
     end while
+    restore_order(w, first)
     if module_place(w, root) and carries(w, w.rows[root].identity, false, 0) then
         set = try push_fact(w, set, external_ref, 0, root, 0)
     end if
 end origins
 
 result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no_room =
+    first := w.facts[0].next + 1
     mut i: usize = refs
     set = 0
     while i > 1 do
@@ -112,6 +115,7 @@ result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no
         end if
         i = f.next
     end while
+    restore_order(w, first)
 end result_origins
 
 held_origins: (w: table, refs: usize, state: usize, aggregate: bool) -> (set: usize) ! syntax.no_room =
@@ -196,8 +200,11 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
     set = state
     return when state == 0 or (root == 0 and alias)
     whole: bool = not alias and path_parent(w, part) == 0
+    first := w.facts[0].next + 1
+    mut prefix: usize = 1
+    --  Keep the immutable suffix after the last removal or changed
+    --  result field. A new local usually leaves the entire set intact.
     mut i: usize = state
-    set = 1
     while i > 1 do
         f: fact = w.facts[i]
         mut keep: bool = true
@@ -211,20 +218,33 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         elsif whole and f.place == root then
             keep = false
         end if
-        if keep then
-            --  A partial write loses the original split into results.
-            mut field: usize = f.field
-            if root <> 0 and f.place == root and f.tag <> alias_storage and f.tag <> invalidated and f.tag <> walked_invalid then
-                field = 0
+        split := f.field <> 0 and root <> 0 and f.place == root and f.tag <> alias_storage and f.tag <> invalidated and f.tag <> walked_invalid
+        if not keep or split then
+            --  Materialize only the retained prefix. New facts are
+            --  private until the final link is installed.
+            mut cursor := set
+            while cursor <> i do
+                prior := w.facts[cursor]
+                prefix = try push_field(w, prefix, prior.tag, prior.place, prior.source, prior.site, prior.field)
+                cursor = prior.next
+            end while
+            if keep then
+                prefix = try push_field(w, prefix, f.tag, f.place, f.source, f.site, 0)
             end if
-            set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
+            set = f.next
         end if
         i = f.next
     end while
+    if prefix > 1 then
+        w.facts[first].next = set
+        restore_order(w, first)
+        set = prefix
+    end if
     return when root == 0
     if not alias then
         set = try note_assignment(w, set, part)
     end if
+    written_first := w.facts[0].next + 1
     i = refs
     while i > 1 do
         f: fact = w.facts[i]
@@ -239,6 +259,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         set = try push_field(w, set, f.tag, root, f.source, written, field)
         i = f.next
     end while
+    restore_order(w, written_first)
 end write_place
 
 --  A lent literal has no declaration. Relate its escape to the
@@ -525,6 +546,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
 end return_origins
 
 projected: (w: table, refs: usize) -> (set: usize) ! syntax.no_room =
+    first := w.facts[0].next + 1
     set = 0
     mut i: usize = refs
     while i > 1 do
@@ -534,4 +556,5 @@ projected: (w: table, refs: usize) -> (set: usize) ! syntax.no_room =
         end if
         i = f.next
     end while
+    restore_order(w, first)
 end projected

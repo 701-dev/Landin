@@ -131,6 +131,14 @@ flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, act
                 w.contexts[i].secondary = other
                 w.contexts[i].actual = u64(actual)
                 w.contexts[i].expected = u64(expected)
+            elsif code == 315 and actual <> 0 and prior == other and other <> 0
+              and w.contexts[i].actual == u64(actual) and expected <> 0 then
+                --  D1371: an enclosing loan subsumes its fields. Keep
+                --  the first overlapping part for unrelated alternatives.
+                viewed := usize(w.contexts[i].expected)
+                if covers_path(w, expected, path_parent(w, viewed)) then
+                    w.contexts[i].expected = u64(expected)
+                end if
             end if
             return
         end if
@@ -250,6 +258,7 @@ end field_source
 lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mode: bool) -> (state: usize) ! syntax.no_room =
     state = e.state
     return when state == 0
+    first := w.facts[0].next + 1
     mut i: usize = state
     while i > 1 do
         f: fact = w.facts[i]
@@ -273,6 +282,7 @@ lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mo
         end if
         i = f.next
     end while
+    restore_order(w, first)
     i = e.held
     while i > 1 do
         f: fact = w.facts[i]

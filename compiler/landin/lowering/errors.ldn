@@ -245,8 +245,23 @@ bind_rest: (b: builder, key: usize, arm: usize, scope: usize, saved: usize) -> n
     fail unsupported when w.rows[shape].kind <> checking.atoms or count == 0
     local := try named(b, binder)
     join := try fresh(b, arm, scope)
-    for i in usize(1)..count do
-        atom_id := checking.atom_at(w, shape, i)
+    --  Filter the original enumeration by the narrowed set. Recovery
+    --  membership is sorted, but its source signature can be in any order.
+    selector := w.rows[checking.child(w, key, 1)].typed
+    mut order := enumerators(w, b.code, selector)
+    mut i: usize = 0
+    if order.job == 0 then
+        --  The checker already filtered this order in the binding.
+        order = enumerators(w, b.code, shape)
+    end if
+    for pos in usize(1)..w.rows[order.shape].members do
+        atom_id := enumerator(w, b.code, order, pos)
+        if order.shape <> shape then
+            mut at := w.rows[shape].fields
+            while at <> 0 and w.cells[at].id <> atom_id do at = w.cells[at].target end while
+            continue when at == 0
+        end if
+        inc i
         fail unsupported when atom_id == 0
         mut next: usize = 0
         if i < count then
@@ -263,6 +278,7 @@ bind_rest: (b: builder, key: usize, arm: usize, scope: usize, saved: usize) -> n
         _ = try put(b, key, jump, no_type, join, [])
         open(b, next)
     end for
+    fail unsupported when i <> count
     open(b, join)
 end bind_rest
 

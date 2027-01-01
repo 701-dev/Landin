@@ -1,0 +1,54 @@
+import compiler/landin/frames
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  A captured field address has a single defining store. Recover the
+--  packing of the enclosing record even across a block boundary.
+byte_address: (c: context, key: usize) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    return when key == 0
+    s := slot(c, key)
+    return when s.address == 0 or s.declaration <> 0
+    mut pos := c.state[record_at]
+    while pos > 1 do
+        dec pos
+        id := c.p.s.sequence[pos - 1]
+        stored := inst(c, id)
+        if stored.op == lowering.store and stored.payload == u128(key) then
+            origin := inst(c, operand(c, id, 1))
+            return when origin.op <> 6
+            p := try frames.resolve(c.plan, origin.mode, origin.root, origin.base, origin.path)
+            yes = p.unaligned
+            return
+        end if
+    end while
+end byte_address
+
+--  ARMv6-M faults on an unaligned halfword or word. Assemble each
+--  little-endian word independently, leaving the address in r2.
+byte_memory: (c: context, write: bool, bytes: usize) -> none ! syntax.no_room =
+    if bytes == 1 then
+        try binary(c, access_op(write, bytes), "r0", "[r2]")
+        return
+    end if
+    mut width := bytes
+    if width > 4 then width = 4 end if
+    for word in usize(0)..<bytes / width do
+        name := try reg(c, word)
+        if write then try binary(c, "movs", "r4", name) end if
+        for i in usize(0)..<width do
+            at := word * 4 + (if write then i else width - 1 - i end if)
+            addr_text := try join(c, "[r2, #", try num(c, at), "]")
+            if write then
+                if i > 0 then try emit(c, "lsrs r4, r4, #8") end if
+                try binary(c, "strb", "r4", addr_text)
+            elsif i == 0 then
+                try binary(c, "ldrb", name, addr_text)
+            else
+                try three(c, "lsls", name, name, "#8")
+                try binary(c, "ldrb", "r4", addr_text)
+                try binary(c, "orrs", name, "r4")
+            end if
+        end for
+    end for
+end byte_memory

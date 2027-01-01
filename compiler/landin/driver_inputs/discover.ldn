@@ -199,14 +199,20 @@ public discover: (fs: any files.filesystem, work: modules.workspace, names: scan
             fail syntax.no_room
         end
     end if
+    mut matched := false
     for i in usize(0)..<lenof roots do
         paths[i] = scanning.intern(names, roots[i]) else begin
             try refuse(errors, "refine: cannot store import root: ", roots[i])
             fail syntax.no_room
         end
-        if lib <> 0 and paths[i] <> lib then
-            same := fs.request(files.same_file, roots[i], library, 0, data[0..<0])
-            if same.flag then lib = paths[i] end if
+        --  Use the spelling selected by ordered module lookup.
+        if lib <> 0 and not matched then
+            matched = paths[i] == lib
+            if not matched then
+                same := fs.request(files.same_file, roots[i], library, 0, data[0..<0])
+                matched = same.flag
+            end if
+            if matched then lib = paths[i] end if
         end if
     end for
     mut folders: [1024]folder = zeroed

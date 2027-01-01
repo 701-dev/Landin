@@ -77,7 +77,7 @@ public resolve: (c: context, mode: usize, root: usize, field: usize, tail: usize
     else
         s: lowering.slot = c.t.slots[c.r.slot_base + root - 1]
         p.packed_field = s.packed_field
-        p.shape = s.shape
+        p.shape = slot_shape(c, s)
         if mode == 1 then
             local_slot = root
         end if

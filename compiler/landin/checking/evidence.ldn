@@ -548,26 +548,21 @@ type_constraints: (w: table, r: row, site: usize) -> none ! syntax.no_room | uns
 end type_constraints
 
 zeroable: (w: table, id: usize) -> (yes: bool) =
-    yes = zeroable_image(w, id, false)
-end zeroable
-
---  A distinct representation has no zero image for a reference.
---  Carry that rule through its nested arrays and fields.
-zeroable_image: (w: table, id: usize, representation: bool) -> (yes: bool) =
+    --  Even an empty slice has a non-null base. No reference has
+    --  an all-zero image, including inside records and repetitions.
     r: row = w.rows[id]
-    strict: bool = representation or distinct_part(w, id) <> 0
-    yes = (r.kind >= 6 and r.kind <= 20) or (not strict and (r.kind == slice or (r.kind == pointer and r.empty <> 0)))
+    yes = r.kind >= 6 and r.kind <= 20
     if r.kind == variant_kind then
         initial: usize = variant_case_node(w, id, 1)
         shape: usize = variant_payload(w, id, 1)
         mut i: usize = 1
         while i <= w.store.items[initial - 1].slots do
-            return when not zeroable_image(w, field_type(w, shape, child(w, initial, i)), strict)
+            return when not zeroable(w, field_type(w, shape, child(w, initial, i)))
             inc i
         end while
         yes = true
     elsif r.kind == fixed_array then
-        yes = zeroable_image(w, r.element, strict)
+        yes = zeroable(w, r.element)
     elsif r.kind == nominal and r.progress <> 3 then
         mut i: usize = 1
         while i <= w.store.items[r.element - 1].slots do
@@ -575,13 +570,13 @@ zeroable_image: (w: table, id: usize, representation: bool) -> (yes: bool) =
             --  Packed fields have an all-zero storage image even
             --  when the logical atom set reserves zero.
             if r.policy <> 2 or w.rows[field].bits == 0 then
-                return when not zeroable_image(w, field_type(w, id, field), strict)
+                return when not zeroable(w, field_type(w, id, field))
             end if
             inc i
         end while
         yes = true
     end if
-end zeroable_image
+end zeroable
 
 check_labels: (w: table, site: usize, index: usize) -> none ! syntax.no_room =
     body: usize = concept_body(w, index)

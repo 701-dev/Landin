@@ -18,6 +18,7 @@ import compiler/landin/sources
 import compiler/landin/stage_reports
 import compiler/landin/syntax
 import compiler/landin/toolchain
+import core/text
 import core/text/locations
 import core/text/scanning
 
@@ -165,6 +166,84 @@ trace_sources: (host: context, r: request, slots: []sources.record, bytes: []u8)
     end if
 end trace_sources
 
+--  Select the fallback only after following the application's imports.
+--  A device directive in any reached module takes precedence.
+needs_reference: (c: directive_context, logical: []u8) -> (yes: bool) ! failure =
+    yes = false
+    cfg := c.cfg
+    for unit in cfg.g.units[0..<cfg.g.used[0].units] do
+        return when unit.logical <> 0 and modules.same(try scanning.spelling(cfg.names, unit.logical), logical)
+    end for
+    for t in cfg.store.trees[0..<cfg.g.used[0].files] do
+        root := try syntax.element(cfg.store, t, t.nodes)
+        for i in t.imports + 1..root.slots do
+            site: directive_site = (source: t.source, id: try syntax.slot(cfg.store, t, t.nodes, i))
+            item := directive_node(c, site)
+            continue when item.kind <> syntax.k_tool_directive
+            member := try part_at(c, try part_at(c, site, 1), 1)
+            selected := directive_node(c, member)
+            receiver := directive_node(c, try part_at(c, member, 1))
+            continue when receiver.name == 0 or selected.name == 0
+            return when modules.same(try scanning.spelling(cfg.names, receiver.name), "compiler")
+                and modules.same(try scanning.spelling(cfg.names, selected.name), "device")
+        end for
+    end for
+    yes = true
+end needs_reference
+
+--  The loader follows implicit modules after the last written import.
+--  Discover the optional description only if the graph needs one. Keep
+--  the application's original snapshots and identities across the replay.
+reference_inputs: (host: context, r: request, app: directive_context, work: modules.workspace,
+                   slots: []mut sources.record, bytes: []mut u8, lines: []mut usize,
+                   entries: []mut modules.entry, objects: []mut files.identity)
+                  -> (startup: []u8, count: usize, total: usize) ! failure =
+    startup = ""
+    fs := app.fs
+    names := app.cfg.names
+    count = lenof fs.slots
+    total = lenof fs.entries
+    logical: []u8 = if modules.same(r.plan.target, "rv32") then "platform/riscv/reference"
+        elsif modules.same(r.plan.level, "xtensa-esp32s3") then "platform/xtensa/reference_lx7"
+        elsif modules.same(r.plan.target, "xtensa") then "platform/xtensa/reference"
+        else "platform/cortex_m/reference" end if
+    return when not try needs_reference(app, logical)
+    --  Discovery may have selected an equivalent import root. Replay
+    --  looks up the reference under that exact spelling.
+    library := try scanning.spelling(names, fs.library)
+    mut directory: [8192]u8 = zeroed
+    mut dir := text.over(directory)
+    try text.append(dir, library)
+    if library[lenof library - 1] <> 47 then try text.append(dir, "/") end if
+    try text.append(dir, logical)
+    exists := files.ask(host.fs, files.directory, text.used(dir))
+    return when not exists.flag
+    --  Append the reference to the same snapshot store. Discover
+    --  its directory as both operand and logical module so the
+    --  loader has the library path components for lookup.
+    base := lenof fs.slots
+    prior := slots[base - 1]
+    first := lenof fs.entries
+    mut roots: [1]usize = zeroed
+    extra := try driver_inputs.discover(host.fs, work, names, [text.used(dir)], [library],
+        library, logical, "", slots[base..<lenof slots], bytes[prior.text_end..<lenof bytes],
+        lines[prior.lines_end..<lenof lines], entries[first..<lenof entries], roots,
+        objects[base..<lenof objects], host.errors, [], [])
+    for i in base..<base + lenof extra.slots do
+        slots[i].name_at += prior.text_end
+        slots[i].text_at += prior.text_end
+        slots[i].text_end += prior.text_end
+        slots[i].lines_at += prior.lines_end
+        slots[i].lines_end += prior.lines_end
+    end for
+    for i in first..<first + lenof extra.entries do
+        if entries[i].snapshot > 0 then entries[i].snapshot += base end if
+    end for
+    count += lenof extra.slots
+    total += lenof extra.entries
+    startup = logical
+end reference_inputs
+
 compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut r := initial
     mut library_path: [8192]u8 = zeroed
@@ -207,7 +286,8 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     --  to the reader for a large open buffer.
     mut scratch: []mut u8 = []
     if lenof r.analysis > 0 then scratch = r.analysis[0].bytes end if
-    fs := try driver_inputs.discover(host.fs, work, names, r.operands, r.roots, r.library, startup, r.tests_of, slots, bytes, lines, entries, paths, objects, host.errors, imports, scratch)
+    mut fs := try driver_inputs.discover(host.fs, work, names, r.operands, r.roots, r.library, startup,
+        r.tests_of, slots, bytes, lines, entries, paths, objects, host.errors, imports, scratch)
     if lenof r.analysis > 0 then try retain_sources(r.analysis[0], fs, bytes, names, imports) end if
     --  Keep the identity returned by each read. A new lookup here or
     --  at publication would forget a source renamed during compilation.
@@ -253,6 +333,23 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
             try failed_stage(host, r, cfg, fs, 0)
             fail problem
         end
+        if toolchain.firmware(r.plan) and lenof startup == 0 and lenof r.library > 0
+          and progress[0].errors == 0 and lenof fs.slots > 0 then
+            app: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
+            (startup: selected, count, total: reached) := try reference_inputs(host, r, app, work,
+                slots, bytes, lines, entries, objects)
+            if lenof selected > 0 then
+                for i in lenof fs.slots..<count do
+                    s := slots[i]
+                    publication.protect(r.protected, bytes[s.name_at..<s.text_at], objects[i]) else begin fail syntax.no_room end
+                end for
+                fs.slots = slots[0..<count]
+                fs.entries = entries[0..<reached]
+                startup = selected
+                for i in usize(0)..<progress[0].files do trees[i] = zeroed end for
+                continue
+            end if
+        end if
         break
     end loop
     try trace_sources(host, r, fs.slots, bytes)
@@ -350,7 +447,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     --  Node ids are one-based. Leave room for generic instances and
     --  helper types above the last source node.
     row_limit := last.start + last.nodes + instance_reserve
-    mut work: [2049]checking.instance = zeroed
+    mut work: [item_capacity + 1]checking.instance = zeroed
     mut tables: [source_capacity]checking.conformance = zeroed
     mut selections: [8193]checking.selection = zeroed
     mut cells: [65537]checking.cell = zeroed
@@ -361,7 +458,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     mut fills: [source_capacity + 1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<lenof work], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.

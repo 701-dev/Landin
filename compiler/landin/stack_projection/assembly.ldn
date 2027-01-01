@@ -6,6 +6,7 @@ import compiler/landin/modules
 import compiler/landin/rvemit
 import compiler/landin/syntax
 import compiler/landin/thumb
+import compiler/landin/xtensa
 
 --  A placeholder can hide a register the stack scanner recognizes,
 --  or its own name can look like one. Resolve it as the emitters do.
@@ -104,11 +105,14 @@ assembly: (c: hosted.context, o: hosted.output, v: lowering.instruction) -> none
     mut chosen: [256]usize = zeroed
     fail syntax.no_room when lenof parts > lenof chosen
     rv := c.w.target.riscv <> 0
+    xt := checking.asm_xtensa(c.w.target)
     cortex := c.w.target.arm and c.w.target.bits == 32
     if cortex then
         try thumb.asm_registers(c, text, parts, chosen)
     elsif rv then
         try rvemit.asm_registers(c, text, parts, chosen)
+    elsif xt then
+        try xtensa.asm_registers(c, text, parts, chosen)
     else
         try registers(c, text, parts, chosen[0..<lenof parts])
     end if
@@ -131,6 +135,9 @@ assembly: (c: hosted.context, o: hosted.output, v: lowering.instruction) -> none
             fail syntax.no_room when j == lenof parts
             if cortex then
                 try hosted.append(o, thumb.asm_name(parts[j], chosen[j]))
+            elsif xt then
+                try hosted.append(o, "a")
+                try hosted.decimal(o, u128(chosen[j]))
             elsif rv then
                 try hosted.append(o, if chosen[j] < 32 then "x" else "f" end if)
                 try hosted.decimal(o, u128(chosen[j] % 32))

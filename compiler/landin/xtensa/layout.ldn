@@ -1,0 +1,180 @@
+import compiler/landin/modules
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/optimization
+import compiler/landin/placement
+import compiler/landin/syntax
+
+--  Assembly blocks need stable addresses for every value. Otherwise
+--  only objects whose address escapes placement have a frame home.
+--  Reuse homes of equal width after the last read in sequence order,
+--  then number the surviving homes in value order.
+layout: (plan: frames.context) -> (extent: usize, assembly: bool) ! syntax.no_room =
+    if plan.r.values + plan.r.slots > 4096 then
+        (extent: n, assembly: has_assembly) := try sized_layout(locals: 32768, results: 98304, mentions: 262144, plan: plan)
+        extent = n
+        assembly = has_assembly
+    else
+        (extent: n, assembly: has_assembly) := try sized_layout(locals: 4096, results: 4096, mentions: 32768, plan: plan)
+        extent = n
+        assembly = has_assembly
+    end if
+end layout
+
+sized_layout: (fixed locals: usize, fixed results: usize, fixed mentions: usize,
+               plan: frames.context) -> (extent: usize, assembly: bool) ! syntax.no_room =
+    r := plan.r
+    mut nodes: [locals]optimization.node = zeroed
+    mut spans: [locals]optimization.interval = zeroed
+    mut uses: [mentions]optimization.mention = zeroed
+    mut loops: [locals]placement.loop_entry = zeroed
+    mut slots: [locals]placement.slot_use = zeroed
+    mut values: [results]placement.value_use = zeroed
+    mut sequence: [results]usize = zeroed
+    mut calls: [results + 1]usize = zeroed
+    fail syntax.no_room when r.values > lenof values or r.slots > lenof slots or r.blocks > lenof loops
+    live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: uses[0..<lenof uses])
+    s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
+    mut releases: [results + 1]usize = zeroed
+    mut links: [results]usize = zeroed
+    mut compact: [results]usize = zeroed
+    info := try placement.measure(plan.w, plan.t, r, s, false, false, true, false)
+    assembly = info.has_assembly
+    for i in usize(0)..<r.slots do
+        if assembly or not s.slots[i].eligible then plan.slots[i].kind = 1 end if
+    end for
+    mut free: [9]usize = zeroed
+    mut homes: usize = 0
+    for pos in usize(0)..<r.values do
+        mut old := releases[pos]
+        while old <> 0 do
+            cell := plan.values[old - 1]
+            links[cell.home - 1] = free[cell.size]
+            free[cell.size] = cell.home
+            old = cell.next_release
+        end while
+        i := s.sequence[pos] - 1
+        size := frames.target_size(plan, plan.t.values[r.value_base + i].kind)
+        continue when size == 0
+        fail syntax.no_room when size > 8
+        mut id := free[size]
+        if id == 0 then
+            inc homes
+            id = homes
+        else
+            free[size] = links[id - 1]
+        end if
+        plan.values[i].size = size
+        plan.values[i].home = id
+        last := s.values[i].last
+        plan.values[i].next_release = releases[last]
+        releases[last] = i + 1
+    end for
+    mut count: usize = 0
+    for i in usize(0)..<r.values do
+        id := plan.values[i].home
+        continue when id == 0
+        if assembly or s.values[i].address_required then
+            plan.values[i].kind = 1
+            if compact[id - 1] == 0 then
+                inc count
+                compact[id - 1] = count
+            end if
+            if not assembly then plan.values[i].home = compact[id - 1] end if
+        else
+            plan.values[i].home = 0
+        end if
+    end for
+    f := try frames.layout(plan, count, 0, 2147483647)
+    extent = f.size
+end sized_layout
+
+frame_address: (o: hosted.output, reg: []u8, offset: usize) -> none ! syntax.no_room =
+    if offset <= 2000 then
+        try hosted.append(o, "addi ")
+        try hosted.append(o, reg)
+        try amount(o, ", x8, -", offset + 48)
+    else
+        try hosted.append(o, "li ")
+        try hosted.append(o, reg)
+        try amount(o, ", ", offset + 48)
+        try hosted.append(o, "sub ")
+        try line(o, reg, ", x8, ", reg)
+    end if
+end frame_address
+
+high: (reg: []u8) -> (name: []u8) ! syntax.no_room =
+    if modules.same(reg, "x5") then name = "x27"
+    elsif modules.same(reg, "x10") then name = "x11"
+    elsif modules.same(reg, "x12") then name = "x13"
+    elsif modules.same(reg, "x14") then name = "x15"
+    elsif modules.same(reg, "x16") then name = "x17"
+    else fail syntax.no_room end if
+end high
+
+memory_word: (o: hosted.output, store: bool, bytes: usize, reg: []u8, base: []u8, offset: usize, negative: bool) -> none ! syntax.no_room =
+    if store then
+        try hosted.append(o, if bytes == 1 then "sb " elsif bytes == 2 then "sh " else "sw " end if)
+    else
+        try hosted.append(o, if bytes == 1 then "lbu " elsif bytes == 2 then "lhu " else "lw " end if)
+    end if
+    try hosted.append(o, reg)
+    try hosted.append(o, if negative then ", -" else ", " end if)
+    try hosted.decimal(o, u128(offset))
+    try line(o, "(", base, ")")
+end memory_word
+
+memory: (o: hosted.output, store: bool, bytes: usize, reg: []u8, base: []u8) -> none ! syntax.no_room =
+    if bytes == 8 then try memory_word(o, store, 4, try high(reg), base, 4, false) end if
+    try memory_word(o, store, bytes, reg, base, 0, false)
+end memory
+
+--  Slot ids follow the SSA values. frame_memory addresses from the
+--  caller's stack pointer, leaving 48 bytes for window spills.
+access: (p: emission, id: usize, reg: []u8, store: bool) -> none ! syntax.no_room =
+    o := p.h.o
+    r := p.plan.r
+    mut cell: frames.location = zeroed
+    mut kind: usize = 0
+    if id <= r.values then
+        cell = p.plan.values[id - 1]
+        kind = p.plan.t.values[r.value_base + id - 1].kind
+    else
+        cell = p.plan.slots[id - r.values - 1]
+        kind = p.plan.t.slots[r.slot_base + id - r.values - 1].kind
+    end if
+    bytes := frames.target_size(p.plan, kind)
+    fail syntax.no_room when bytes == 0 or bytes > 8
+    if cell.kind == 1 then
+        if cell.offset > 2000 then
+            base: []u8 = if modules.same(reg, "x9") then "x18" else "x9" end if
+            try frame_address(o, base, cell.offset)
+            try memory(o, store, bytes, reg, base)
+        else
+            if bytes == 8 then try memory_word(o, store, 4, try high(reg), "x8", cell.offset + 44, true) end if
+            try memory_word(o, store, bytes, reg, "x8", cell.offset + 48, true)
+        end if
+        return
+    end if
+    halves: usize = if bytes == 8 then 2 else 1 end if
+    for half in usize(0)..<halves do
+        name := if half == 0 then reg else try high(reg) end if
+        if store then
+            try hosted.append(o, if bytes == 1 then "zext.b v" elsif bytes == 2 then "zext.h v" else "mv v" end if)
+            try hosted.decimal(o, u128(2 * (id - 1) + half))
+            try line(o, ", ", name, "")
+        else
+            try hosted.append(o, "mv ")
+            try hosted.append(o, name)
+            try amount(o, ", v", 2 * (id - 1) + half)
+        end if
+    end for
+end access
+
+load: (p: emission, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try access(p, id, reg, false)
+end load
+
+save: (p: emission, id: usize, reg: []u8) -> none ! syntax.no_room =
+    try access(p, id, reg, true)
+end save

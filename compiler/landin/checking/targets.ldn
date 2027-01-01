@@ -88,7 +88,8 @@ target_stack: (w: table, key: usize, prepare: bool) -> (id: usize) ! syntax.no_r
             return
         end if
     end if
-    if w.target.abi == 0 then
+    system := scanning.spelling(w.names, w.target.system) else []
+    if w.target.abi == 0 and not modules.same(system, "browser") then
         try hold_memory(w, key, stack_backend)
     end if
     id = scalar_type(w, child(w, key, 1), 16)
@@ -237,7 +238,12 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
         try report_values(w, 344, child(w, key, last + extra), key, false, false, memory_order, 0)
         return
     end if
+    arch := scanning.spelling(w.names, w.target.arch) else []
+    wasm := modules.same(arch, "wasm32")
     if last == 1 then
+        if w.target.abi == 0 and (not wasm or modules.among(op, "device_barrier completion_barrier")) then
+            try hold_memory(w, key, memory_width)
+        end if
         id = scalar_type(w, key, 3)
         return
     end if
@@ -261,7 +267,7 @@ target_memory: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room 
     end if
     if kind <> 9 and rmw and w.target.riscv == 7 then
         try hold_memory(w, key, memory_extension)
-    elsif w.target.abi == 0 or (w.target.bits == 32 and (kind == 9 or (rmw and w.target.riscv == 0))) then
+    elsif not wasm and (w.target.abi == 0 or (w.target.bits == 32 and (kind == 9 or (rmw and w.target.riscv == 0)))) then
         try hold_memory(w, key, memory_width)
     end if
     if read or write then
@@ -318,10 +324,11 @@ target_float: (w: table, key: usize, op: []u8) -> (id: usize) ! syntax.no_room |
             inc i
         end while
     end if
+    arch := scanning.spelling(w.names, w.target.arch) else []
     native_float := w.target.bits == 64 or w.target.vfp
     if fma and (not native_float or (w.target.x86_level <> 0 and w.target.x86_level < 3)) then
         try report_values(w, 700, key, 0, false, false, u64(kind), u64(t.kind))
-    elsif root and not native_float then
+    elsif root and not native_float and not modules.same(arch, "wasm32") then
         try report_values(w, 698, key, 0, false, false, u64(kind), 0)
     elsif widen or half then
         if not ((w.target.arm and w.target.bits == 64) or (w.target.x86_level >= 3 and kind <> 19)) then

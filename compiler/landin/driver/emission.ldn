@@ -1,3 +1,4 @@
+import core/mem
 import compiler/landin/trap_sites
 import compiler/landin/machine_counts
 import compiler/landin/report_publication
@@ -102,6 +103,9 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
         try hosted.append(c.o, "\t.arch ")
         try hosted.append(c.o, levels[cpu - 1])
         try hosted.append(c.o, "\n")
+        if roots.handler <> 0 then
+            try aarch64.panic_flag(c)
+        end if
     end if
     if symbols_on and not c.arm then
         try debug.preamble(d)
@@ -117,16 +121,13 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
     mut strings: [8192]trap_sites.span = zeroed
     mut records: [1048576]u8 = zeroed
     mut markers: [2]usize = [5, 0]
-    handler: usize = if c.arm then 0 else roots.handler end if
+    handler: usize = roots.handler
     mut codes: [5]usize = zeroed
     mut bases: [257]usize = zeroed
     if handler <> 0 then
         try trap_sites.prepare_handler(c, handler, codes, bases)
     end if
-    --  Every hosted target has a default reporter. Custom handler calls
-    --  are x86-only here. Preserve the Linux arm64 fallback for them.
-    reporting := roots.handler == 0 or handler <> 0 or modules.same(r.plan.target, "linux-arm64")
-    reports: trap_sites.table = (enabled: reporting,
+    reports: trap_sites.table = (enabled: true,
         handler: handler, codes: codes[0..<5], bases: bases[0..<lenof w.slots],
         units: units, strings: strings[0..<lenof strings], count: markers[0..<1],
         bytes: (bytes: records[0..<lenof records], used: markers[1..<2]))
@@ -166,7 +167,11 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
     end if
     if not c.arm then try routines.trailer(c, stack) end if
     try hosted.finish_data(c, stack or thread)
-    if c.arm then try aarch64.trailer(c) end if
+    if c.arm then
+        try aarch64.trailer(c)
+    elsif handler <> 0 then
+        try routines.panic_latch(c)
+    end if
     if not modules.same(r.plan.target, "darwin-arm64") then
         try hosted.append(c.o, "\t.file \"landin\"\n")
     end if
@@ -215,7 +220,12 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
     mut scratch: [8192]u8 = zeroed
     mut used: [5]usize = zeroed
     mut stack: [1048576]u8 = zeroed
-    mut build: [1048576]u8 = zeroed
+    mut report_storage := mem.empty_storage(item: u8)
+    if lenof r.build <> 0 then
+        (mem.reserve_storage(report_storage, host.memory, 4194304) else begin fail syntax.no_room end)
+    end if
+    defer mem.release_storage(report_storage, host.memory)
+    build := mem.spare_bytes(report_storage)
     mut stage: [262144]u8 = zeroed
     doc: hosted.output = (bytes: side[0..<lenof side], used: used[0..<1])
     name: hosted.output = (bytes: path[0..<8192], used: used[1..<2])

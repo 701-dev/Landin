@@ -186,7 +186,7 @@ measure: (c: hosted.context, units: []modules.unit, plan: toolchain.request, opt
         words[i] = data[offsets[i]..<offsets[i + 1]]
     end for
     p: stacks.program = (target: plan.target, level: plan.level, optimize: optimize, specialize: specialize,
-        float_unit: plan.hard_float, reports_default: found.handler == 0, handler: found.handler,
+        float_unit: plan.hard_float, reports_default: c.w.target.hosted <> 0 and found.handler == 0, handler: found.handler,
         hosted_entry: found.main_item, initializer: found.initializer, level_check: found.level_check,
         words: words[0..<pool.count], items: items[0..<count], values: values[0..<length],
         order: order[0..<next], aggregates: aggregates[0..<images], tables: tables[0..<families],

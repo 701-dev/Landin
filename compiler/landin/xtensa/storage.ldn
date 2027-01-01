@@ -1,0 +1,299 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+advance: (o: hosted.output, reg: []u8, offset: usize) -> none ! syntax.no_room =
+    return when offset == 0
+    if offset > 2047 then
+        try amount(o, "li x18, ", offset)
+        try hosted.append(o, "add ")
+    else
+        try hosted.append(o, "addi ")
+    end if
+    try hosted.append(o, reg)
+    try hosted.append(o, ", ")
+    try hosted.append(o, reg)
+    if offset > 2047 then try hosted.append(o, ", x18\n")
+    else try amount(o, ", ", offset) end if
+end advance
+
+locate: (p: emission, mode: usize, root: usize, offset: usize, reg: []u8) -> none ! syntax.no_room =
+    o := p.h.o
+    if mode == 0 then
+        try hosted.append(o, "la ")
+        try line(o, reg, ", ", hosted.name(p.h, root))
+    elsif mode == 1 then
+        fail syntax.no_room when p.plan.slots[root - 1].kind <> 1
+        try frame_address(o, reg, p.plan.slots[root - 1].offset)
+    else
+        try load(p, p.plan.r.values + root, reg)
+    end if
+    try advance(o, reg, offset)
+end locate
+
+--  Only the entry copy has a known alignment on both sides. A general
+--  aggregate transfer can involve an unaligned address on either side.
+transfer: (p: emission, bytes: usize, copy: bool, words: bool) -> none ! syntax.no_room =
+    o := p.h.o
+    inc p.serial[0]
+    again := p.serial[0]
+    return when bytes == 0
+    width: usize = if words then 4 else 1 end if
+    units := bytes / width
+    unroll := words and units <= 4
+    if not unroll then
+        try amount(o, "li x7, ", units)
+        try step(p.h, "", again, ":")
+    end if
+    count: usize = if unroll then units else 1 end if
+    for i in usize(0)..<count do
+        if copy then try memory_word(o, false, width, "x28", "x6", i * width, false) end if
+        try memory_word(o, true, width, if copy then "x28" else "zero" end if, "x5", i * width, false)
+    end for
+    return when unroll
+    if copy then try amount(o, "addi x6, x6, ", width) end if
+    try amount(o, "addi x5, x5, ", width)
+    try hosted.append(o, "addi x7, x7, -1\n")
+    try step(p.h, "bnez x7, ", again, "")
+end transfer
+
+aggregate_parameter: (p: emission, slot: usize, home: usize) -> none ! syntax.no_room =
+    target := if home == 0 then slot else home end if
+    bytes := try frames.slot_bytes(p.plan, target)
+    words := bytes % 4 == 0 and try frames.slot_alignment(p.plan, target) >= 4
+    offset := p.plan.slots[target - 1].offset
+    o := p.h.o
+    if home == 0 then
+        clear := p.serial[0] + 1
+        done := clear + 1
+        p.serial[0] = done
+        try frame_address(o, "x5", offset)
+        try step(p.h, "beqz x6, ", clear, "")
+        try transfer(p, bytes, true, words)
+        try step(p.h, "j ", done, "")
+        try step(p.h, "", clear, ":")
+        try transfer(p, bytes, false, words)
+        try step(p.h, "", done, ":")
+    else
+        inc p.serial[0]
+        done := p.serial[0]
+        try step(p.h, "bnez x6, ", done, "")
+        try frame_address(o, "x5", offset)
+        try transfer(p, bytes, false, words)
+        try frame_address(o, "x6", offset)
+        try save(p, p.plan.r.values + slot, "x6")
+        try step(p.h, "", done, ":")
+    end if
+end aggregate_parameter
+
+indexed: (p: emission, v: lowering.instruction, part: frames.part) -> (reached: frames.part) ! syntax.no_room =
+    h := p.h
+    o := h.o
+    mut stride: usize = 4
+    mut length: usize = 2
+    mut element: frames.part = zeroed
+    if part.shape == 0 then
+        datum := h.t.items[v.root - 1]
+        stride = datum.text_width
+        length = datum.image_count
+    elsif h.w.rows[part.shape].kind == checking.fixed_array then
+        stride = usize(try optimization.array_stride(h.w, part.shape))
+        length = usize(h.w.rows[part.shape].length)
+        element.shape = h.w.rows[part.shape].element
+    end if
+    try load(p, h.t.operands[v.start], "x29")
+    if v.loose == 0 then
+        try amount(o, "li x30, ", length)
+        try hosted.append(o, "mv x20, x29\nmv x21, x30\n")
+        try trap(h, p.item, "bgeu x20, x21, ", p)
+    end if
+    mut scale := stride
+    mut bits: usize = 0
+    while scale > 1 and scale % 2 == 0 do
+        scale = scale / 2
+        inc bits
+    end while
+    if scale <> 1 then
+        try amount(o, "li x30, ", stride)
+        try hosted.append(o, "mul x29, x29, x30\n")
+    end if
+    try locate(p, v.mode, v.root, part.offset, "x6")
+    if scale == 1 and bits > 0 then
+        try amount(o, "slli x30, x29, ", bits)
+        try hosted.append(o, "add x6, x6, x30\n")
+    else
+        try hosted.append(o, "add x6, x6, x29\n")
+    end if
+    reached = try frames.path(p.plan, element, v.below)
+    reached.unaligned = reached.unaligned or part.unaligned
+    try advance(o, "x6", reached.offset)
+end indexed
+
+--  A named result list has no nominal type row. Its outer offsets
+--  come from the frame, while the path below a result is relative
+--  to that result's declared type (which can itself be an array).
+storage_part: (p: emission, mode: usize, root: usize, field: usize, path: usize) -> (part: frames.part) ! syntax.no_room =
+    if mode == 1 and field <> 0 then
+        slot := p.h.t.slots[p.plan.r.slot_base + root - 1]
+        shape := slot.shape
+        if slot.kind == checking.nominal and shape <> 0 and shape <= lenof p.h.w.store.items
+          and p.h.w.store.items[shape - 1].kind == syntax.k_return_list then
+            part = try frames.resolve(p.plan, mode, root, field, 0)
+            member := checking.child(p.h.w, shape, field)
+            part.shape = checking.field_type(p.h.w, shape, member)
+            part = try frames.path(p.plan, part, path)
+            return
+        end if
+    end if
+    part = try frames.resolve(p.plan, mode, root, field, path)
+end storage_part
+
+extent_of: (p: emission, mode: usize, root: usize, whole: bool, shape: usize) -> (bytes: usize) ! syntax.no_room =
+    if mode == 1 and whole then
+        bytes = try frames.slot_bytes(p.plan, root)
+    else
+        extent := try optimization.extent(p.h.w, shape)
+        bytes = usize(extent.size)
+    end if
+end extent_of
+
+storage: (p: emission, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    op := v.op
+    args := h.t.operands[v.start..<v.start + v.count]
+    mut part: frames.part = zeroed
+    if op == 14 or op == 15 then
+        try load(p, args[0], "x6")
+        if v.payload <> 0 then
+            part.shape = h.t.slots[p.plan.r.slot_base + usize(v.payload) - 1].shape
+            part.unaligned = try byte_address(p, usize(v.payload))
+        end if
+    elsif op == 16 or op == 17 then
+        try locate(p, 0, usize(v.payload), 0, "x6")
+        part.shape = h.t.items[usize(v.payload) - 1].shape
+    else
+        part = try storage_part(p, v.mode, v.root, v.base, v.path)
+        if op == 24 or op == 28 then
+            if op == 24 then
+                bytes := try extent_of(p, v.mode, v.root, v.base == 0 and v.path == 0, part.shape)
+                return when bytes == 0
+                try locate(p, v.mode, v.root, part.offset, "x5")
+                try transfer(p, bytes, false, false)
+            else
+                payload := try optimization.variant_case_extent(h.w, part.shape, usize(v.payload))
+                if payload.size <> 0 then
+                    try locate(p, v.mode, v.root, part.offset, "x5")
+                    try advance(o, "x5", usize(try optimization.variant_payload_offset(h.w, part.shape)))
+                    try transfer(p, usize(payload.size), false, false)
+                end if
+                try locate(p, v.mode, v.root, part.offset, "x6")
+                try amount(o, "li x5, ", usize(v.payload) - 1)
+                try memory(o, true, frames.target_size(p.plan, h.w.rows[part.shape].element), "x5", "x6")
+            end if
+            return
+        elsif op == 25 then
+            first := usize(v.payload) - 1
+            bytes := p.plan.values[args[0] - 1].size
+            inc p.serial[0]
+            again := p.serial[0]
+            try locate(p, v.mode, v.root, part.offset, "x6")
+            try advance(o, "x6", first * bytes)
+            try load(p, args[0], "x5")
+            try amount(o, "li x7, ", usize(h.w.rows[part.shape].length) - first)
+            try step(h, "beqz x7, ", again, "_end")
+            try step(h, "", again, ":")
+            try memory(o, true, bytes, "x5", "x6")
+            try amount(o, "addi x6, x6, ", bytes)
+            try hosted.append(o, "mv x20, x7\nli x21, 1\nsub x7, x20, x21\nsltu x23, x20, x21\nxori x23, x23, 1\nxor x24, x20, x21\nxor x25, x20, x7\nand x24, x24, x25\nsrli x24, x24, 31\nmv x20, x7\nli x21, 0\n")
+            try step(h, "bne x20, x21, ", again, "")
+            try step(h, "", again, "_end:")
+            return
+        elsif v.payload <> 0 and v.extra <> 0 then
+            part = try frames.field_part(p.plan, part, v.extra, usize(v.payload), 0)
+        end if
+        if op == 5 or op == 6 then
+            if v.count == 0 then
+                try locate(p, v.mode, v.root, part.offset, "x5")
+                try save(p, id, "x5")
+            else
+                _ = try indexed(p, v, part)
+                try save(p, id, "x6")
+            end if
+            return
+        elsif op == 22 or op == 23 then
+            src := try storage_part(p, v.from_mode, v.from_root, v.from_base, v.from_path)
+            bytes := try extent_of(p, v.from_mode, v.from_root, v.from_base == 0 and v.from_path == 0, src.shape)
+            try locate(p, v.mode, v.root, part.offset, "x5")
+            try locate(p, v.from_mode, v.from_root, src.offset, "x6")
+            try transfer(p, bytes, true, false)
+            return
+        end if
+        if part.packed_field <> 0 then
+            try packed_field(p, id, v, part)
+            return
+        end if
+        if op == 20 or op == 21 then part = try indexed(p, v, part)
+        else try locate(p, v.mode, v.root, part.offset, "x6") end if
+    end if
+    store := op == 15 or op == 17 or op == 19 or op == 21 or op == 29
+    value := if store then args[v.count - 1] else id end if
+    bytes := p.plan.values[value - 1].size
+    if store then try load(p, value, "x5") end if
+    if part.unaligned and bytes > 1 then
+        if bytes == 8 then try bytes_of(o, store, "x27", 4, 4) end if
+        try bytes_of(o, store, "x5", if bytes == 8 then 4 else bytes end if, 0)
+    else
+        try memory(o, store, bytes, "x5", "x6")
+    end if
+    return when store
+    if part.shape <> 0 and h.w.rows[part.shape].kind == checking.atoms then
+        try validate_atoms(h, p.item, part.shape, p)
+    end if
+    try save(p, id, "x5")
+end storage
+
+--  Scalar addresses captured from a byte-packed field keep its layout
+--  even after a later block reloads the pointer.
+byte_address: (p: emission, slot: usize) -> (yes: bool) ! syntax.no_room =
+    yes = false
+    r := p.plan.r
+    s := p.h.t.slots[r.slot_base + slot - 1]
+    return when s.address == 0 or s.declaration <> 0
+    for v in p.h.t.values[r.value_base..<r.value_base + r.values] do
+        continue when v.op <> lowering.store or v.payload <> u128(slot)
+        root := p.h.t.values[r.value_base + p.h.t.operands[v.start] - 1]
+        return when root.op <> 6
+        part := try storage_part(p, root.mode, root.root, root.base, root.path)
+        yes = part.unaligned
+        return
+    end for
+end byte_address
+
+bytes_of: (o: hosted.output, store: bool, reg: []u8, count: usize, offset: usize) -> none ! syntax.no_room =
+    if store then
+        try memory_word(o, true, 1, reg, "x6", offset, false)
+        for i in usize(1)..<count do
+            try hosted.append(o, "srli x7, ")
+            try hosted.append(o, reg)
+            try amount(o, ", ", 8 * i)
+            try memory_word(o, true, 1, "x7", "x6", offset + i, false)
+        end for
+    else
+        mut i := count - 1
+        try memory_word(o, false, 1, reg, "x6", offset + i, false)
+        while i > 0 do
+            dec i
+            try hosted.append(o, "slli ")
+            try hosted.append(o, reg)
+            try line(o, ", ", reg, ", 8")
+            try memory_word(o, false, 1, "x7", "x6", offset + i, false)
+            try hosted.append(o, "or ")
+            try hosted.append(o, reg)
+            try line(o, ", ", reg, ", x7")
+        end while
+    end if
+end bytes_of

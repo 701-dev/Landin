@@ -4,7 +4,7 @@ frame: type = struct
     reached: bool
     ours: bool
     known: bool
-    depth: i128
+    depth: i64
 end frame
 
 --  Meet incoming paths. Unreachable paths contribute no information.
@@ -83,7 +83,7 @@ follow: (rows: []mut line, text: []u8) -> (ok: bool) =
             if id == 0 then
                 r.link = heads[key]
                 heads[key] = i + 1
-                r.incoming = zeroed
+                r.state = zeroed
             end if
             r.symbol = heads[key]
             if id <> 0 then
@@ -118,17 +118,19 @@ follow: (rows: []mut line, text: []u8) -> (ok: bool) =
                 if not falls then
                     current = zeroed
                 end if
-                current = meet(current, rows[r.symbol - 1].incoming)
+                current = meet(current, rows[r.symbol - 1].state)
                 falls = true
             end if
-            r.before = current
-            rows[i] = r
+            if r.kind == load or r.kind == store then
+                r.state = current
+                rows[i] = r
+            end if
             if (r.kind == branch or r.kind == leave) and r.symbol <> 0 then
-                old: frame = rows[r.symbol - 1].incoming
+                old: frame = rows[r.symbol - 1].state
                 merged: frame = meet(old, current)
                 if old.reached <> merged.reached or old.ours <> merged.ours or old.known <> merged.known or old.depth <> merged.depth then
                     mut target: line = rows[r.symbol - 1]
-                    target.incoming = merged
+                    target.state = merged
                     rows[r.symbol - 1] = target
                     changed = true
                 end if
@@ -147,7 +149,7 @@ end follow
 escapes: (r: line) -> (yes: bool) =
     yes = r.kind == opaque or r.kind == indirect
     if r.kind == store then
-        yes = r.value == sp or (r.value == fp and r.before.ours)
+        yes = r.value == sp or (r.value == fp and r.state.ours)
     elsif r.kind == atomic_access or r.kind == plain or r.kind == branch or r.kind == call then
         adjusts: bool = r.adds and frame_reg(r.dest) and frame_reg(r.source)
         yes = (r.reads & (bit(fp) | bit(sp))) <> 0 and not adjusts
@@ -164,12 +166,12 @@ drop_unread: (rows: []mut line) -> (kept: usize) =
         r: line = rows[i]
         return when escapes(r)
         if r.kind == load and frame_reg(r.base) then
-            mut start: i128 = r.offset
+            mut start: i64 = r.offset
             if r.base == sp then
-                return when not r.before.known
-                start = start - r.before.depth
+                return when not r.state.known
+                start = start - r.state.depth
             end if
-            mut k: i128 = start
+            mut k: i64 = start
             while k < start + r.width do
                 if k >= -2048 and k <= 0 then
                     read[usize(k + 2048)] = true
@@ -182,8 +184,8 @@ drop_unread: (rows: []mut line) -> (kept: usize) =
     i = 0
     while i < lenof rows do
         mut r: line = rows[i]
-        if r.kind == store and r.base == fp and r.before.ours and r.offset >= -2048 and r.offset + r.width <= -16 then
-            mut k: i128 = r.offset
+        if r.kind == store and r.base == fp and r.state.ours and r.offset >= -2048 and r.offset + r.width <= -16 then
+            mut k: i64 = r.offset
             while k < r.offset + r.width and not read[usize(k + 2048)] do
                 inc k
             end while
@@ -199,8 +201,8 @@ address_from_stack: (rows: []mut line) -> none =
     mut i: usize = 0
     while i < lenof rows do
         mut r: line = rows[i]
-        if r.stack and r.base == fp and r.before.ours and r.before.known then
-            offset: i128 = r.offset + r.before.depth
+        if r.stack and r.base == fp and r.state.ours and r.state.known then
+            offset: i64 = r.offset + r.state.depth
             if offset >= 0 and offset <= 63 * r.width and offset % r.width == 0 then
                 r.changed = true
                 r.base = sp

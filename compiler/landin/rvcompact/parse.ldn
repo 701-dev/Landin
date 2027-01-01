@@ -34,11 +34,11 @@ line: type = struct
     reads: u64
     value: usize
     base: usize
-    offset: i128
-    width: i128
+    offset: i64
+    width: i64
+    source: usize
     home: bool
     stack: bool
-    source: usize
     adds: bool
     move: bool
     pure: bool
@@ -48,8 +48,9 @@ line: type = struct
     --  Indices plus one. Duplicate definitions share one incoming state.
     link: usize
     symbol: usize
-    incoming: frame
-    before: frame
+    --  Labels hold the meet of incoming branches. Memory operations
+    --  hold the state immediately before the access.
+    state: frame
 end line
 
 bit: (reg: usize) -> (mask: u64) =
@@ -59,9 +60,11 @@ bit: (reg: usize) -> (mask: u64) =
     end if
 end bit
 
-invalid: i128 = 1000000000
+--  Signed offsets have at most nine decimal digits. Even sixteen
+--  flow passes over the largest line table fit a signed 64-bit depth.
+invalid: i64 = 1000000000
 
-number: (text: []u8) -> (n: i128) =
+number: (text: []u8) -> (n: i64) =
     n = invalid
     mut i: usize = 0
     negative: bool = lenof text > 0 and text[0] == 45
@@ -69,10 +72,10 @@ number: (text: []u8) -> (n: i128) =
         inc i
     end if
     return when lenof text <= i or lenof text > i + 9
-    mut value: i128 = 0
+    mut value: i64 = 0
     while i < lenof text do
         return when text[i] < 48 or text[i] > 57
-        value = value * 10 + i128(text[i] - 48)
+        value = value * 10 + i64(text[i] - 48)
         inc i
     end while
     n = value
@@ -116,7 +119,7 @@ register_of: (text: []u8) -> (reg: usize) =
     end if
 end register_of
 
-access_width: (op: []u8) -> (n: i128) =
+access_width: (op: []u8) -> (n: i64) =
     n = 0
     if modules.among(op, "lb lbu sb") then
         n = 1
@@ -131,7 +134,7 @@ end access_width
 
 address: type = struct
     base: usize
-    offset: i128
+    offset: i64
 end address
 
 memory: (text: []u8) -> (a: address) =

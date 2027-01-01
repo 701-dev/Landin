@@ -190,7 +190,11 @@ local_load: (c: context, id: usize, index: usize) -> none ! syntax.no_room =
     held: usize = c.plan.slots[index - 1].reg
     dest: usize = c.plan.values[id - 1].reg
     s: lowering.slot = slot(c, index)
-    if s.kind == 8 and s.sealed == 0 and ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or hosted.saved_faults(c.h.t, c.plan.r, id) <> 0 or (id < c.plan.r.values and c.h.t.values[c.plan.r.value_base + id].op == 79)) then
+    --  A wrapper can forward the call status straight to a failure
+    --  return. Only typed atom loads and saved copies need validation.
+    if s.kind == 8 and s.sealed == 0 and
+      ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or
+       hosted.saved_faults(c.h.t, c.plan.r, id) <> 0) then
         try access_slot(c, index, 5, false)
         try validate_atoms(c, id, s.shape, 5)
         try deliver(c, id, 5, true)

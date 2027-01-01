@@ -1,5 +1,6 @@
 import compiler/landin/lowering
 import compiler/landin/syntax
+import compiler/landin/modules
 
 signed: (k: usize) -> (yes: bool) =
     yes = (k >= 11 and k <= 14) or k == 17
@@ -65,6 +66,33 @@ compare: (c: context, id: usize, op: usize, kind: usize) -> none ! syntax.no_roo
     end if
 end compare
 
+--  A single-use choice of one or zero can increment the other
+--  addend on the same flags. Only absorb sums that cannot trap.
+increment: (c: context, id: usize, cond: []u8, up: bool) -> (done: bool) ! syntax.no_room =
+    done = false
+    return when c.plan.values[id - 1].references <> 1 or id >= c.plan.r.values
+    next := inst(c, id + 1)
+    current := inst(c, id)
+    return when next.inside <> current.inside or next.count <> 2
+    left := operand(c, id + 1, 1)
+    right := operand(c, id + 1, 2)
+    return when (left == id) == (right == id)
+    --  A wrapping u64 subtraction of a borrow uses the carry directly.
+    borrow := next.op == 45 and next.kind == 9 and up and modules.same(cond, "lo") and right == id
+    return when not borrow and next.op <> 44 and not (next.op == 42 and next.loose <> 0)
+    other := if left == id then right else left end if
+    source := try read(c, other, "x10", false)
+    dest := try target(c, id + 1, "x9")
+    if borrow then
+        try ternary(c, "sbc", dest, source, "xzr")
+    else
+        try ternary(c, "cinc", dest, source, cond)
+    end if
+    try deliver(c, id + 1, dest, false)
+    c.state[4] = id + 1
+    done = true
+end increment
+
 choice: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
     test: usize = operand(c, id, 1)
     a: usize = operand(c, id, 2)
@@ -96,6 +124,7 @@ choice: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
                 inverted: []u8 = try inverse(try cat(c, "b.", cond))
                 cond = inverted[2..<4]
             end if
+            return when try increment(c, id, cond, constant_bits(c, a) == 1)
             try binary(c, "cset", try reg_view(c, dest, false), cond)
         else
             left: []u8 = try read(c, a, "x10", true)

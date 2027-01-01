@@ -1,0 +1,142 @@
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+signed_kind: (kind: usize) -> (yes: bool) =
+    yes = (kind >= 11 and kind <= 14) or kind == 17
+end signed_kind
+
+immediate: (o: hosted.output, head: []u8, value: u128) -> none ! syntax.no_room =
+    low := value & 0xffffffff
+    try hosted.append(o, head)
+    if low >= 2147483648 then
+        try hosted.append(o, "-")
+        try hosted.decimal(o, 4294967296 - low)
+    else try hosted.decimal(o, low) end if
+    try hosted.append(o, "\n")
+end immediate
+
+number: (p: emission, v: lowering.instruction) -> none ! syntax.no_room =
+    bytes := frames.target_size(p.plan, v.kind)
+    mut n := v.payload
+    if v.extra <> 0 and v.kind <> 18 and v.kind <> 19 then
+        n = (u128(0) -% n) & ((u128(1) << u128(8 * bytes)) - 1)
+    end if
+    try immediate(p.h.o, "li x5, ", n)
+    if bytes == 8 then try immediate(p.h.o, "li x27, ", n >> 32) end if
+end number
+
+fit: (p: emission, kind: usize, reg: []u8) -> none ! syntax.no_room =
+    return when word_width(kind) == 4
+    try extend(p.h.o, kind, "x30", reg)
+    try line(p.h.o, "mv x20, x30\nmv x21, ", reg, "")
+    try trap(p.h, p.item, "bne x20, x21, ", p)
+end fit
+
+convert: (p: emission, id: usize, v: lowering.instruction, arg: usize) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    src := h.t.values[p.plan.r.value_base + arg - 1].kind
+    dst := v.kind
+    wide := p.plan.values[arg - 1].size == 8
+    pair := wide or p.plan.values[id - 1].size == 8
+    reg: []u8 = if pair then "x10" else "x5" end if
+    inc p.serial[0]
+    done := p.serial[0]
+    if src == 18 or src == 19 or dst == 18 or dst == 19 then
+        try float_conversion(p, src, dst, arg, done)
+        try step(h, "", done, ":")
+        try save(p, id, "x10")
+        return
+    end if
+    try load(p, arg, reg)
+    if signed_kind(src) and word_width(src) < 4 then try extend(o, src, reg, reg) end if
+    if pair and not wide then
+        try hosted.append(o, if signed_kind(src) then "srai x11, x10, 31\n" else "li x11, 0\n" end if)
+    end if
+    if not pair then inc p.serial[0] end if
+    if dst == 20 then
+        if pair then
+            try trap(h, p.item, "bnez x11, ", p)
+            try hosted.append(o, "li x6, 1\n")
+            try trap(h, p.item, "bltu x6, x10, ", p)
+        else
+            try hosted.append(o, "mv x20, x5\nli x21, 1\n")
+            try trap(h, p.item, "bltu x21, x20, ", p)
+        end if
+    elsif v.loose == 0 and dst >= 6 and dst <= 17 then
+        if src >= 6 and src <= 17 and signed_kind(src) <> signed_kind(dst) then
+            try trap(h, p.item, if pair then "bltz x11, " else "bltz x5, " end if, p)
+        end if
+        if pair and p.plan.values[id - 1].size < 8 then
+            try fit_pair(p, dst)
+        else try fit(p, dst, reg) end if
+    end if
+    if pair then try step(h, "", done, ":") end if
+    try save(p, id, reg)
+end convert
+
+choose: (p: emission, v: lowering.instruction, args: []usize) -> none ! syntax.no_room =
+    r := p.plan.r
+    h := p.h
+    left := h.t.values[r.value_base + args[1] - 1]
+    right := h.t.values[r.value_base + args[2] - 1]
+    inc p.serial[0]
+    done := p.serial[0]
+    if left.op == 0 and right.op == 0 and left.payload <= 1 and right.payload <= 1
+      and left.payload <> right.payload and left.extra == 0 and right.extra == 0
+      and v.kind <= 17 and frames.target_size(p.plan, v.kind) <= 4 then
+        try load(p, args[0], "x5")
+        if left.payload == 0 then try hosted.append(h.o, "xori x5, x5, 1\n") end if
+    else
+        try load(p, args[0], "x7")
+        try load(p, args[1], "x5")
+        try step(h, "bnez x7, ", done, "")
+        try load(p, args[2], "x5")
+        try step(h, "", done, ":")
+    end if
+end choose
+
+unary: (p: emission, v: lowering.instruction, arg: usize) -> none ! syntax.no_room =
+    o := p.h.o
+    fail syntax.no_room when p.plan.values[arg - 1].size == 8
+    try load(p, arg, "x5")
+    if v.op == 35 then try hosted.append(o, "xori x5, x5, 1\n")
+    elsif v.op == 34 then try hosted.append(o, "not x5, x5\n")
+    elsif v.kind == 18 then try hosted.append(o, "li x6, -2147483648\nxor x5, x5, x6\n")
+    else
+        if signed_kind(v.kind) and word_width(v.kind) < 4 then try extend(o, v.kind, "x5", "x5") end if
+        try hosted.append(o, "mv x20, zero\nmv x21, x5\n")
+        try add_sub(p, v, true)
+        if v.loose == 0 then try fit(p, v.kind, "x5") end if
+    end if
+end unary
+
+bounds: (p: emission, v: lowering.instruction, arg: usize) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    signed := signed_kind(v.kind)
+    fail syntax.no_room when p.plan.values[arg - 1].size > 4
+    try load(p, arg, "x5")
+    if signed and word_width(v.kind) < 4 then try extend(o, v.kind, "x5", "x5") end if
+    mut bits := u128(word_width(v.kind)) * 8
+    if signed then dec bits end if
+    edge := u128(1) << bits
+    if v.payload <> (if signed then u128(0) -% edge else u128(0) end if) then
+        try immediate(o, "li x6, ", v.payload)
+        try hosted.append(o, "mv x20, x5\nmv x21, x6\n")
+        try trap(h, p.item, if signed then "blt x20, x21, " else "bltu x20, x21, " end if, p)
+    end if
+    if v.upper <> edge - 1 then
+        try immediate(o, "li x6, ", v.upper)
+        try hosted.append(o, "mv x20, x5\nmv x21, x6\n")
+        try trap(h, p.item, if signed then "blt x21, x20, " else "bltu x21, x20, " end if, p)
+    end if
+end bounds
+
+fit_pair: (p: emission, dst: usize) -> none ! syntax.no_room =
+    try hosted.append(p.h.o, if signed_kind(dst) then "srai x6, x10, 31\n" else "li x6, 0\n" end if)
+    try trap(p.h, p.item, "bne x11, x6, ", p)
+    try fit(p, dst, "x10")
+end fit_pair

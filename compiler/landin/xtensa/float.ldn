@@ -1,0 +1,111 @@
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Soft-float helpers receive singles in consecutive words and doubles
+--  in even pairs. The sign of a comparison result encodes the relation.
+floating: (p: emission, id: usize, op: usize, kind: usize, left: usize, right: usize) -> none ! syntax.no_room =
+    o := p.h.o
+    try load(p, left, "x10")
+    try load(p, right, if kind == 18 then "x11" else "x12" end if)
+    try hosted.append(o, "call __")
+    if op >= 53 then
+        names: [6][]u8 = ["eq", "ne", "lt", "le", "gt", "ge"]
+        predicates: [6][]u8 = ["seqz x5, x10", "snez x5, x10", "slti x5, x10, 0", "slti x5, x10, 1", "sgtz x5, x10", "slti x5, x10, 0\nxori x5, x5, 1"]
+        try line(o, names[op - 53], if kind == 18 then "sf" else "df" end if, "2, 4")
+        try line(o, predicates[op - 53], "", "")
+        try save(p, id, "x5")
+    else
+        names: [6][]u8 = ["mul", "div", "", "", "add", "sub"]
+        fail syntax.no_room when op < 38 or op > 43 or op == 40 or op == 41
+        try line(o, names[op - 38], if kind == 18 then "sf" else "df" end if, "3, 4")
+        try save(p, id, "x10")
+    end if
+end floating
+
+--  Decode the significand explicitly. A helper's answer for NaN or
+--  for an out-of-range conversion would lose the required trap.
+truncate_float: (p: emission, src: usize, dst: usize, done: usize) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    single := src == 18
+    if single then try hosted.append(o, "mv x14, x10\nsrli x6, x14, 23\nli x7, 255\n")
+    else try hosted.append(o, "mv x14, x11\nsrli x6, x14, 20\nli x7, 2047\n") end if
+    try hosted.append(o, "and x6, x6, x7\n")
+    try trap(h, p.item, "beq x6, x7, ", p)
+    try hosted.append(o, if single then "addi x6, x6, -127\n" else "addi x6, x6, -1023\n" end if)
+    try step(h, "bltz x6, ", done, "_zero")
+    try hosted.append(o, "li x7, 64\n")
+    try trap(h, p.item, "bgeu x6, x7, ", p)
+    if single then
+        try hosted.append(o, "li x7, 8388607\nand x10, x10, x7\nli x7, 8388608\nor x10, x10, x7\nli x11, 0\nli x7, 23\n")
+    else
+        try hosted.append(o, "li x7, 1048575\nand x11, x11, x7\nli x7, 1048576\nor x11, x11, x7\nli x7, 52\n")
+    end if
+    try step(h, "bltu x6, x7, ", done, "_right")
+    try hosted.append(o, "sub x12, x6, x7\n")
+    try shift_pair(p, true, false)
+    try step(h, "j ", done, "_sign")
+    try step(h, "", done, "_right:")
+    try hosted.append(o, "sub x12, x7, x6\n")
+    try shift_pair(p, false, false)
+    try step(h, "", done, "_sign:")
+    try step(h, "bgez x14, ", done, "_positive")
+    if signed_kind(dst) then
+        try hosted.append(o, "li x6, -2147483648\n")
+        try trap(h, p.item, "bltu x6, x11, ", p)
+        try step(h, "bne x11, x6, ", done, "_negate")
+        try trap(h, p.item, "bnez x10, ", p)
+        try step(h, "", done, "_negate:")
+        try negate_pair(o)
+    else
+        try hosted.append(o, "or x6, x10, x11\n")
+        try trap(h, p.item, "bnez x6, ", p)
+    end if
+    try step(h, "j ", done, "_fit")
+    try step(h, "", done, "_positive:")
+    if signed_kind(dst) then try trap(h, p.item, "bltz x11, ", p) end if
+    try step(h, "j ", done, "_fit")
+    try step(h, "", done, "_zero:")
+    try hosted.append(o, "li x10, 0\nli x11, 0\n")
+    try step(h, "", done, "_fit:")
+    if dst <> 9 and dst <> 14 then try fit_pair(p, dst) end if
+end truncate_float
+
+float_conversion: (p: emission, src: usize, dst: usize, arg: usize, done: usize) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    try load(p, arg, "x10")
+    if dst == 18 or dst == 19 then
+        return when src == dst
+        if src == 18 then try hosted.append(o, "call __extendsfdf2, 4\n")
+        elsif src == 19 then
+            try hosted.append(o, "call __truncdfsf2, 4\nli x6, 2139095040\nand x7, x10, x6\n")
+            try step(h, "bne x7, x6, ", done, "")
+            try load(p, arg, "x12")
+            try hosted.append(o, "li x6, 2146435072\nand x7, x13, x6\n")
+            try trap(h, p.item, "bne x7, x6, ", p)
+        else
+            if signed_kind(src) and word_width(src) < 4 then try extend(o, src, "x10", "x10") end if
+            try hosted.append(o, if signed_kind(src) then "call __float" else "call __floatun" end if)
+            try line(o, if p.plan.values[arg - 1].size == 8 then "di" else "si" end if, if dst == 18 then "sf" else "df" end if, ", 4")
+        end if
+    elsif dst == 20 then
+        if src == 18 then
+            try hosted.append(o, "slli x6, x10, 1\n")
+            try step(h, "beqz x6, ", done, "_zero")
+            try hosted.append(o, "li x6, 1065353216\n")
+            try trap(h, p.item, "bne x10, x6, ", p)
+        else
+            try hosted.append(o, "slli x6, x11, 1\nor x6, x6, x10\n")
+            try step(h, "beqz x6, ", done, "_zero")
+            try trap(h, p.item, "bnez x10, ", p)
+            try hosted.append(o, "li x6, 1072693248\n")
+            try trap(h, p.item, "bne x11, x6, ", p)
+        end if
+        try hosted.append(o, "li x10, 1\n")
+        try step(h, "j ", done, "")
+        try step(h, "", done, "_zero:")
+        try hosted.append(o, "li x10, 0\n")
+    else try truncate_float(p, src, dst, done) end if
+end float_conversion

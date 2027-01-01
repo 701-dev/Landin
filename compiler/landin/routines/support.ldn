@@ -151,7 +151,13 @@ stack_stub: (h: hosted.context, symbols_on: bool, reports: trap_sites.table) -> 
     try hosted.append(o, "\tnop\n")
     try hosted.append(o, local_prefix)
     try hosted.append(o, "landin_stack_entered:\n\tmovq %r13, %rdi\n\tcall *%r12\n")
-    if reports.enabled then
+    if reports.handler <> 0 then
+        try hosted.append(o, "\tmovl $")
+        try hosted.decimal(o, u128(reports.codes[3]))
+        try hosted.append(o, ", %edi\n\txorl %esi, %esi\n\tcall ")
+        try hosted.append(o, hosted.name(h, reports.handler))
+        try hosted.append(o, "\n\tud2\n")
+    elsif reports.enabled then
         try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3, false)
     else
         try hosted.append(o, "\tud2\n")
@@ -236,17 +242,18 @@ public support_reporting: (h: hosted.context, symbols_on: bool, objective: usize
     if single then
         try sign_mask(h, "landin_vector_sign_f32", "\t.long 0x80000000\n", 8)
     end if
-    if reports.handler <> 0 then
-        if h.coff then
-            try hosted.append(h.o, "\t.section .bss$landin_panic,\"bw\"\n")
-        else
-            try hosted.append(h.o, "\t.section .bss.landin_panic,\"aw\",@nobits\n")
-        end if
-        try hosted.append(h.o, "\t.balign 4\n")
-        try hosted.append(h.o, hosted.word(h, h.prefix))
-        try hosted.append(h.o, "landin_panic_active:\n\t.zero 4\n")
-    end if
 end support_reporting
+
+public panic_latch: (h: hosted.context) -> none ! syntax.no_room =
+    if h.coff then
+        try hosted.append(h.o, "\t.pushsection .bss$landin_panic,\"bw\"\n")
+    else
+        try hosted.append(h.o, "\t.pushsection .bss.landin_panic,\"aw\",@nobits\n")
+    end if
+    try hosted.append(h.o, "\t.balign 4\n")
+    try hosted.append(h.o, hosted.word(h, h.prefix))
+    try hosted.append(h.o, "landin_panic_active:\n\t.zero 4\n\t.popsection\n")
+end panic_latch
 
 public trailer: (h: hosted.context, stack: bool) -> none ! syntax.no_room =
     if not h.coff then
