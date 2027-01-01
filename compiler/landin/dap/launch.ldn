@@ -1,10 +1,35 @@
 import compiler/landin/files
-import compiler/landin/native_files
 import compiler/landin/native_processes as native
 import core/data
 import core/mem
 import core/text
+import platform/posix
 import strings/base64
+
+--  Selection needs only the magic and ABI byte. Read the prefix directly:
+--  hosted/system's read-only open also asks for descriptor status, which
+--  needs statx on Linux and fails under WSL 1 even for a readable PE.
+image_header: (path: []u8, into: []mut u8) -> (r: files.reply) =
+    r = zeroed
+    loop do
+        opened := posix.open_at(posix.working_directory, text.os_string_over(path), posix.reading, 0) else (err)
+            continue when err == posix.eintr
+            r.status = if err == posix.enoent or err == posix.enotdir then files.missing else files.refused end if
+            return
+        end
+        while r.size < lenof into do
+            n := posix.read(opened, into[r.size..<lenof into]) else (err)
+                continue when err == posix.eintr
+                r.status = files.refused
+                break
+            end
+            break when n == 0
+            r.size += n
+        end while
+        posix.close(opened) else begin r.status = files.refused end
+        return
+    end loop
+end image_header
 
 select_lldb: (header: []u8) -> (yes: bool) =
     yes = starts(header, "MZ") or starts(header, "\xcf\xfa\xed\xfe") or starts(header, "\xce\xfa\xed\xfe") or
@@ -239,7 +264,7 @@ launch: (s: ptr mut session, q: request) -> none ! failure =
     if given[0] <> 47 then try append(s.val.program, [if lenof dir > 0 then text.used(cwd) else base end if, "/"]) end if
     try text.append(s.val.program, given)
     program := text.used(s.val.program)
-    image := native_files.image_header(program, s.val.frame[0..<8])
+    image := image_header(program, s.val.frame[0..<8])
     if image.status <> files.ok then
         try refuse(s, q, ["cannot read the program ", program, if image.status == files.missing then ": it does not exist" else "" end if])
         return
