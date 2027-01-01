@@ -285,12 +285,42 @@ end main
             yield f'{target}-{mode}', args, arithmetic, status
             yield f'{target}-entry-{mode}', [*args, '--firmware-entry=reset'], (
                 b'mut ticks: u32 = 1\nreset: () -> none = ticks += 1 end reset\n'), status
+    private = b'mut count: u32 = 1\nstart: () -> none = count += 1 end start\n'
+    mixed = b"""mut count: u32 = 1
+helper: () -> none =
+    count += 1
+end helper
+public tick: () -> none =
+    helper()
+end tick
+unused: () -> none =
+    count += 2
+end unused
+"""
+    # A public main is always visible. These sources have no such root.
+    for target in ('cortex-m0', 'rv32', 'xtensa'):
+        flags = ['compile', library, '--target=' + target, '--emit=asm', 'main.ldn', '-o', 'out.s']
+        for name, program in (('private', private), ('mixed', mixed)):
+            yield f'{target}-{name}', flags, program, 0
+            yield f'{target}-{name}-lines', [*flags, '--debug=lines'], program, 0
+        yield f'{target}-start', [*flags, '--firmware-entry=start'], private, 0
+    prepared = source('runtime/stack-exhausted-reaches-the-handler')
+    setup = 'compiler.stack_prepare(memory[0..<2048], fibre, 3)'
+    recursive = stack.HANDLER.replace('BODY', stack.RECURSIVE).replace('SETUP', setup)
+    large = stack.HANDLER.replace('BODY', stack.LARGE.replace('512', '1024')).replace('SETUP', setup)
+    for target in ('linux-rv64', 'rv32', 'cortex-m0'):
+        flags = ['check', library, '--target=' + target, 'main.ldn']
+        yield f'{target}-check-prepared', flags, prepared, 0
+        yield f'{target}-check-recursive', flags, recursive.encode(), 1
+        yield f'{target}-check-large', [*flags, '--optimize=none'], large.encode(), 1
     for target in ('wasm32', 'wasm32-wasi', 'wasm32-browser'):
         flags = ['compile', f'--library={library_root}', '--target=' + target, 'main.ldn', '-o', 'out.wasm']
         yield target, flags, arithmetic, 0
         yield target + '-library', flags, b'public identity: (x: i64) -> (y: i64) = x end identity\n', 0
         yield target + '-debug', [*flags, '--debug=lines'], arithmetic, 1
         yield target + '-assembly', [*flags, '--emit=asm'], arithmetic, 1
+        yield target + '-assembly-entry', [*flags, '--emit=asm', '--firmware-entry=start'], arithmetic, 1
+        yield target + '-debug-entry', [*flags, '--debug=lines', '--firmware-entry=start'], arithmetic, 1
     for target, data in (
             ('wasm32-wasi', (ROOT / 'compiler/tests/wasi/pages.ldn').read_bytes()),
             ('wasm32-browser', b'import platform/browser\npublic main: () -> (code: i32) = i32(browser.finish()) end main\n')):

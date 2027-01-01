@@ -154,7 +154,9 @@ firmware_image: (host: context, r: request, w: checking.table, t: lowering.table
     for i in usize(0)..<t.used[0] do
         item := t.items[i]
         items[i].id = i + 1
-        if item.datum <> 0 or symbols[i].visible then live[i] = 1 end if
+        --  Without a reset entry there is no call graph root. Assembly
+        --  must retain every routine for the eventual linker to select.
+        if entry_id == 0 or item.datum <> 0 or symbols[i].visible then live[i] = 1 end if
         continue when item.declaration == 0
         decl := w.declarations[item.declaration - 1]
         n := checking.node(w, checking.declared(w, item.declaration))
@@ -162,7 +164,10 @@ firmware_image: (host: context, r: request, w: checking.table, t: lowering.table
         source := w.bytes[file.first..<file.limit]
         if file.owner == 1 and item.datum == 0 and item.blocks > 0 then
             name := try scanning.spelling(w.names, decl.name)
-            if modules.same(name, "panic_handler") then panic = hosted.name(h, i + 1) end if
+            if modules.same(name, "panic_handler") then
+                panic = hosted.name(h, i + 1)
+                live[i] = 1
+            end if
         end if
         if n.region_end <> 0 or n.section_end <> 0 or n.keep <> 0 or n.vector_end <> 0 or n.boot <> 0 then
             live[i] = 1
@@ -219,12 +224,13 @@ firmware_image: (host: context, r: request, w: checking.table, t: lowering.table
         try firmware.startup(f)
         try hosted.append(out, "\n")
     end if
+    mut measured: handler_frames = zeroed
     if rv then
         mut near := true
         for region in p.regions do
             if region.length > 1048576 then near = false end if
         end for
-        try riscv_body(d, nodes, objective, 0, 0, [], near, live)
+        try riscv_body(d, nodes, objective, 0, 0, [], near, live, modules.same(r.mode, "check"), measured)
     elsif xt then
         mut serial: [1]usize = zeroed
         for i in usize(1)..t.used[0] do
@@ -232,12 +238,18 @@ firmware_image: (host: context, r: request, w: checking.table, t: lowering.table
             continue when live[i - 1] == 0 or item.blocks == 0 or item.datum <> 0
             stage := item.declaration <> 0 and w.store.items[checking.declared(w, item.declaration) - 1].boot <> 0
             if stage then try firmware.stage_start(f) end if
-            _ = try xtensa.routine(d, i, serial)
+            frame := try xtensa.routine(d, i, serial)
+            measured.sizes[i - 1] = frame
+            if frame <> 0 then measured.depths[i - 1] = frame + 16 end if
             if stage then try firmware.stage_end(f) end if
         end for
         try machine_data(h)
     else
-        try cortex_routines(h, d, f, sections, live, nodes, objective, modules.same(level, "armv8-m.main"), host.errors)
+        try cortex_routines(h, d, f, sections, live, nodes, objective, modules.same(level, "armv8-m.main"), host.errors, measured)
+    end if
+    if modules.same(r.mode, "check") then
+        status = try check_frames(host, r, h, measured)
+        return
     end if
     if r.plan.debug then try debug_sections(host, d, false) end if
     try hosted.append(out, if rv or xt then "\t.section .note.GNU-stack,\"\",@progbits\n"

@@ -220,20 +220,17 @@ asm_store: (c: context, part: lowering.ops_operand, r: usize, waiting: []bool) -
     try memory(c, true, frames.target_size(c.plan, part.kind), r, base, "0")
 end asm_store
 
-assembly: (c: context, id: usize) -> none ! syntax.no_room =
-    v: lowering.instruction = inst(c, id)
-    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<v.extra + v.assembly_count]
-    text: []u8 = hosted.word(c.h, usize(v.payload))
+--  Stack analysis must expand operands with the emitter's register
+--  choices, including the fixed registers in Linux startup assembly.
+public asm_registers: (h: hosted.context, text: []u8, parts: []lowering.ops_operand,
+                       chosen: []mut usize) -> none ! syntax.no_room =
     mut held: [64]bool = zeroed
-    mut chosen: [256]usize = zeroed
-    mut inputs: [256]usize = zeroed
-    mut waiting: [64]bool = zeroed
     fail syntax.no_room when lenof parts > lenof chosen
     asm_taken(text, held[0..<64])
     mut i: usize = 0
     while i < lenof parts do
         if parts[i].register <> 0 then
-            r: usize = asm_reg(hosted.word(c.h, parts[i].register))
+            r: usize = asm_reg(hosted.word(h, parts[i].register))
             fail syntax.no_room when r == 0 or r >= 64
             chosen[i] = r
             held[r] = true
@@ -241,7 +238,6 @@ assembly: (c: context, id: usize) -> none ! syntax.no_room =
         inc i
     end while
     i = 0
-    mut arg: usize = 0
     while i < lenof parts do
         part: lowering.ops_operand = parts[i]
         if chosen[i] == 0 then
@@ -257,6 +253,22 @@ assembly: (c: context, id: usize) -> none ! syntax.no_room =
             chosen[i] = bank[j]
             held[bank[j]] = true
         end if
+        inc i
+    end while
+end asm_registers
+
+assembly: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<v.extra + v.assembly_count]
+    text: []u8 = hosted.word(c.h, usize(v.payload))
+    mut chosen: [256]usize = zeroed
+    mut inputs: [256]usize = zeroed
+    mut waiting: [64]bool = zeroed
+    try asm_registers(c.h, text, parts, chosen)
+    mut i: usize = 0
+    mut arg: usize = 0
+    while i < lenof parts do
+        part := parts[i]
         if part.direction == 0 or part.direction == 2 then
             inc arg
             inputs[i] = operand(c, id, arg)

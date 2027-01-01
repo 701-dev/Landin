@@ -520,16 +520,6 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         p.output = if modules.same(r.mode, "asm") then "a.s" else "a.out" end if
     end if
     try check_target(errors, p.target)
-    if (project or lenof tests_of > 0) and not modules.among(p.target, "cortex-m0 rv32 xtensa") then
-        for key in seen[0..<count] do
-            if modules.same(key, "--firmware-layout") then
-                try usage(errors, "--firmware-layout requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
-            end if
-        end for
-    end if
-    if lenof r.firmware_entry > 0 and not modules.among(p.target, "cortex-m0 rv32 xtensa") then
-        try usage(errors, "--firmware-entry requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
-    end if
     direct := toolchain.wasm(p)
     firmware_target := toolchain.firmware(p)
     assembly := lenof r.source >= 2 and modules.same(r.source[lenof r.source - 2..<lenof r.source], ".s")
@@ -553,6 +543,16 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         try hosted.append(errors, if firmware_target then "\n  = note: use --debug=lines or --debug=none\n"
             else "\n  = note: use --debug=full or --debug=none\n" end if)
         fail refused
+    end if
+    if (project or lenof tests_of > 0) and not firmware_target then
+        for key in seen[0..<count] do
+            if modules.same(key, "--firmware-layout") then
+                try usage(errors, "--firmware-layout requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
+            end if
+        end for
+    end if
+    if lenof r.firmware_entry > 0 and not firmware_target then
+        try usage(errors, "--firmware-entry requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
     end if
     p.debug = lines or p.debug
     p.native = modules.same(p.target, native)

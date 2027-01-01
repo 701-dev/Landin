@@ -79,7 +79,7 @@ lower: (host: context, r: request, cfg: modules.request,
     if modules.same(r.mode, "check") and w.target.hosted <> 0 then
         try check_link(host, r, w, t)
     end if
-    if modules.same(r.mode, "check") and (not handler or not prepares_stack(t)) then
+    if modules.same(r.mode, "check") and (not handler or not prepares_stack(t) or toolchain.wasm(r.plan)) then
         status = try check_report(host, r, w, cfg.g.units, t)
         return
     end if
@@ -214,7 +214,7 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     fail refused when host.tools.cancellation() <> 0
     try step(r, "backend")
     if toolchain.firmware(r.plan) then
-        if lenof r.stack <> 0 or lenof r.build <> 0 or r.panic then
+        if not modules.same(r.mode, "check") and (lenof r.stack <> 0 or lenof r.build <> 0 or r.panic) then
             try usage(host.errors, "the independent firmware backends do not yet emit build or stack reports or panic maps", "")
         end if
         status = try emit_firmware(host, r, w, inl_dest, slot_work.nodes, options.objective, directives, description)
@@ -225,7 +225,7 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
         return
     end if
     if modules.same(r.plan.target, "linux-rv64") then
-        if lenof r.stack <> 0 or lenof r.build <> 0 then
+        if not modules.same(r.mode, "check") and (lenof r.stack <> 0 or lenof r.build <> 0) then
             try usage(host.errors, "the independent RV64 backend does not yet emit build or stack reports", "")
         end if
         status = try emit_rv64(host, r, w, inl_dest, slot_work.nodes, scopes, options, report.instances, inl_work)
