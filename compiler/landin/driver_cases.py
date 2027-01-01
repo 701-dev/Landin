@@ -193,6 +193,24 @@ end pick
         ('result-arm-read', f'if which then {nested} else n.value end if'),
     ):
         yield name, check, result_arm.format(value=value).encode(), 1
+    # Operand mismatches preserve the inferred type and its flow effects.
+    # A failed field selection leaves no type, so the sink stays available.
+    for name, value in (
+        ('inferred-read', 'n + true'),
+        ('inferred-comparison', 'n == true'),
+        ('inferred-consumption', 'eat(s) + true'),
+        ('inferred-arm-consumption', 'if which then eat(s) + true else 4 end if'),
+        ('inferred-bad-selection', 'if which then n.value else eat(s) end if'),
+    ):
+        yield name, check, f"""box: type = struct
+    value: u32
+end box
+eat: (sink b: box) -> (n: u32) = n = b.value end eat
+pick: (which: bool, sink s: box) -> (n: u32) =
+    t := {value}
+    n = eat(s)
+end pick
+""".encode(), 1
     yield 'first-consumption', check, b"""eat: (sink r: u32) -> none = _ = r end eat
 twice: (r: u32) -> (n: u32) =
     eat(r)
