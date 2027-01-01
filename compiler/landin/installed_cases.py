@@ -11,6 +11,7 @@ import tarfile
 import driver_cases
 from driver_cases import ROOT, build_identity, lane_refine
 from files_cases import require
+from assemble_targets import host_target
 
 HERE = Path(__file__).resolve().parent
 SPLITS = [name for name, _, _ in build_identity.split_commands(ROOT)]
@@ -41,7 +42,7 @@ def build(refine, out):
         inputs = [build / 'identity.ldn'] if name == 'site' else [identity]
         if name == 'bindings':
             target = build / 'target.ldn'
-            target.write_text('default_target: []u8 = "linux-x86-64"\n')
+            target.write_text(f'default_target: []u8 = "{host_target()}"\n')
             inputs.append(target)
         subprocess.run([refine, 'compile', '--root=.', '--library=.', '--link=libc',
                         '-L', build, f'compiler/landin/native_{name}/main.ldn', *inputs,
@@ -50,8 +51,12 @@ def build(refine, out):
 
 
 def package(refine, out):
-    build_dir = build(refine, out)
-    archive = out / 'landin.tar.gz'
+    return relocate(refine, build(refine, out), out, 'landin')
+
+
+def relocate(refine, build_dir, out, implementation):
+    """Keep the original build and verify every file after unpacking."""
+    archive = out / f'{implementation}.tar.gz'
     subprocess.run([ROOT / 'scripts/package.sh', build_dir / BIN, archive], check=True)
     binaries = [BIN, *(TOOLS / f'refine-{name}' for name in SPLITS)]
     expected = {p: build_dir / p for p in binaries}
@@ -77,10 +82,14 @@ def package(refine, out):
     for name, source in expected.items():
         require(digest(prefix / name) == digest(source), name)
     info = verify(refine, prefix)
-    sources = sorted(str(path.relative_to(ROOT)) for path in HERE.rglob('*.ldn'))
     record = dict(version=info, archive=digest(archive), files=len(actual),
-                  landin_sources=build_identity.source_digest(ROOT, sources),
+                  implementation=implementation,
                   executables={str(p): digest(prefix / p) for p in binaries})
+    if implementation == 'landin':
+        sources = sorted(str(path.relative_to(ROOT)) for path in HERE.rglob('*.ldn'))
+        record['landin_sources'] = build_identity.source_digest(ROOT, sources)
+    else:
+        shutil.copyfile(build_dir / 'source-manifest.txt', out / 'source-manifest.txt')
     (out / 'installation.json').write_text(json.dumps(record, indent=2) + '\n')
     print(f'{len(actual)} files verified after relocation', flush=True)
     return prefix

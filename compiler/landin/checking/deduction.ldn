@@ -393,10 +393,17 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
         if phase == 1 then
             chosen = try enqueue(w, env, key)
             return when chosen == 0 or w.count[0] <> before
-            try record_call(w, key, chosen, 0, 0, 0, 0)
-            mut selected: selection = w.selections[w.count[calls]]
-            selected.deduction = env.actuals
-            w.selections[w.count[calls]] = selected
+            --  Inference still instantiates the generic and checks its
+            --  constraints and body. Only a live caller needs an edge.
+            if w.work[chosen].call_site == 0 then
+                w.work[chosen].call_site = key
+            end if
+            if w.count[inferring_binding] <> declaration_only then
+                try record_call(w, key, chosen, 0, 0, 0, 0)
+                mut selected: selection = w.selections[w.count[calls]]
+                selected.deduction = env.actuals
+                w.selections[w.count[calls]] = selected
+            end if
         end if
         inc phase
     end while

@@ -243,3 +243,4 @@ Answered:
 - [Q-1878 — Where should the driver port reach its first batch?](questions/Q-1878.md)
 - [Q-1908 — Where should the independent fixture differences be closed?](questions/Q-1908.md)
 - [Q-1953 — Where should the command port reach its first batch?](questions/Q-1953.md)
+- [Q-1974 — Should the rejection and rollback close R37.39?](questions/Q-1974.md)

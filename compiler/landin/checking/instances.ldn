@@ -12,6 +12,7 @@ end cell
 
 public instance: type = struct
     routine: usize
+    call_site: usize
     parent: usize
     actuals: usize
     arity: usize
@@ -71,6 +72,7 @@ cells_used: usize = 6
 nodes: usize = 7
 registered: usize = 8
 inferring_binding: usize = 9
+declaration_only: usize = 2 -- value of inferring_binding outside the call graph
 held_reports: usize = 10
 public discovered_tables: usize = 11
 public count_slots: usize = 12

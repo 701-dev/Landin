@@ -49,6 +49,7 @@ traversal_item: (w: table, key: usize, low: usize, sequence: usize) -> (id: usiz
             end if
         end for
         if count == 1 then
+            return when w.count[inferring_binding] == declaration_only
             --  The loop uses all four operations of this conformance.
             c := w.evidence[chosen]
             for j in usize(1)..c.entries do try schedule_provider(w, c, j) end for

@@ -66,13 +66,8 @@ instance_report: (w: checking.table, index: usize, out: hosted.output) -> (handl
     end if
     return when not handled
     dec out.used[0]
-    if issue.code <> 301 then
-        for s in w.selections[1..<w.count[checking.calls] + 1] do
-            if s.target == job then
-                try evidence_instance(w, w.work[job], s.site, out)
-                break
-            end if
-        end for
+    if issue.code <> 301 and w.work[job].call_site <> 0 then
+        try evidence_instance(w, w.work[job], w.work[job].call_site, out)
     end if
     if context.more <> 0 then
         try hosted.append(out, ", and ")

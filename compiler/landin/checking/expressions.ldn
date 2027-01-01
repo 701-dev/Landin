@@ -131,7 +131,7 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     r.inferring = 1
     w.rows[key] = r
     previous: usize = w.count[inferring_binding]
-    w.count[inferring_binding] = 1
+    if previous == 0 then w.count[inferring_binding] = 1 end if
     id = try expression(w, init, 0, key)
     w.count[inferring_binding] = previous
     if w.rows[init].invalid == 0 and (no_operand(w, init) or (id == 0 and w.store.items[init - 1].kind == syntax.k_bare_block)) then
@@ -659,6 +659,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
 end binary
 
 literal_operand: (w: table, key: usize) -> none ! syntax.no_room =
+    return when w.count[inferring_binding] == declaration_only
     k: usize = w.store.items[key - 1].kind
     mut op := k
     if k == syntax.k_assignment then
