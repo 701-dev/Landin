@@ -93,7 +93,17 @@ context: type = struct
     errors: hosted.output
 end context
 
-fixed if compiler.arch == arm64 then
+fixed if compiler.os == darwin then
+    native: []u8 = "darwin-arm64"
+elsif compiler.os == freebsd and compiler.arch == arm64 then
+    native: []u8 = "freebsd-arm64"
+elsif compiler.os == freebsd then
+    native: []u8 = "freebsd-x86-64"
+elsif compiler.os == windows and compiler.arch == arm64 then
+    native: []u8 = "windows-arm64"
+elsif compiler.os == windows then
+    native: []u8 = "windows-x86-64"
+elsif compiler.arch == arm64 then
     native: []u8 = "linux-arm64"
 else
     native: []u8 = "linux-x86-64"

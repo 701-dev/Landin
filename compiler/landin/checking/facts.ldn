@@ -179,7 +179,18 @@ merge_facts: (w: table, a: usize, b: usize) -> (set: usize) ! syntax.no_room =
     return when a == 0 or a == b
     set = a
     return when b == 0
-    set = 1
+    --  The lists run from newer to older allocations. Their common
+    --  tail survives the join without copying or membership tests.
+    mut common := a
+    mut right := b
+    while common <> right do
+        if common > right then
+            common = w.facts[common].next
+        else
+            right = w.facts[right].next
+        end if
+    end while
+    set = common
     mut side: usize = 0
     while side < 2 do
         mut i: usize = a
@@ -188,7 +199,7 @@ merge_facts: (w: table, a: usize, b: usize) -> (set: usize) ! syntax.no_room =
             i = b
             other = a
         end if
-        while i > 1 do
+        while i <> common do
             f: fact = w.facts[i]
             if (f.tag <> assigned_path or has_fact(w, other, f)) and not has_fact(w, set, f) then
                 set = try push_field(w, set, f.tag, f.place, f.source, f.site, f.field)

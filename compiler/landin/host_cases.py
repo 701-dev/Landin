@@ -61,7 +61,8 @@ def cases():
         if name.startswith('stack-'):
             profiles += (('none', 'all'), ('speed', 'all'))
         for optimize, specialize in profiles:
-            yield 'windows-arm64', name, optimize, specialize
+            for target in ('windows-arm64', 'freebsd-x86-64', 'windows-x86-64'):
+                yield target, name, optimize, specialize
     for specialize in ('off', 'all'):
         yield 'windows-arm64', 'r450-review-backend-large-routine', 'none', specialize
     for target in ('linux-arm64', 'linux-x86-64'):

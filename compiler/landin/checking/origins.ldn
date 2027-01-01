@@ -196,8 +196,10 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
     set = state
     return when state == 0 or (root == 0 and alias)
     whole: bool = not alias and path_parent(w, part) == 0
+    first := w.facts[0].next + 1
+    --  Keep the immutable suffix after the last removal or changed
+    --  result field. A new local usually leaves the entire set intact.
     mut i: usize = state
-    set = 1
     while i > 1 do
         f: fact = w.facts[i]
         mut keep: bool = true
@@ -211,15 +213,28 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         elsif whole and f.place == root then
             keep = false
         end if
-        if keep then
-            --  A partial write loses the original split into results.
-            mut field: usize = f.field
-            if root <> 0 and f.place == root and f.tag <> alias_storage and f.tag <> invalidated and f.tag <> walked_invalid then
-                field = 0
+        split := f.field <> 0 and root <> 0 and f.place == root and f.tag <> alias_storage and f.tag <> invalidated and f.tag <> walked_invalid
+        if not keep or split then
+            --  Materialize only the retained prefix. New facts are
+            --  private until the final link is installed.
+            mut cursor := set
+            while cursor <> i do
+                prior := w.facts[cursor]
+                _ = try push_field(w, 1, prior.tag, prior.place, prior.source, prior.site, prior.field)
+                cursor = prior.next
+            end while
+            if keep then
+                _ = try push_field(w, 1, f.tag, f.place, f.source, f.site, 0)
             end if
-            set = try push_field(w, set, f.tag, f.place, f.source, f.site, field)
+            set = f.next
         end if
         i = f.next
+    end while
+    mut k := first
+    while k <= w.facts[0].next do
+        w.facts[k].next = set
+        set = k
+        inc k
     end while
     return when root == 0
     if not alias then

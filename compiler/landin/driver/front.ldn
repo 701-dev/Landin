@@ -447,7 +447,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     --  Node ids are one-based. Leave room for generic instances and
     --  helper types above the last source node.
     row_limit := last.start + last.nodes + instance_reserve
-    mut work: [2049]checking.instance = zeroed
+    mut work: [item_capacity + 1]checking.instance = zeroed
     mut tables: [source_capacity]checking.conformance = zeroed
     mut selections: [8193]checking.selection = zeroed
     mut cells: [65537]checking.cell = zeroed
@@ -458,7 +458,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     mut fills: [source_capacity + 1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<2049], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<lenof work], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.

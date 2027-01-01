@@ -132,7 +132,11 @@ datum: (e: encoder, item: usize) -> none ! syntax.no_room =
     r: lowering.item = h.t.items[item - 1]
     mut typ: usize = simple(r.kind)
     if r.shape <> 0 and h.w.rows[r.shape].kind <> checking.callable then
-        typ = try shape_type(e, r.shape)
+        if debug.owns_run(h.w, r.shape) then
+            typ = try field_type(e, r.shape, lenof h.w.rows + lenof h.t.slots + item)
+        else
+            typ = try shape_type(e, r.shape)
+        end if
     end if
     mut kind: usize = s_ldata32
     key: usize = checking.declared(h.w, r.declaration)

@@ -247,6 +247,11 @@ discover_calls: (w: table, job: usize, key: usize, mode: usize, prior: usize) ->
     end if
     mut i: usize = 1
     if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
+        if job == 0 and w.rows[key].discovery_job <> 0 then
+            last = discover_slots(w, job, key, deduce_actual, last)
+            last = discover_instance(w, w.rows[key].discovery_job, 0, last)
+            return when mode == deduce_actual
+        end if
         i = w.work[job].first_call
         while i <> 0 do
             mut s: selection = w.selections[i]
@@ -269,7 +274,7 @@ end discover_calls
 
 discover_slots: (w: table, job: usize, key: usize, mode: usize, prior: usize) -> (last: usize) =
     last = prior
-    tail: bool = mode == check_context and w.store.items[key - 1].kind == syntax.k_block
+    tail: bool = (mode == check_context and w.store.items[key - 1].kind == syntax.k_block) or ((mode == infer_local or mode == deduce_actual) and w.store.items[key - 1].kind == syntax.k_if_statement)
     mut i: usize = 1
     if tail then
         i = 2
@@ -289,11 +294,12 @@ discover_initializers: (w: table) -> (last: usize) =
     last = 0
     mut i: usize = 1
     while i <= lenof w.declarations do
-        if w.declarations[i - 1].sort == 10 and w.declarations[i - 1].traversal == 0 then
+        if w.declarations[i - 1].sort == 10 then
             key: usize = declared(w, i)
             item: syntax.node = node(w, key)
-            if item.kind == syntax.k_binding and child(w, key, 1) == 0 then
-                value: usize = child(w, key, 2)
+            owner_key := traversal_owner(w, key)
+            if item.kind == syntax.k_binding and (owner_key <> 0 or child(w, key, 1) == 0) then
+                value := if owner_key == 0 then child(w, key, 2) else child(w, owner_key, 1) end if
                 mut job: usize = 1
                 while job <= w.count[jobs] do
                     t: instance = w.work[job]
@@ -301,13 +307,21 @@ discover_initializers: (w: table) -> (last: usize) =
                         owner: syntax.node = node(w, t.routine)
                         if owner.first <= item.first and owner.limit >= item.limit then
                             if not waits_for_error(w, job, value, true) then
-                                last = discover_local(w, job, key, last)
+                                if owner_key == 0 then
+                                    last = discover_local(w, job, key, last)
+                                else
+                                    last = discover_calls(w, job, value, infer_local, last)
+                                    last = discover_calls(w, job, child(w, owner_key, 2), infer_local, last)
+                                end if
                             end if
                             break
                         end if
                     end if
                     inc job
                 end while
+                if job > w.count[jobs] and w.rows[key].reached == 0 then
+                    last = discover_local(w, 0, key, last)
+                end if
             end if
         end if
         inc i
@@ -337,17 +351,26 @@ discover_order: (w: table) -> none =
         inc first
     end while
     return when first > w.count[jobs]
+    --  Ordinary bodies can be queued by earlier uses. Index them
+    --  once so the declaration walk does not scan the queue per body.
+    for i in usize(1)..w.count[jobs] do
+        task := w.work[i]
+        if task.arity == 0 and task.routine <> 0 then
+            w.rows[task.routine].discovery_job = i
+        end if
+    end for
     mut last: usize = discover_initializers(w)
     while true do
         prior: usize = last
         mut job: usize = 1
-        while job <= w.count[jobs] do
-            task: instance = w.work[job]
-            if task.arity == 0 and task.routine <> 0 and w.store.items[task.routine - 1].kind == syntax.k_function_declaration then
-                last = discover_calls(w, job, child(w, task.routine, 3), search_calls, last)
+        for declaration in usize(1)..lenof w.declarations do
+            continue when w.declarations[declaration - 1].sort <> 0
+            routine := declared(w, declaration)
+            job = w.rows[routine].discovery_job
+            if job <> 0 then
+                last = discover_calls(w, job, child(w, routine, 3), search_calls, last)
             end if
-            inc job
-        end while
+        end for
         --  Deferred arms of specialized bodies follow instance order.
         mut position: usize = 1
         while position <= prior do
