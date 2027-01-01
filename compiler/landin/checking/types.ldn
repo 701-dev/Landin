@@ -270,6 +270,7 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         end if
         if item.kind == syntax.k_function_declaration then
             try routine_storage(w, p)
+            if w.rows[w.rows[p].identity].progress == 3 then valid = false end if
         elsif not try unique_part(w, key, first, i) then
             valid = false
         end if
@@ -320,6 +321,8 @@ signature: (w: table, key: usize, written: usize, enclosing: usize) -> (valid: b
         end if
     end if
     return when item.c_abi == 0
+    --  An unavailable layout already explains why the signature cannot be formed.
+    return when not valid and w.target.abi == 0
     --  The primary span is the whole signature. Pick the first
     --  incompatible part in the same order as Validate_C_Signature.
     mut blame: usize = faults

@@ -176,6 +176,10 @@ zero_report: (w: checking.table, issue: modules.issue, key: usize, other: usize,
         end for
         try type_note(w, site, out, "the struct literal", "[0540]: a function address has no all-bits-zero value")
         return
+    elsif role == syntax.k_field_value then
+        try hosted.append(out, "`zeroed` is not valid in this value context")
+        try type_note(w, issue, out, "the field it is written in", "[0540]: zeroed needs a complete contextual type that permits zero initialization")
+        return
     elsif role == syntax.k_assignment or role == syntax.k_binding or (role >= syntax.k_negation and role <= syntax.k_logical_or) or w.rows[w.rows[other].typed].kind == checking.pointer then
         mut site := issue
         label = "the expression it is written in"
@@ -201,19 +205,32 @@ zero_report: (w: checking.table, issue: modules.issue, key: usize, other: usize,
         id = w.rows[other].typed
         label = "the place written here"
     end if
+    mut context := issue
+    mut parent := expression_parent(w, key)
+    while w.rows[id].kind == checking.fixed_array and (expression_kind(w, parent) == syntax.k_array_repetition
+      or expression_kind(w, parent) == syntax.k_array_literal or expression_kind(w, parent) == syntax.k_mixed_array_repetition) do
+        id = w.rows[id].element
+        label = "the array element type"
+        parent = expression_parent(w, parent)
+        if expression_kind(w, parent) == syntax.k_binding then
+            binding := checking.node(w, parent)
+            context.start = binding.first
+            context.stop = binding.limit
+        end if
+    end while
     if checking.distinct_part(w, id) <> 0 then
         try hosted.append(out, "a distinct type does not accept `zeroed`")
-        try type_note(w, issue, out, label, "[0540]/[0650]: construct it from its base, `name(0)`; a record or array holding it may be zeroed when its base has a zero image")
+        try type_note(w, context, out, label, "[0540]/[0650]: construct it from its base, `name(0)`; a record or array holding it may be zeroed when its base has a zero image")
     elsif w.rows[id].kind == checking.fixed_array then
         try hosted.append(out, "this array has no all-bits-zero value")
         if w.rows[id].length == 0 then
-            try type_note(w, issue, out, label, "[0540]/[0570]: the element type has no zero image, and an array of none has no element to fill it from; declare a slice of the element type and give it `[]`, which holds none")
+            try type_note(w, context, out, label, "[0540]/[0570]: the element type has no zero image, and an array of none has no element to fill it from; declare a slice of the element type and give it `[]`, which holds none")
         else
-            try type_note(w, issue, out, label, "[0540]: the complete element type must have a zero image; fill the array from one valid element with `[n of value]`")
+            try type_note(w, context, out, label, "[0540]: the complete element type must have a zero image; fill the array from one valid element with `[n of value]`")
         end if
     else
         try hosted.append(out, "this type does not permit a zeroed initializer")
-        try type_note(w, issue, out, label, "[0540]/[0630]: zeroed needs a zero image for every field, and a pointer, slice, pointer union, function or atom set has none, nor does a distinct type over one; write the value with its fields, or, for a service's state, keep its references in the handle and only scalars in the zeroed state (D288)")
+        try type_note(w, context, out, label, "[0540]/[0630]: zeroed needs a zero image for every field, and a pointer, slice, pointer union, function or atom set has none, nor does a distinct type over one; write the value with its fields, or, for a service's state, keep its references in the handle and only scalars in the zeroed state (D288)")
     end if
 end zero_report
 

@@ -24,6 +24,15 @@ module_access: (w: checking.table) -> none ! failure =
             elsif item.kind == syntax.k_member_selection then
                 continue when w.meanings[key - 1].bound <> 0
                 base := checking.child(w, key, 1)
+                --  A conformance entry called through a type name
+                --  does not select a field of its representation.
+                bound := w.meanings[base - 1].bound
+                if bound <> 0 and w.declarations[bound - 1].sort == 2 then
+                    call := expression_parent(w, key)
+                    form := expression_kind(w, call)
+                    continue when (form == syntax.k_call or form == syntax.k_labeled_application)
+                      and checking.child(w, call, 1) == key
+                end if
                 shape = receiver_shape(w, base)
             elsif item.kind == syntax.k_struct_literal then
                 shape = w.rows[key].typed

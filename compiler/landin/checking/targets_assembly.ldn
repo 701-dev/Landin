@@ -73,7 +73,7 @@ public asm_register: (name: []u8, rv: bool, arm: bool, aliases: bool) -> (id: us
     end if
 end asm_register
 
-asm_xtensa: (facts: modules.target) -> (yes: bool) =
+public asm_xtensa: (facts: modules.target) -> (yes: bool) =
     yes = facts.bits == 32 and not facts.arm and facts.riscv == 0 and facts.abi <> 0
 end asm_xtensa
 
@@ -363,7 +363,7 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
     n: syntax.node = node(w, key)
     head: usize = child(w, key, 1)
     naked: bool = target_region(w, key, true)
-    if w.target.abi == 0 then
+    if w.target.abi == 0 and not try asm_has_float(w, key) then
         try asm_issue(w, head, key, asm_no_registers, 0)
         return
     elsif n.recovery <> 0 then
@@ -435,7 +435,10 @@ target_assembly: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupp
             end if
             inc j
         end while
-        if scalar or vector then
+        if w.target.abi == 0 then
+            try asm_issue(w, reg, key, asm_unknown_register, 0)
+            fault = true
+        elsif scalar or vector then
             if a.name == 0 then
                 try asm_issue(w, reg, key, asm_discard, 0)
                 fault = true

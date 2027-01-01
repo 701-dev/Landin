@@ -17,7 +17,10 @@ assembly_scalar: (kind: usize) -> (name: []u8) =
 end assembly_scalar
 
 assembly_target: (w: checking.table, errors: hosted.output) -> none ! failure =
-    if w.target.bits == 32 then
+    if w.target.abi == 0 then
+        arch := try scanning.spelling(w.names, w.target.arch)
+        try hosted.append(errors, if modules.same(arch, "wasm32") then "wasm32" else "synthetic-32" end if)
+    elsif w.target.bits == 32 then
         try hosted.append(errors, if w.target.arm then "cortex-m0" elsif w.target.riscv <> 0 then "rv32" else "xtensa" end if)
     else
         try hosted.append(errors, try scanning.spelling(w.names, w.target.system))

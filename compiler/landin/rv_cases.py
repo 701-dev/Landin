@@ -434,6 +434,9 @@ def driver_requests():
     for target, name, flags in (
             ("rv32", "generic-scalar-result-origin", []),
             ("rv32", "bits-every-u16-pairs", []),
+            ("rv32", "multi-result-field-element-store", []),
+            ("linux-rv64", "multi-result-field-element-store", ["--optimize=size"]),
+            ("linux-rv64", "codec-json", ["--optimize=size"]),
             ("rv32", "checked-products-of-arguments", ["--debug=lines"]),
             ("rv32", large, ["--debug=lines"]),
             ("linux-rv64", large, ["--optimize=size"]),

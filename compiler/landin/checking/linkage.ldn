@@ -208,12 +208,6 @@ routine_contracts: (w: table) -> none ! syntax.no_room =
     saved := w.count[cells_used]
     for i in usize(1)..<lenof w.declarations + 1 do
         sort := w.declarations[i - 1].sort
-        if sort <= 4 and lenof w.owners <> 0 and w.owners[w.declarations[i - 1].source - 1].owner == 1 then
-            hook := declared(w, i)
-            if modules.same(word(w, hook), "panic_handler") and lenof panic_difference(w, hook) <> 0 then
-                try report_values(w, 506, hook, 0, true, false, u64(hook), 0)
-            end if
-        end if
         if sort <> 0 and sort <> 4 then continue end if
         key := declared(w, i)
         item := node(w, key)
@@ -277,3 +271,17 @@ routine_contracts: (w: table) -> none ! syntax.no_room =
     end for
     w.count[cells_used] = saved
 end routine_contracts
+
+--  The handler belongs to the emitted program. A reached target
+--  refusal ends lowering before the handler contract is inspected.
+public handler_contract: (w: table) -> none ! syntax.no_room =
+    return when lenof w.owners == 0
+    for i in usize(1)..lenof w.declarations do
+        d := w.declarations[i - 1]
+        continue when d.sort > 4 or w.owners[d.source - 1].owner <> 1
+        hook := declared(w, i)
+        if modules.same(word(w, hook), "panic_handler") and lenof panic_difference(w, hook) <> 0 then
+            try report_values(w, 506, hook, 0, true, false, u64(hook), 0)
+        end if
+    end for
+end handler_contract

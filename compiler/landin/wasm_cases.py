@@ -134,6 +134,9 @@ def driver_requests():
     for target, opt, name in (
             ("wasm32", "speed", "flexible-member-trailing-bytes"),
             ("wasm32", "none", "placement-alignment-firmware"),
+            ("wasm32", "none", "c-library-directories"),
+            ("wasm32", "speed", "fibre-join-first-failure"),
+            ("wasm32", "speed", "library-shared-cache"),
             ("wasm32-wasi", "size", "r440-callback-pointer-witness"),
             ("wasm32", "speed", "r450-optimal-layout-composition"),
             ("wasm32", "speed", "rv64-indexed-address"),
@@ -165,6 +168,14 @@ def driver_requests():
         b"pair: type = struct a: []u32 end pair\n"
         b"mut r: [3]pair = [3 of (a: [])]\n"
         b"public main: () -> (code: i32) = i32(lenof r[0].a) end main\n"), 0
+    for label, declaration, field in (
+            ("record", "pair = zeroed", "r.a"),
+            ("field", "pair = (a: zeroed)", "r.a"),
+            ("repeated", "[3]pair = [3 of zeroed]", "r[0].a")):
+        source = ("pair: type = struct a: []u32 end pair\n"
+                  f"mut r: {declaration}\n"
+                  f"public main: () -> (code: i32) = i32(lenof {field}) end main\n")
+        yield "zeroed-slice-" + label, "wasm32", "size", source.encode(), 1
     yield "packed", "wasm32", "size", (
         b"row: type = layout(c, packed) struct a: u8 b: u32 end row\n"
         b"public main: () -> (code: i32) = i32(sizeof row) end main\n"), 0
@@ -174,6 +185,10 @@ def driver_requests():
             ("wasm32-wasi", "size", "core-tree-indices"),
             ("wasm32-wasi", "size", "find-program-volume"),
             ("wasm32", "none", "core-text-builder"),
+            ("wasm32", "none", "atomic-accesses-at-every-ordering"),
+            ("wasm32", "speed", "compiler-square-root"),
+            ("wasm32", "speed", "codec-json"),
+            ("wasm32-wasi", "size", "vector-masked-edges"),
             ("wasm32", "none", "wide-products-of-widened-words"),
             ("wasm32", "speed", "wide-shift-counts-past-the-width"),
             ("wasm32", "none", "array-parameter-into-array-field"),

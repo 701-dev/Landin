@@ -179,7 +179,6 @@ configuration_reports: (host: context, cfg: modules.request, fs: modules.host) -
             try fixed_report(cfg, t, id, issue, snap, o)
         end if
     end for
-    if cfg.g.used[0].errors == 0 then try link_directories(host, cfg, fs) end if
 end configuration_reports
 
 fixed_report: (cfg: modules.request, t: syntax.tree, id: usize, issue: modules.issue, snap: sources.snapshot, o: hosted.output) -> none ! failure =

@@ -12,7 +12,7 @@ import compiler/landin/verifier
 --  A unit includes a datum for each distinct text and a routine for
 --  each selected body. Keep both IRs and the passes indexed by them
 --  on the same bounds, including the hosted register allocator.
-item_capacity: usize = 6144
+item_capacity: usize = 8192
 --  Inlining expands the unit while each individual routine stays
 --  within the emitter's limit. Only unit-wide tables need this space.
 unit_slots: usize = 98304
@@ -58,7 +58,7 @@ lower: (host: context, r: request, cfg: modules.request,
     mut paths: [16384]lowering.sh_step = zeroed
     mut cleanups: [4096]lowering.cleanup_entry = zeroed
     mut witnesses: [257]lowering.witness = zeroed
-    mut live_jobs: [2049]usize = zeroed
+    mut live_jobs: [item_capacity + 1]usize = zeroed
     mut providers: [65537]usize = zeroed
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
@@ -67,12 +67,18 @@ lower: (host: context, r: request, cfg: modules.request,
     mut queue: [32768]usize = zeroed
     try firmware_frames(r, w, host.errors)
     lowering.build_with_entry(w, t, r.firmware_entry) else (problem)
+        if w.count[0] > 0 then
+            try next_stage(r, "lowering")
+            try failed_stage(host, r, cfg, fs, lenof w.declarations)
+        end if
         try diagnose_checks(w, r, host.errors)
         fail problem
     end
     try diagnose_checks(w, r, host.errors)
     fail invalid when not try verifier.check(w, t, seen, queue)
     try next_stage(r, "lowering")
+    --  Resolve link inputs once target checks have accepted the program.
+    try link_directories(host, cfg, fs)
     handler := try check_handler(w, t, data.scopes, host.errors)
     if modules.same(r.mode, "check") and lenof r.firmware_entry > 0 then
         _ = try firmware_entry(w, t, r.firmware_entry, host.errors)

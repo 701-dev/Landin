@@ -1,6 +1,5 @@
 import compiler/landin/checking
 import compiler/landin/diagnostics
-import compiler/landin/files
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/sources
@@ -84,22 +83,6 @@ end_problem: (c: directive_context, s: directive_site, brief: bool, note: []u8) 
     try hosted.append(c.errors, "\n")
     fail refused
 end end_problem
-
-directory_check: (c: directive_context, host: context, s: directive_site) -> none ! failure =
-    snap := try snapshot_at(c, s)
-    id := try literal_id(c, try argument(c, s, 1))
-    value := try scanning.spelling(c.cfg.names, id)
-    mut bytes: [16384]u8 = zeroed
-    mut used: [1]usize = zeroed
-    path: hosted.output = (bytes: bytes[0..<lenof bytes], used: used[0..<1])
-    try directory_name(path, snap.name, value)
-    name := bytes[0..<used[0]]
-    answer := files.ask(host.fs, files.directory, name)
-    return when answer.flag
-    try hosted.append(c.errors, "error[L0391]: linker.directory names no directory: ")
-    try hosted.append(c.errors, name)
-    try end_problem(c, s, false, "[1590]/D524: a relative directory is read against the directory of the file that declares it; name a directory that exists")
-end directory_check
 
 bad_directive: (c: directive_context, s: directive_site, name: []u8) -> none ! failure =
     o := c.errors
@@ -301,13 +284,6 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
             state := cfg.g.nodes[t.start + i - 1]
             n := cfg.store.items[t.start + i - 1]
             s: directive_site = (source: t.source, id: i)
-            if state.directive <> 0 then
-                member := try part_at(c, try part_at(c, s, 1), 1)
-                selected := directive_node(c, member)
-                if modules.same(try scanning.spelling(cfg.names, selected.name), "directory") then
-                    try directory_check(c, host, s)
-                end if
-            end if
             continue when state.inactive <> 0
             if n.boot <> 0 then
                 if d.stage.id == 0 then d.stage = s else d.second = s end if

@@ -74,7 +74,14 @@ memory_report: (w: checking.table, index: usize, errors: hosted.output) -> (hand
     elsif reason == checking.stack_backend then
         try hosted.append(errors, "compiler.")
         try hosted.append(errors, op)
-        try hosted.append(errors, " needs a native backend, and synthetic-32 has none")
+        if modules.same(try scanning.spelling(w.names, w.target.arch), "wasm32") then
+            try hosted.append(errors, " is not yet emitted on wasm32")
+            if modules.same(try scanning.spelling(w.names, w.target.system), "wasi") then
+                try hosted.append(errors, "-wasi")
+            end if
+        else
+            try hosted.append(errors, " needs a native backend, and synthetic-32 has none")
+        end if
         label = "this stack builtin"
     elsif reason == checking.memory_extension then
         try hosted.append(errors, "memory operation unavailable at rv32imc; a build at rv32imac, rv32imac_zbb_zbkb admits it")

@@ -22,6 +22,8 @@ public row: type = struct
     fields: usize
     atom_source: usize
     initializer_seen: usize
+    --  Ordinary body or declaration-only inferred call, by syntax node.
+    discovery_job: usize
     source: usize
     typed: usize
     diverges: usize
@@ -199,6 +201,12 @@ held_before: (a: issue_context, b: issue_context) -> (yes: bool) =
     return when b.held == 0
     if a.inferred <> b.inferred then
         yes = a.inferred > b.inferred
+    elsif (a.job == 0) <> (b.job == 0) then
+        yes = a.job == 0
+    elsif a.job == 0 then
+        --  Ordinary bodies are checked in source order, even when
+        --  reachability queued a later routine first.
+        yes = a.primary < b.primary
     else
         yes = a.held < b.held
     end if

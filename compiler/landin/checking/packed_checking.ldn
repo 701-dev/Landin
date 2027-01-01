@@ -86,8 +86,6 @@ storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
             t := w.rows[id]
             if t.kind == atoms then
                 try report(w, 328, value, key, false, false)
-            elsif t.kind == nominal and t.progress == 2 and zeroable(w, id) and not zeroable_image(w, id, true) then
-                try report(w, 328, value, child(w, key, 1), false, false)
             end if
         end if
     elsif n.kind == syntax.k_name_reference or n.kind == syntax.k_member_selection then
