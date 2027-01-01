@@ -8,6 +8,7 @@ import re
 import resource
 import subprocess
 import sys
+import tempfile
 
 from compare import frame, host
 from files_cases import ROOT, require
@@ -226,60 +227,40 @@ def check_reports(refine, driver, out, explicit):
 
 
 def firmware_products(refine, driver, out):
-    """Exercise assembly publication and rollback at linked report validation."""
+    """Compare implicit profiles under root aliases and enforce publication refusals."""
     import driver_cases
-    from whole_cases import capture, inventory
+    from whole_cases import capture
 
     source = driver_cases.source('runtime/add-exits-with-its-sum')
-    flags = ['compile', '--library=' + str(ROOT), '--stack-report=stack.json',
-             '--build-report=build.json', '--panic-map', 'main.ldn', '-o', 'image']
-    for target in ('cortex-m0', 'rv32', 'xtensa'):
-        folder = out / target
-        folder.mkdir(parents=True)
-        args = [*flags, '--target=' + target, '--emit=asm']
-        for label, exe in (('ada', refine), ('landin', driver)):
-            result = capture(folder, label, exe, args, source)
-            require(result['status'] == 0, (folder, label))
-        for name in ('image', 'image.sources.json'):
-            require((folder / 'ada' / name).read_bytes() == (folder / 'landin' / name).read_bytes(),
-                    (target, name))
-        for name, keys in (('build.json', ('firmware', 'sources', 'items')), ('stack.json', ('routines',))):
-            a, b = [json.loads((folder / label / name).read_bytes()) for label in ('ada', 'landin')]
-            for key in keys:
-                require(a[key] == b[key], (target, name, key))
+    with tempfile.TemporaryDirectory() as tmp:
+        link = Path(tmp).resolve() / 'library'
+        link.symlink_to(ROOT, target_is_directory=True)
+        for target in ('cortex-m0', 'rv32', 'xtensa'):
+            common = ['--library=' + str(ROOT), '--target=' + target, 'main.ldn']
+            for alias, root in (('dot', str(ROOT) + '/.'), ('symlink', str(link))):
+                for command, options, product in (('check', ['--build-report=build.json'], 'build.json'),
+                                                  ('compile', ['--emit=asm', '-o', 'image'], 'image')):
+                    folder = out / target / alias / command
+                    folder.mkdir(parents=True)
+                    args = [command, *common, '--root=' + root, *options]
+                    expected = capture(folder, 'ada', refine, args, source)
+                    actual = capture(folder, 'landin', driver, args, source)
+                    require(expected['status'] == 0 and product in expected['files']
+                            and actual == expected, (folder, expected, actual))
 
-    # Supply a recorded image with known flash and RAM segments. Changing
-    # only the link map must change the measurement or abort publication.
-    work = out / 'linked'
-    work.mkdir()
-    (work / 'main.ldn').write_text('start: () -> none =\nend start\n')
-    tool = work / 'tool'
-    image = FIXTURES.parent / 'end-to-end/firmware-archive-with-constructor/linked.elf'
-    tool.write_text(f"""#!{sys.executable}
-from pathlib import Path
-import sys
-out = Path(sys.argv[sys.argv.index('-o') + 1])
-if '-c' in sys.argv:
-    out.write_bytes(b'object')
-else:
-    out.write_bytes(Path({str(image)!r}).read_bytes())
-    mapping = Path(sys.argv[sys.argv.index('-Map') + 2])
-    mapping.write_bytes(Path({str(work / 'input.map')!r}).read_bytes())
-""")
-    tool.chmod(0o700)
-    args = [driver.resolve(), *flags, '--target=cortex-m0', '--firmware-entry=start', '--toolchain=./tool']
-    mapping = work / 'input.map'
-    mapping.write_bytes(b'libgcc.a(helper.o)\n')
-    subprocess.run(args, cwd=work, check=True, timeout=60)
-    facts = json.loads((work / 'build.json').read_bytes())['firmware']
-    require((facts['flash_used'], facts['static_ram_used'], facts['runtime_members'])
-            == (408, 8, ['helper.o']), facts)
-    mapping.write_bytes(b'')
-    before = inventory(work)
-    failure = subprocess.run(args, cwd=work, capture_output=True, timeout=60)
-    require(failure.returncode == 1 and b'the link map is empty' in failure.stderr, failure)
-    require(inventory(work) == before, 'failed measurement changed the prior generation')
-    print('3 firmware assembly and panic maps, report fields, linked measurement and rollback passed')
+            for mode, options in (('asm', ['--emit=asm']), ('linked', ['--firmware-entry=start'])):
+                for flag in ('--stack-report=stack.json', '--build-report=build.json', '--panic-map'):
+                    folder = out / target / mode / flag.split('=')[0]
+                    folder.mkdir(parents=True)
+                    args = ['compile', *common, *options, flag, '-o', 'image']
+                    data = source if mode == 'asm' else b'start: () -> none =\nend start\n'
+                    result = capture(folder, 'landin', driver, args, data)
+                    error = (folder / 'landin/stderr').read_bytes()
+                    require(result['status'] == 2 and b'L0002' in error
+                            and b'independent firmware backends' in error
+                            and set(result['files']) == {'main.ldn', 'stdout', 'stderr', 'status'},
+                            (folder, result, error))
+    print('12 paired firmware root aliases and 18 firmware publication refusals passed')
 
 
 def main():

@@ -10,15 +10,10 @@ import compiler/landin/files
 import compiler/landin/firmware
 import compiler/landin/hosted
 import compiler/landin/linking
-import compiler/landin/linked_firmware
-import compiler/landin/esp_image
-import compiler/landin/machine_counts
-import compiler/landin/stack_projection
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/optimization
 import compiler/landin/report_publication
-import compiler/landin/publication
 import compiler/landin/syntax
 import compiler/landin/thumb
 import compiler/landin/toolchain
@@ -121,14 +116,6 @@ end firmware_entry
 firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
                nodes: []mut optimization.node, objective: usize, app: directive_context,
                description: directive_context, device_info: device, logical: []u8) -> (status: i32) ! failure =
-    status = try firmware_product(host, assembly_bytes, r, w, t, nodes, objective, app, description, device_info, logical, [], [])
-end firmware_image
-
-firmware_product: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
-                   nodes: []mut optimization.node, objective: usize, app: directive_context,
-                   description: directive_context, device_info: device, logical: []u8,
-                   instances: []optimization.specialization, copies: []optimization.copy_decision)
-                  -> (status: i32) ! failure =
     empty_region: firmware.region = (name: "", origin: 0, length: 0, writable: false, executable: false)
     mut regions: [16]firmware.region = [of empty_region]
     mut slots: [512]bool = zeroed
@@ -259,7 +246,7 @@ firmware_product: (host: context, assembly_bytes: []mut u8, r: request, w: check
         for region in p.regions do
             if region.length > 1048576 then near = false end if
         end for
-        try riscv_body(d, nodes, objective, 0, handler, codes, near, live, measure or lenof r.stack > 0, measured)
+        try riscv_body(d, nodes, objective, 0, handler, codes, near, live, measure, measured)
     elsif xt then
         mut serial: [1]usize = zeroed
         for i in usize(1)..t.used[0] do
@@ -296,178 +283,37 @@ firmware_product: (host: context, assembly_bytes: []mut u8, r: request, w: check
     try firmware.linker_script(f, lenof plan.libraries.items > 0)
     mut side: [1048576]u8 = zeroed
     mut path: [8192]u8 = zeroed
-    mut lengths: [5]usize = zeroed
-    mut stack: [1048576]u8 = zeroed
-    mut build: [1048576]u8 = zeroed
-    mut limits: [65536]u8 = zeroed
-    mut memory: [16]esp_image.region = zeroed
-    mut rom: esp_image.profile = (machine: if xt then 94 else 243 end if, chip: 0, minimum: 0, maximum: 0,
-        offset: 0, regions: memory[0..<lenof p.regions])
-    if device_info.esp.id <> 0 then
-        for i in usize(0)..<lenof p.regions do
-            memory[i] = (origin: p.regions[i].origin, length: p.regions[i].length)
+    mut lengths: [2]usize = zeroed
+    if r.plan.debug then
+        mut names_of: [source_capacity][]u8 = [of ""]
+        mut hashes: [source_capacity]build_reports.digest = zeroed
+        for i in usize(0)..<lenof w.slots do
+            names_of[i] = scanning.spelling(w.names, w.units[w.owners[i].owner - 1].logical) else ""
         end for
-        chip := try dimension(description, device_info.esp, 1)
-        minimum := try dimension(description, device_info.esp, 2)
-        maximum := try dimension(description, device_info.esp, 3)
-        fail invalid when chip > 65535 or maximum > 65535 or minimum > maximum
-        rom.chip = u16(chip)
-        rom.minimum = u16(minimum)
-        rom.maximum = u16(maximum)
-        rom.offset = u64(try dimension(description, device_info.esp, 4))
-    end if
-    profile: linked_firmware.report_profile = (selected: p, device: try field_text(description, device_info.named, 1),
-        described_boot: description_profile.boot, rom: rom)
-    callers := w.caller_fills[1..<lenof w.caller_fills]
-    mut filled: usize = 0
-    while filled < lenof callers and callers[filled] <> 0 do inc filled end while
-    mut names_of: [source_capacity][]u8 = [of ""]
-    mut hashes: [source_capacity]build_reports.digest = zeroed
-    for i in usize(0)..<lenof w.slots do
-        names_of[i] = scanning.spelling(w.names, w.units[w.owners[i].owner - 1].logical) else ""
-    end for
-    sources_of: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
-        logical: names_of[0..<lenof w.slots], cache: hashes[0..<lenof hashes])
-    if r.plan.debug or r.panic or filled > 0 then
+        sources_of: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
+            logical: names_of[0..<lenof w.slots], cache: hashes[0..<lenof hashes])
         doc: hosted.output = (bytes: side[0..<lenof side], used: lengths[0..<1])
         name: hosted.output = (bytes: path[0..<lenof path], used: lengths[1..<2])
-        plan.identity = try build_reports.create_map_with_description(plan, sources_of, callers[0..<filled],
-            r.panic, scratch, out, doc, [additional])
+        plan.identity = try build_reports.create_map_with_description(plan, sources_of, [], false, scratch, out, doc, [additional])
         try hosted.append(name, plan.output)
         try hosted.append(name, ".sources.json")
-    end if
-    link := modules.same(r.mode, "exe")
-    mut types: [item_capacity]build_reports.layout = zeroed
-    mut offsets: [4096]u64 = zeroed
-    mut m: usize = 0
-    if lenof r.build > 0 then m = try machine_counts.layouts(w, types, offsets) end if
-    options := choices(r, w)
-    e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: objective,
-        mode: options.mode, instances: instances, copies: copies, routines: [],
-        layouts: types[0..<m], offsets: offsets[0..<lenof offsets])
-    report: hosted.output = (bytes: build[0..<lenof build], used: lengths[3..<4])
-    if lenof r.build > 0 and not link then
-        details: hosted.output = (bytes: limits[0..<lenof limits], used: lengths[4..<5])
-        try linked_firmware.limits(profile, details)
-        mut work: [16896]usize = zeroed
-        try build_reports.json(report, plan, sources_of, w, t, e, limits[0..<lengths[4]], work)
-    end if
-    if lenof r.stack > 0 then
-        stack_out: hosted.output = (bytes: stack[0..<lenof stack], used: lengths[2..<3])
-        try stack_projection.render(h, w.units, plan, r.optimize, r.specialize, measured.sizes, measured.depths, stack_out)
     end if
     if r.dry then
         try preview(host, r, plan, path[0..<lengths[1]])
         status = 0
         return
     end if
-    board: linking.board = (derived: script[0..<counts[3]], device: profile.device,
-        profile: p, used: f.used, binary: scratch[0..<lenof scratch], rom: rom)
+    board: linking.board = (derived: script[0..<counts[3]], device: try field_text(description, device_info.named, 1),
+        profile: p, used: f.used, binary: scratch[0..<0],
+        rom: (machine: 0, chip: 0, minimum: 0, maximum: 0, offset: 0, regions: []))
     mut stage: [262144]u8 = zeroed
     clock: hosted.output = (bytes: stage[0..<lenof stage], used: counts[4..<5])
     watch: final_step = (channel: host.channel, r: r, w: w, units: w.units, items: t.used[0], out: clock)
-    docs: report_publication.reports = (source_map: (path: path[0..<lengths[1]], bytes: side[0..<lengths[0]]),
-        stack: (path: r.stack, bytes: stack[0..<lengths[2]]), build: (path: r.build, bytes: build[0..<lengths[3]]),
-        stage: (path: r.stage, bytes: ""))
+    empty: report_publication.document = (path: "", bytes: "")
+    docs: report_publication.reports = (source_map: (path: path[0..<lengths[1]], bytes: side[0..<lengths[0]]), stack: empty, build: empty, stage: (path: r.stage, bytes: ""))
+    link := modules.same(r.mode, "exe")
     if link then try step(r, "text check") end if
     mut missing: [1]usize = zeroed
-    mut reserved: [3]publication.entry = zeroed
-    mut stage_name: []u8 = ""
-    if device_info.stage.id <> 0 then
-        routine := directive_node(description, device_info.stage)
-        stage_name = try scanning.spelling(description.cfg.names, routine.name)
-    end if
-    --  Validation follows the assembly write. Its buffer is then free
-    --  for the staged ELF and map, even while the old outputs are held.
-    active: firmware_report_adapter = (host: host, plan: plan, path: r.build, profile: profile, stage_name: stage_name,
-        reserved: reserved[0..<3], storage: assembly_bytes, binary: board.binary, report: report,
-        inputs: sources_of, w: w, t: t, evidence: e)
-    mut adapter := host.adapter
-    if link and lenof r.build > 0 then adapter = any(addr active) end if
-    status = try driver_outputs.publish_with_board(host.fs, host.tools, adapter, plan,
+    status = try driver_outputs.publish_with_board(host.fs, host.tools, host.adapter, plan,
         r.protected, assembly_bytes[0..<counts[0]], docs, any(addr watch), link, missing, host.errors, board)
-end firmware_product
-
---  The linker reserves the executable and link map after the reports.
---  Fill the build reservation at validation, when the complete staged
---  image exists and any error still rolls back the entire generation.
-firmware_report_adapter: type = struct
-    host: context
-    plan: toolchain.request
-    path: []u8
-    profile: linked_firmware.report_profile
-    stage_name: []u8
-    reserved: []mut publication.entry
-    storage: []mut u8
-    binary: []mut u8
-    report: hosted.output
-    inputs: build_reports.files
-    w: checking.table
-    t: lowering.table
-    evidence: build_reports.evidence
-end firmware_report_adapter
-
-reserve_report: (self: firmware_report_adapter, path: []u8, flags: i32, root: []u8,
-                 stage: []mut u8, why: []mut u8) -> (r: files.reply) =
-    r = self.host.adapter.prepare(path, flags, root, stage, why)
-    return when r.status <> files.ok
-    n := lenof self.plan.output
-    mut i: usize = 0
-    if modules.same(path, self.path) then i = 0
-    elsif modules.same(path, self.plan.output) then i = 1
-    elsif lenof path == n + 4 and modules.same(path[0..<n], self.plan.output)
-        and modules.same(path[n..<lenof path], ".map") then i = 2
-    else return end if
-    self.reserved[i].token = r.handle
-    self.reserved[i].size = r.size
-    for j in usize(0)..<r.size do self.reserved[i].stage[j] = stage[j] end for
-end reserve_report
-
-measured_report: (self: firmware_report_adapter, why: []mut u8) -> (r: files.reply) ! syntax.no_room =
-    r = zeroed
-    r.status = files.refused
-    entries := self.reserved
-    return when entries[1].size == 0 or entries[2].size == 0
-    image := entries[1].stage[0..<entries[1].size]
-    mapping := entries[2].stage[0..<entries[2].size]
-    mut members: [16384]linked_firmware.member = zeroed
-    mut data: [1048576]u8 = zeroed
-    mut sizes: [2]usize = zeroed
-    detail: hosted.output = (bytes: data[0..<lenof data], used: sizes[0..<1])
-    fault: hosted.output = (bytes: why, used: sizes[1..<2])
-    mut fields: [16384]u8 = zeroed
-    mut b := text.over(fields)
-    fs := self.host.fs
-    if self.profile.selected.boot == firmware.esp then
-        read := fs.request(files.snapshot, image, "", 0, self.storage)
-        return when read.status <> files.ok
-        _ = esp_image.make(self.storage[0..<read.size], self.profile.rom, self.binary, b) else (problem) _ = problem fail syntax.no_room end
-    end if
-    if not try linked_firmware.measure(fs, image, mapping, self.profile, self.stage_name,
-                                      text.used(b), self.storage, members, detail, fault) then
-        r.size = sizes[1]
-        return
-    end if
-    mut work: [16896]usize = zeroed
-    build_reports.json(self.report, self.plan, self.inputs, self.w, self.t, self.evidence,
-        data[0..<sizes[0]], work) else begin fail syntax.no_room end
-    r = fs.request(files.write, entries[0].stage[0..<entries[0].size],
-                   self.report.bytes[0..<self.report.used[0]], 0, why)
-end measured_report
-
-advance_report: (self: firmware_report_adapter, token: i32, action: i32, p: publication.inputs,
-                 why: []mut u8) -> (r: files.reply) =
-    if action == publication.validate and token == self.reserved[0].token then
-        r = measured_report(self, why) else (problem)
-            _ = problem
-            r = zeroed
-            files.put(r, why, "cannot measure the linked firmware for its build report")
-            r.status = files.refused
-            return
-        end
-        return when r.status <> files.ok
-    end if
-    r = self.host.adapter.advance(token, action, p, why)
-end advance_report
-
-firmware_report_adapter is publication.adapter (prepare: reserve_report, advance: advance_report)
+end firmware_image

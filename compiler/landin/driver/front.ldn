@@ -208,10 +208,13 @@ reference_inputs: (host: context, r: request, app: directive_context, work: modu
         elsif modules.same(r.plan.target, "xtensa") then "platform/xtensa/reference"
         else "platform/cortex_m/reference" end if
     return when not try needs_reference(app, logical)
+    --  Discovery may have selected an equivalent import root. Replay
+    --  looks up the reference under that exact spelling.
+    library := try scanning.spelling(names, fs.library)
     mut directory: [8192]u8 = zeroed
     mut dir := text.over(directory)
-    try text.append(dir, r.library)
-    if r.library[lenof r.library - 1] <> 47 then try text.append(dir, "/") end if
+    try text.append(dir, library)
+    if library[lenof library - 1] <> 47 then try text.append(dir, "/") end if
     try text.append(dir, logical)
     exists := files.ask(host.fs, files.directory, text.used(dir))
     return when not exists.flag
@@ -222,8 +225,8 @@ reference_inputs: (host: context, r: request, app: directive_context, work: modu
     prior := slots[base - 1]
     first := lenof fs.entries
     mut roots: [1]usize = zeroed
-    extra := try driver_inputs.discover(host.fs, work, names, [text.used(dir)], [r.library],
-        r.library, logical, "", slots[base..<lenof slots], bytes[prior.text_end..<lenof bytes],
+    extra := try driver_inputs.discover(host.fs, work, names, [text.used(dir)], [library],
+        library, logical, "", slots[base..<lenof slots], bytes[prior.text_end..<lenof bytes],
         lines[prior.lines_end..<lenof lines], entries[first..<lenof entries], roots,
         objects[base..<lenof objects], host.errors, [], [])
     for i in base..<base + lenof extra.slots do
