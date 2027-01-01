@@ -782,8 +782,14 @@ end main
         if target == 'windows-arm64':
             yield target + '-switch-tls', [*args, '--debug=full'], source('runtime/stack-switch-frames'), 0
         if target.startswith('freebsd-'):
-            yield target + '-threads', ['compile', library, '--target=' + target, '--dry-run',
-                                        'main.ldn', '-o', 'program'], source('runtime/dense-threaded'), 0
+            # Exercise the actual link. The bootstrap's dry run skips
+            # the search for unsatisfied imports.
+            link = ['compile', library, '--target=' + target, '--toolchain=./tool',
+                    'main.ldn', '-o', 'program']
+            declaration = b'extern(c) pthread_create: () -> (status: i32)\n'
+            yield target + '-threads', link, declaration + (
+                b'public main: () -> (code: i32) = code = pthread_create() end main\n'), 0
+            yield target + '-no-threads', link, declaration + addition, 0
         yield target + '-stack-trap', args, source('runtime/stack-prepare-too-small-traps'), 0
         yield target + '-reciprocals', [*args, '--optimize=speed'], source(
             'runtime/division-by-constants-agrees-with-division'), 0
@@ -892,6 +898,16 @@ public take: (sink x: u32) -> (n: u32) = n = x end take
         (work / 'request').write_text('run\n--link=libc\nmain.ldn\n')
     if name == 'abi':
         shutil.copyfile(FIXTURES / 'abi/link-symbol-exports/peer.c', work / 'peer.c')
+    if name.startswith('freebsd-') and name.endswith('-threads'):
+        (work / 'tool').write_text(f'#!{sys.executable}\n' + """
+import os, sys
+from pathlib import Path
+expected = 0 if os.environ['DRIVER_MARKER'].endswith('-no-threads') else 1
+if sys.argv.count('-lthr') != expected:
+    sys.exit(f'expected {expected} FreeBSD thread libraries')
+Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(b'linked')
+""")
+        (work / 'tool').chmod(0o700)
     if name in ('fail', 'cancel'):
         (work / 'program').write_bytes(b'prior')
         (work / 'tool').write_text(f'#!{sys.executable}\n' + """
