@@ -237,12 +237,15 @@ def firmware_products(refine, driver, out):
         link.symlink_to(ROOT, target_is_directory=True)
         for target in ('cortex-m0', 'rv32', 'xtensa'):
             common = ['--library=' + str(ROOT), '--target=' + target, 'main.ldn']
-            for alias, root in (('dot', str(ROOT) + '/.'), ('symlink', str(link))):
+            dot = str(ROOT) + '/.'
+            for alias, roots in (('dot', [dot]), ('symlink', [str(link)]),
+                                 ('dot-first', [dot, str(link)]),
+                                 ('symlink-first', [str(link), dot])):
                 for command, options, product in (('check', ['--build-report=build.json'], 'build.json'),
                                                   ('compile', ['--emit=asm', '-o', 'image'], 'image')):
                     folder = out / target / alias / command
                     folder.mkdir(parents=True)
-                    args = [command, *common, '--root=' + root, *options]
+                    args = [command, *common, *('--root=' + root for root in roots), *options]
                     expected = capture(folder, 'ada', refine, args, source)
                     actual = capture(folder, 'landin', driver, args, source)
                     require(expected['status'] == 0 and product in expected['files']
@@ -260,7 +263,7 @@ def firmware_products(refine, driver, out):
                             and b'independent firmware backends' in error
                             and set(result['files']) == {'main.ldn', 'stdout', 'stderr', 'status'},
                             (folder, result, error))
-    print('12 paired firmware root aliases and 18 firmware publication refusals passed')
+    print('24 paired firmware root aliases and 18 firmware publication refusals passed')
 
 
 def main():

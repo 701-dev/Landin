@@ -110,6 +110,9 @@ end frame_place
 public frame_record: (c: context, id: usize) -> (shape: checking.row) =
     shape = c.w.rows[id]
     if id <> 0 and id <= lenof c.w.store.items and c.w.store.items[id - 1].kind == syntax.k_return_list then
+        --  A return list describes a synthetic record, even when its
+        --  syntax row has no nominal type of its own.
+        shape.kind = checking.nominal
         shape.element = id
     end if
 end frame_record

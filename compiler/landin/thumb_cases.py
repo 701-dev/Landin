@@ -314,7 +314,7 @@ end reset
             'control-expression-function-values', 'generic-scalar-result-origin',
             'core-sort-introsort', 'destructured-locals-are-places',
             'library-shared-compress', 'math-acosh', 'math-representation',
-            'multi-result-field-element-store',
+            'multi-result-field-element-store', 'big-integer-bytes', 'vector-masked-edges',
             'r450-optimal-layout-composition', 'r490-generic-atom-storage',
             'shifts-that-rotate', 'variable-shifts-at-every-width',
             'wide-integer-product-traps'):

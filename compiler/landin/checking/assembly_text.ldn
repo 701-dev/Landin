@@ -201,6 +201,10 @@ asm_transfers: (line: []u8, facts: modules.target) -> (yes: bool) =
                 yes = asm_begins(name, "b.")
             end if
             return
+        elsif asm_xtensa(facts) then
+            yes = asm_begins(name, "b j call ret loop rfi")
+              or modules.among(name, "rfe rfde rfwo rfwu entry rotw simcall syscall")
+            return
         elsif facts.riscv <> 0 then
             yes = asm_begins(name, "b j c.b c.j")
             return when yes
