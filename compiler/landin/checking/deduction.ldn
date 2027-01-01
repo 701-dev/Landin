@@ -331,6 +331,15 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                 end if
                 inc n
                 pattern: usize = child(w, p, 1)
+                --  An earlier failed initializer leaves no actual to
+                --  check, even for a closed parameter of this signature.
+                if phase == 0 and w.store.items[part - 1].kind == syntax.k_name_reference then
+                    bound := w.meanings[part - 1].bound
+                    if bound <> 0 and w.declarations[bound - 1].sort == 10 then
+                        local := w.rows[declared(w, bound)]
+                        return when local.inferring == 2 and local.identity == 0
+                    end if
+                end if
                 open_pattern: bool = phase < 2 and explicit == 0 and dependent(w, env, pattern)
                 mut family: usize = 0
                 if open_pattern then

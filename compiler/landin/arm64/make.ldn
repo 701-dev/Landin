@@ -143,9 +143,10 @@ public make: (c: context) -> (spills: usize) ! syntax.no_room =
         inc i
     end while
     return when c.plan.reference
-    mut product: bool = false
+    --  Instruction selection still needs single-use counts when an
+    --  assembly block rules out keeping slots in registers.
+    product := count_references(c)
     if not c.info.has_assembly then
-        product = count_references(c)
         if product then
             index_products(c)
         end if
@@ -153,5 +154,5 @@ public make: (c: context) -> (spills: usize) ! syntax.no_room =
         prepare_stores(c)
         place_intervals(c)
     end if
-    spills = scan(c, product)
+    spills = scan(c, product and not c.info.has_assembly)
 end make

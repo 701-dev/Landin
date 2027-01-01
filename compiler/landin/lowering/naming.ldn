@@ -30,7 +30,8 @@ public enumerators: (w: checking.table, t: table, shape: usize) -> (order: enume
         job := w.work[i]
         continue when job.errors <> row.fields or job.inferred <> 0 or job.routine == 0
         part := checking.child(w, job.routine, 2)
-        written := w.rows[inst_view_key(w, t, i, part)].identity
+        mut written := job.signature_faults
+        if written == 0 then written = w.rows[inst_view_key(w, t, i, part)].identity end if
         key := inst_view_key(w, t, i, written)
         if w.rows[key].kind == checking.atoms and w.rows[key].members == row.members then
             order = (job: i, written: written, shape: key)

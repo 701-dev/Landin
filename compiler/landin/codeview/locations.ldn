@@ -351,6 +351,10 @@ alias_variable: (e: encoder, item: usize, index: usize) -> none ! syntax.no_room
     end if
     if part.shape == 0 then
         v.typ = simple(part.scalar)
+    elsif a.mode == 1 and a.base == 0 and a.path == 0 and h.t.slots[r.slot_base + a.root - 1].lent_array then
+        --  The temporary used for an array loan carries only the
+        --  base and count. It has no declared slice element.
+        v.typ = try array_type(e, simple(16), 16, 0, 2, 16)
     else
         v.typ = try shape_type(e, part.shape)
     end if

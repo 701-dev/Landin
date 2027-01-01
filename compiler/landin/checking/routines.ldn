@@ -24,6 +24,43 @@ reach: (w: table, key: usize) -> none =
     end while
 end reach
 
+--  Assembly words are collected from the syntax forest before
+--  configuration selects declarations. A placeholder can name a
+--  routine even in an alternative implementation of the block.
+assembly_names: (w: table) -> none =
+    mut data: [32769]u8 = zeroed
+    for key in usize(1)..text_nodes(w) do
+        n := w.store.items[key - 1]
+        continue when n.kind <> syntax.k_call or n.slots < 2
+        continue when not modules.same(target_member(w, child(w, key, 1), "assembler"), "block")
+        count := asm_decode(w, child(w, key, 2), data[0..<lenof data])
+        continue when count > lenof data
+        mut i: usize = 0
+        while i < count do
+            if asm_comment(data[0..<count], i, w.target) then
+                while i < count and data[i] <> 10 do inc i end while
+                continue
+            end if
+            start := i
+            while i < count and (asm_word(data[i]) or data[i] == 46 or data[i] == 36) do inc i end while
+            if start == i then
+                inc i
+                continue
+            end if
+            for j in usize(1)..lenof w.declarations do
+                sort := w.declarations[j - 1].sort
+                continue when sort <> 0 and sort <> 4
+                decl := declared(w, j)
+                name := word(w, decl)
+                if modules.same(name, data[start..<i]) or (data[start] == 95 and modules.same(name, data[start + 1..<i])) then
+                    w.rows[decl].assembly_named = true
+                    reach(w, decl)
+                end if
+            end for
+        end while
+    end for
+end assembly_names
+
 roots: (w: table, owners: []modules.file) -> none =
     mut rooted: bool = false
     mut i: usize = 1
@@ -334,6 +371,17 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                       or kind == syntax.k_try_expression or valueless_local(w, tail) then
                         actual = try expression(w, tail, 0, 0)
                         return when (id == 0 or owner == key) and w.rows[tail].invalid <> 0
+                    end if
+                    --  An inferred control takes its descriptor from the
+                    --  first value arm. A selected result is not a storage
+                    --  root for synthesizing a whole aggregate in that arm.
+                    if id == 0 and kind == syntax.k_name_reference and w.meanings[tail - 1].bound <> 0 then
+                        decl := declared(w, w.meanings[tail - 1].bound)
+                        if w.store.items[decl - 1].kind == syntax.k_destructured_name and aggregate(w, try binding_type(w, decl)) then
+                            try report(w, 334, tail, decl, false, false)
+                            refuse_expression(w, key)
+                            return
+                        end if
                     end if
                     if w.rows[actual].kind <> 3 and (w.rows[tail].diverges == 0 or w.store.items[tail - 1].recovery <> 0) then
                         actual = try expression(w, tail, id, requirement)
@@ -807,6 +855,11 @@ data_name: (name: []u8, hosted: bool) -> (valid: bool) =
     valid = not modules.among(name, "__addsf3 __subsf3 __mulsf3 __divsf3 __adddf3 __subdf3 __muldf3 __divdf3 __eqsf2 __nesf2 __ltsf2 __lesf2 __gtsf2 __gesf2 __eqdf2 __nedf2 __ltdf2 __ledf2 __gtdf2 __gedf2 __extendsfdf2 __truncdfsf2 __floatsisf __floatunsisf __floatdisf __floatundisf __floatsidf __floatunsidf __floatdidf __floatundidf __divdi3 __udivdi3 __moddi3 __umoddi3")
 end data_name
 
+--  A provider can reach an ordinary declaration after the initial
+--  scheduling pass. Its locals still need declaration inference even
+--  when the body itself has no worklist entry.
+template_node: usize = 2
+
 --  Match and recovery names wait for their owner's view. A later
 --  inferred local can depend on one through an earlier binding, or
 --  lack its input because that binding already failed inference.
@@ -836,8 +889,8 @@ infer_unreached: (w: table) -> none ! syntax.no_room | unsupported =
     for i in usize(1)..lenof w.declarations do
         continue when w.declarations[i - 1].sort <> 10
         key := declared(w, i)
-        continue when w.rows[key].reached <> 0 or w.store.items[key - 1].kind <> syntax.k_binding
-        continue when child(w, key, 1) <> 0
+        continue when w.rows[key].reached == template_node or w.store.items[key - 1].kind <> syntax.k_binding
+        continue when w.rows[key].inferring <> 0 or w.rows[key].identity <> 0 or child(w, key, 1) <> 0
         owner := traversal_owner(w, key)
         if owner <> 0 then
             continue when awaits_context(w, child(w, owner, 1)) or awaits_context(w, child(w, owner, 2))
@@ -852,9 +905,18 @@ end infer_unreached
 public program: (w: table, files: usize, owners: []modules.file, layout_assertions: bool) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
+    if lenof owners <> 0 then assembly_names(w) end if
     try routine_contracts(w)
     try validate_families(w)
     try collect(w, 0, 0)
+    --  A used concept reaches conformances whose type is built in:
+    --  no module type has to become reachable to activate them.
+    for j in usize(1)..w.count[tables] do
+        c := w.evidence[j]
+        if c.site <> 0 and w.rows[declared(w, c.concept_id)].reached <> 0 and w.rows[c.represented].kind <= 20 then
+            reach(w, c.site)
+        end if
+    end for
     w.count[registered] = 1
     mut cursor: usize = w.count[nodes] + 1
     while cursor <= w.count[high] do
@@ -888,7 +950,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
                 while j < routine do
                     try literal_operand(w, j)
                     mut r: row = w.rows[j]
-                    r.reached = 1
+                    r.reached = template_node
                     w.rows[j] = r
                     inc j
                 end while

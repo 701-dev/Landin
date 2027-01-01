@@ -43,6 +43,7 @@ public item: type = struct
     exposed: usize
     ordinal: usize
     via: usize
+    erased_receiver: bool
     bound_to: usize
     template: usize
     shape: usize
@@ -79,9 +80,11 @@ public slot: type = struct
     omitted: usize
     evidence: usize
     sealed: usize
+    faults: usize
     has_alias: usize
     inlined: usize
     original: usize
+    lent_array: bool
     hoisted: bool
     local_kind: usize
 end slot

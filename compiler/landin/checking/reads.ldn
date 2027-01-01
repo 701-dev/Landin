@@ -98,8 +98,9 @@ consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == spent and (covers_matching_path(w, f.place, path, true) or covers_matching_path(w, path, f.place, true)) then
-            site = f.site
-            return
+            --  A second sink does not replace the first consumption.
+            --  Reassignment already removes covered facts.
+            if site == 0 or f.site < site then site = f.site end if
         end if
         i = f.next
     end while
@@ -110,6 +111,24 @@ end consumed
 flow_report: (w: table, code: usize, part: usize, other: usize, brief: bool) -> none ! syntax.no_room =
     try flow_detail(w, code, part, other, brief, 0, 0)
 end flow_report
+
+--  Field places are first encountered in evaluation order. A loop
+--  back edge can bring a newer path to the front of a join. Recover
+--  the first witness for competing siblings only on a repeated report.
+earlier_loan: (w: table, candidate: usize, prior: usize) -> (yes: bool) =
+    yes = false
+    return when path_parent(w, candidate) == 0 or path_parent(w, prior) == 0
+      or place_root(w, candidate) <> place_root(w, prior) or overlaps(w, candidate, prior)
+    for i in usize(2)..w.facts[0].next do
+        f := w.facts[i]
+        continue when f.tag <> loan_ref or f.source == 0
+        return when same_path(w, prior, f.source)
+        if same_path(w, candidate, f.source) then
+            yes = true
+            return
+        end if
+    end for
+end earlier_loan
 
 flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, actual: usize, expected: usize) -> none ! syntax.no_room =
     mut i: usize = w.count[0]
@@ -136,7 +155,8 @@ flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, act
                 --  D1371: an enclosing loan subsumes its fields. Keep
                 --  the first overlapping part for unrelated alternatives.
                 viewed := usize(w.contexts[i].expected)
-                if covers_path(w, expected, path_parent(w, viewed)) then
+                if covers_path(w, expected, path_parent(w, viewed))
+                  or earlier_loan(w, expected, viewed) then
                     w.contexts[i].expected = u64(expected)
                 end if
             end if

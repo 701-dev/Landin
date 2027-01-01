@@ -36,6 +36,7 @@ public row: type = struct
     lent: usize
     readonly_view: usize
     reached: usize
+    assembly_named: bool
     initializer: usize
     target_reason: u64
     target_order_id: usize

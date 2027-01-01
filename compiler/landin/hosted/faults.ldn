@@ -44,7 +44,7 @@ saved_origin: (t: lowering.table, r: lowering.item, id: usize) -> (faults: usize
                 return
             elsif v.op == 67 then
                 signature = usize(v.payload)
-                faults = r.faults
+                faults = t.slots[r.slot_base + source - 1].faults
                 return
             end if
         end if

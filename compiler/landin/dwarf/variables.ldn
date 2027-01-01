@@ -90,7 +90,9 @@ alias_entry: (d: state, g: region, index: usize, abstract: bool) -> none ! synta
         end if
         try string(o, declared(d.c, a.declaration))
         p: part = try alias_part(d.c, g.item, a)
-        try type_ref(d.c, try describe(d, g.item, p.shape, p.kind, 0, 0))
+        --  A projected result has the element run of its own bundle.
+        slot := d.c.h.t.items[g.item - 1].slots + index
+        try type_ref(d.c, try describe(d, g.item, p.shape, p.kind, slot, 0))
         try coordinates(d.c, a.source, a.first)
     end if
     if not abstract then
@@ -105,7 +107,7 @@ end alias_entry
 
 thread_local: (c: debug.context, item: usize) -> (yes: bool) =
     decl: usize = c.h.t.items[item - 1].declaration
-    yes = decl <> 0 and c.h.w.store.items[checking.declared(c.h.w, decl) - 1].thread <> 0
+    yes = c.h.w.target.hosted <> 0 and decl <> 0 and c.h.w.store.items[checking.declared(c.h.w, decl) - 1].thread <> 0
 end thread_local
 
 datum_expression: (c: debug.context, o: hosted.output, item: usize) -> none ! syntax.no_room =

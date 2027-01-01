@@ -251,8 +251,8 @@ image_slice: (b: builder, part: usize) -> (desc: image_part) ! syntax.no_room | 
     w: checking.table = b.w
     k: usize = w.store.items[part - 1].kind
     desc = zeroed
-    return when k == syntax.k_empty_slice_literal
     desc.view = 1
+    return when k == syntax.k_empty_slice_literal
     if k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
         base: usize = checking.child(w, part, 1)
         decl: usize = w.meanings[base - 1].bound

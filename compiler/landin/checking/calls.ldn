@@ -520,6 +520,14 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
         end if
     elsif index <> 0 and w.declarations[index - 1].sort == 0 and template(w, declared(w, index)) then
         id = try generic_call(w, key, declared(w, index))
+        if id == 0 and w.store.items[key - 1].recovery <> 0 then
+            --  A failed key cannot supply the binder's atom set.
+            arm := w.store.trees[w.rows[key].source - 1].start + w.store.items[key - 1].recovery
+            site := blocked_call(w, arm, arm)
+            if site <> 0 then
+                try report(w, 340, site, declared(w, w.meanings[child(w, site, 1) - 1].bound), false, false)
+            end if
+        end if
         return
     elsif index == 0 and (w.store.items[callee - 1].kind == syntax.k_element_index or w.store.items[callee - 1].kind == syntax.k_call) then
         target = try expression(w, callee, 0, key)

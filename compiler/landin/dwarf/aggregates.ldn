@@ -79,12 +79,19 @@ aggregate_type: (d: state, desc: description) -> none ! syntax.no_room =
         mut node: usize = 0
         if d.c.h.w.store.items[r.element - 1].kind == syntax.k_struct_body then
             node = field
+        elsif not unnamed then
+            --  A distinct type has no named field, but still supplies
+            --  the source of the representation's array descriptor.
+            node = r.element
         end if
         try u(o, 7)
-        if unnamed and desc.slot <> 0 then
+        if unnamed and desc.slot <> 0 and d.c.h.w.work[d.c.h.t.items[desc.item - 1].job].arity == 0 then
             try field_name(d.c, field, "field_", i)
         else
             try field_name(d.c, node, "field_", i)
+        end if
+        if r.arity <> 0 and d.c.h.w.rows[child].kind == checking.callable then
+            node = desc.shape
         end if
         try type_ref(d.c, try describe(d, desc.item, child, 0, 0, node))
         try extent(o, try field_offset(d.c.h.w, desc.shape, i))

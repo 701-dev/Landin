@@ -946,7 +946,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         --  A provider discovered after the root walk can pass a routine
         --  as a value. No direct call will enqueue that callback's body.
-        if sort == 0 then
+        if sort == 0 and (w.count[active_view] <> 0 or w.rows[key].reached <> 0) then
             try schedule(w, binding)
         end if
         id = try binding_type(w, binding)
@@ -1041,6 +1041,12 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             end if
             dec i
         end while
+        --  A rejected call supplied no edge. Its missing effect is
+        --  not evidence that the enclosing routine cannot fail.
+        job := w.count[active_view]
+        if i == 0 and id == 0 and w.work[job].inferred <> 0 then
+            w.work[job].incomplete = true
+        end if
     elsif k == syntax.k_inclusive_slice or k == syntax.k_half_open_slice then
         part: usize = child(w, key, 1)
         base: usize = try expression(w, part, 0, key)

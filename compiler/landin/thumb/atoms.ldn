@@ -65,12 +65,15 @@ validate_atoms: (c: context, id: usize, shape: usize, r: usize) -> none ! syntax
             inc i
         end while
         top: usize = codes[i - 1]
+        --  Name the range's continuation before a literal pool can
+        --  interrupt its first comparison.
+        mut following: []u8 = []
+        if low <> top then following = try fresh(c) end if
         try immediate(c, 4, low)
         try binary(c, "cmp", try reg(c, r), "r4")
         if low == top then
             try branch(c, "eq", done)
         else
-            following: []u8 = try fresh(c)
             try branch(c, "cc", following)
             try immediate(c, 4, top)
             try binary(c, "cmp", try reg(c, r), "r4")

@@ -143,7 +143,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place, discarded: bool) 
                     elsif held == checking.slice or held == checking.erased_type then
                         p = try sh_temp(b, arg, shape)
                         try sh_into(b, arg, scope, shape, p)
-                    elsif (held == checking.nominal or held == checking.fixed_array) and form >= syntax.k_name_reference and form <= syntax.k_element_index and not sh_constructor(w, arg) and writes_after(w, key, i) then
+                    elsif (held == checking.nominal or held == checking.fixed_array or sh_wide(held)) and form >= syntax.k_name_reference and form <= syntax.k_element_index and not sh_constructor(w, arg) and writes_after(w, key, i) then
                         p = try sh_argument_snapshot(b, arg, scope, shape)
                     else
                         p = try sh_reach(b, arg, scope)
@@ -257,10 +257,9 @@ may_write: (w: checking.table, key: usize) -> (yes: bool) =
     if k == syntax.k_call then
         head_key: usize = checking.child(w, key, 1)
         head_kind: usize = w.store.items[head_key - 1].kind
-        binding: usize = w.meanings[head_key - 1].bound
         yes = n.slots <> 2 or type_at(w, key) < 6 or type_at(w, key) > 20
         if not yes and head_kind <> syntax.k_type_name then
-            yes = (head_kind <> syntax.k_name_reference and head_kind <> syntax.k_member_selection) or (binding <> 0 and w.declarations[binding - 1].sort <> 2 and w.declarations[binding - 1].sort <> 6) or ops_builtin(w, key) <> 0
+            yes = not scalar_conversion(w, key) or ops_builtin(w, key) <> 0
         end if
     else
         yes = not ((k >= syntax.k_name_reference and k <= syntax.k_offset_of) or (k >= syntax.k_len_of and k <= syntax.k_call_argument) or (k >= syntax.k_type_name and k <= syntax.k_function_type))
@@ -287,6 +286,7 @@ end writes_after
 lend: (b: builder, key: usize, scope: usize, id: usize, source: usize) -> (into: sh_place) ! syntax.no_room | unsupported =
     fail unsupported when b.w.rows[id].kind <> checking.slice or b.w.rows[source].kind <> checking.fixed_array
     into = try sh_temp(b, key, id)
+    b.code.slots[b.code.items[b.id - 1].slot_base + into.root - 1].lent_array = true
     p: sh_place = try sh_reach(b, key, scope)
     return when current(b) == 0
     address: usize = try sh_emit(b, key, 5, 16, p, 0, source, [])

@@ -1070,9 +1070,8 @@ end sh_decl
 --  A variant case uses call syntax but neither runs code nor lends
 --  its arguments to a callee. Its payload expressions are still visited.
 sh_runs_code: (w: checking.table, key: usize) -> (yes: bool) =
-    target: usize = w.rows[key].destination
     yes = type_at(w, key) <> checking.variant_kind and not sh_constructor(w, key)
-      and (target == 0 or w.declarations[target - 1].sort <> 2)
+      and not scalar_conversion(w, key) and not ops_code_head(w, key)
 end sh_runs_code
 
 sh_exposed: (w: checking.table, decl: usize) -> (yes: bool) =
@@ -1124,8 +1123,9 @@ sh_conflict: (b: builder, key: usize, decl: usize, shared: bool, unknown: bool) 
             other: usize = w.meanings[key - 1].bound
             yes = decl == 0 or other == decl
             return when yes
-            --  The names in a multiple return share the bundle slot.
-            if other <> 0 and b.code.aliases[other - 1] <> 0 and b.code.locals[other - 1] == b.code.locals[decl - 1] then
+            --  A selected result can alias the destination through
+            --  a shared bundle or through another result alias.
+            if other <> 0 and b.code.aliases[other - 1] <> 0 and (b.code.aliases[decl - 1] <> 0 or b.code.locals[other - 1] == b.code.locals[decl - 1]) then
                 yes = true
                 return
             end if

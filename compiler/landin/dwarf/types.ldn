@@ -35,6 +35,9 @@ error_signature: (w: checking.table, fields: usize) -> (routine: usize) =
     while i <= w.count[checking.jobs] do
         job: checking.instance = w.work[i]
         if job.errors == fields and job.first == 0 then
+            --  Each instantiated concept selection owns the set
+            --  obtained by substituting its receiver.
+            return when w.work[job.parent].arity <> 0 or w.store.items[job.routine - 1].kind == syntax.k_concept_entry
             routine = job.routine
             return
         end if
@@ -129,6 +132,12 @@ describe: (d: state, item: usize, id: usize, kind: usize, slot: usize, node: usi
             if anonymous(d.c.h.w, row.element) then
                 desc.slot = slot
             end if
+        elsif row.kind == checking.fixed_array and row.length == 2 and (d.c.h.w.rows[row.element].kind == 16 or d.c.h.w.rows[row.element].kind == 9) then
+            --  These representations are also used by erased values
+            --  and wide integers. Their lowered array fields coincide.
+            desc.kind = if d.c.h.w.rows[row.element].kind == 16 then checking.erased_type else usize(10) end if
+            desc.shape = 0
+            desc.node = node
         elsif row.kind == checking.fixed_array or row.kind == checking.variant_kind then
             desc.node = node
             if debug.owns_run(d.c.h.w, id) then
@@ -147,7 +156,11 @@ describe: (d: state, item: usize, id: usize, kind: usize, slot: usize, node: usi
             end if
             desc.shape = 0
             desc.node = node
-        elsif row.kind == checking.callable and node == 0 and kind == 16 then
+        elsif row.kind == checking.callable and node <> 0 then
+            --  A callback field belongs to its instantiated signature,
+            --  even when no parameter mentions the record's formals.
+            desc.node = node
+        elsif row.kind == checking.callable and kind == 16 then
             desc.kind = 16
             desc.shape = 0
         elsif row.kind <= 20 then

@@ -151,6 +151,71 @@ end main
 """).encode()
 
 
+def parity_cases(library):
+    """Compare the complete reports, including the related source spans."""
+    check = ['check', library, 'main.ldn']
+    yield 'result-arm', check, b"""box: type = struct
+    value: u32
+end box
+split: () -> (x: box, y: box) =
+    x = (value: 1)
+    y = (value: 2)
+end split
+pick: (which: bool) -> (n: u32) =
+    (x: x, y: y) := split()
+    first := if which then x else y end if
+    n = first.value
+end pick
+""", 1
+    yield 'first-consumption', check, b"""eat: (sink r: u32) -> none = _ = r end eat
+twice: (r: u32) -> (n: u32) =
+    eat(r)
+    eat(r)
+    n = r
+end twice
+""", 1
+    yield 'loop-loan', check, b"""pair: type = struct
+    a: u32
+    b: u32
+end pair
+field: (inout value: u32) -> (p: ptr mut u32 from value) =
+    p = addr value
+end field
+both: (inout value: pair) -> (p: ptr mut u32 from value) =
+    p = addr value.b
+end both
+use: (inout state: pair, which: bool) -> (n: u32) =
+    mut first := field(state.a)
+    n = 0
+    while which do
+        second := both(state)
+        n = first.val + second.val
+        first = field(state.b)
+    end while
+end use
+""", 1
+
+    # A missing platform conformance leaves both the inferred result
+    # and the recovery's atom set unknown.
+    for name in ('run-shell', 'windows-run-programs', 'network-multicast'):
+        yield 'wasi-' + name, ['compile', library, '--target=wasm32-wasi',
+                               'main.ldn', '-o', 'product'], source('runtime/' + name), 1
+
+    # Compare the emitted bytes, including names, frame slots and debug
+    # identities which an execution-only test could not distinguish.
+    for name, target, options in (
+            ('for-iterable-evidence-traversal', 'wasm32', ['--optimize=none']),
+            ('statistics-chi-squared', 'rv32', []),
+            ('multiple-named-returns', 'linux-rv64', ['--debug=full']),
+            ('events-close-wakes-waiter', 'linux-rv64', ['--debug=full']),
+            ('benchmark-game-regex-redux', 'windows-x86-64', ['--optimize=speed', '--debug=full']),
+            ('codec-cross', 'windows-arm64', ['--optimize=none', '--specialize=off'])):
+        args = ['compile', library, '--target=' + target, *options, 'main.ldn', '-o', 'product']
+        if target != 'wasm32':
+            args.append('--emit=asm')
+        yield 'emission-' + name, args, source('runtime/' + name), 0
+
+
 def cases(library_root=ROOT):
     simple = source(CONSTANT)
     trap_status = 128 + (signal.SIGTRAP if platform.machine() in ('aarch64', 'arm64') else signal.SIGILL)
@@ -308,6 +373,7 @@ end main
     yield 'unwritten', ['run', *base, 'main.ldn'], warning, trap_status
     yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, trap_status
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
+    yield from parity_cases(library)
     for name, data in loan_cases():
         yield 'loan-' + name, ['check', library, 'main.ldn'], data, 1
     for name in ('r491-match-extra-paren', 'r491-public-import'):

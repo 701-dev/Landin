@@ -123,7 +123,9 @@ source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! synt
     if decl == 0 then
         decl = r.template
     end if
-    if decl == 0 and r.job <> 0 then
+    --  Dispatch through an erased field has no statically named leaf.
+    --  Its witness supplies a signature only.
+    if decl == 0 and r.job <> 0 and not r.erased_receiver then
         decl = w.meanings[w.work[r.job].routine - 1].declared
     end if
     if decl <> 0 then
