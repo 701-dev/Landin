@@ -191,7 +191,7 @@ stack_stub: (h: hosted.context, symbols_on: bool, reports: trap_sites.table) -> 
     end if
     try hosted.append(o, "\tmov x0, x20\n\tblr x19\n")
     if reports.enabled then
-        try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3)
+        try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3, false)
     end if
     try hosted.append(o, "\tbrk #1\n")
     if symbols_on then

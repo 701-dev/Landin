@@ -1,3 +1,4 @@
+import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/syntax
 
@@ -84,6 +85,52 @@ shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room
     end if
 end shift
 
+--  Widen the dividend into RCX and form the quotient in RDX.
+--  The remainder uses the magnitude even for a negative divisor.
+multiply_divide: (c: context, id: usize, v: lowering.instruction, a: usize, divisor: lowering.instruction) -> none ! syntax.no_room =
+    n := width(c, id)
+    negative := signed(v.kind)
+    d := usize(divisor.payload)
+    inverse := hosted.reciprocal(d, n * 8, negative)
+    mut widen: []u8 = "movq"
+    if n == 1 then widen = if negative then "movsbq" else "movzbl" end if
+    elsif n == 2 then widen = if negative then "movswq" else "movzwl" end if
+    elsif n == 4 then widen = if negative then "movslq" else "movl" end if
+    end if
+    try binary(c, widen, try val(c, a), if negative or n == 8 then "%rcx" else "%ecx" end if)
+    try binary(c, "movabsq", try imm(c, inverse.multiplier), "%rax")
+    try unary(c, if negative then "imulq" else "mulq" end if, "%rcx")
+    if inverse.add and negative then
+        try ins(c, "addq %rcx, %rdx")
+    elsif inverse.add then
+        try ins(c, "movq %rcx, %rax")
+        try ins(c, "subq %rdx, %rax")
+        try ins(c, "shrq $1, %rax")
+        try ins(c, "addq %rax, %rdx")
+    end if
+    if inverse.shift > 0 then
+        try binary(c, if negative then "sarq" else "shrq" end if, try imm(c, inverse.shift), "%rdx")
+    end if
+    if negative then
+        try ins(c, "movq %rdx, %rax")
+        try ins(c, "shrq $63, %rax")
+        try ins(c, "addq %rax, %rdx")
+    end if
+    if v.op == 40 then
+        if d <= 2147483647 then
+            try binary(c, "imulq", try imm(c, d), "%rdx, %rdx")
+        else
+            try binary(c, "movabsq", try imm(c, d), "%rax")
+            try ins(c, "imulq %rax, %rdx")
+        end if
+        try ins(c, "subq %rdx, %rcx")
+        try save(c, id, arg_reg(4, n))
+    else
+        if divisor.extra <> 0 then try unary(c, try cat(c, "neg", suffix(n)), arg_reg(3, n)) end if
+        try save(c, id, arg_reg(3, n))
+    end if
+end multiply_divide
+
 divide: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     base: []u8 = try value_label(c, id)
     ready: []u8 = try cat(c, base, "_divide")
@@ -96,6 +143,9 @@ divide: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
     divisor: lowering.instruction = inst(c, b)
     if divisor.op == 0 and divisor.payload <> 0 and (divisor.payload & (divisor.payload - 1)) == 0 then
         try power_divide(c, id, v, a, divisor)
+        return
+    elsif c.allocation.speed and divisor.op == lowering.number and divisor.payload <> 0 then
+        try multiply_divide(c, id, v, a, divisor)
         return
     end if
     if divisor.op <> 0 or divisor.payload == 0 then
@@ -111,12 +161,12 @@ divide: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
             try trap(c, id, "je", "overflow")
         else
             try unary(c, "jne", ready)
-            try save(c, id, "$0")
+            try binary(c, try cat(c, "mov", suffix(n)), "$0", try val(c, id))
             try unary(c, "jmp", done)
         end if
         try raw(c, try cat(c, ready, ":"))
     end if
-    try load(c, a)
+    try binary(c, try cat(c, "mov", suffix(n)), try val(c, a), reg)
     mut high: []u8 = arg_reg(3, n)
     if n == 1 then
         high = "%ah"

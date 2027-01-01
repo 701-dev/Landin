@@ -5,7 +5,9 @@ import difflib
 import hashlib
 import json
 import os
+import platform
 import re
+import signal
 from pathlib import Path
 import shutil
 import subprocess
@@ -97,6 +99,7 @@ def source(fixture):
 
 def cases(library_root=ROOT):
     simple = source(CONSTANT)
+    trap_status = 128 + (signal.SIGTRAP if platform.machine() in ('aarch64', 'arm64') else signal.SIGILL)
     base = ['--library=' + str(library_root), '--link=libc']
     asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
     reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
@@ -159,7 +162,7 @@ def cases(library_root=ROOT):
     yield 'trap', ['run', *base, 'main.ldn'], b"""public main: () -> (code: i32) =
     compiler.unreachable()
 end main
-""", 132
+""", trap_status
     yield 'linked', ['compile', *base, *reports, 'main.ldn', '-o', 'program'], simple, 0
     yield 'configuration', ['run', *base, '--option=yes=true', 'main.ldn'], b"""option yes: bool = false
 fixed if yes then
@@ -185,7 +188,7 @@ end main
             ('core-text-search-everyday', 42), ('fractional-conversions', 42),
             ('complex-signs', 42), ('filter-fractional-q15', 42),
             ('encoding-utf-3', 42), ('any-aggregate-storage', 42),
-            ('checked-negation-traps', 132), ('hosted-system-alone', 2),
+            ('checked-negation-traps', trap_status), ('hosted-system-alone', 2),
             ('benchmark-game-binary-trees', 1), ('cstring-first-nul-validation', 1),
             ('dense-lapack-symmetric-drivers-f64', 1)):
         yield name, ['run', library, 'main.ldn'], source('runtime/' + name), status
@@ -248,8 +251,8 @@ end main
     yield 'denied-run', ['run', *base, '--deny=all', 'main.ldn'], diagnostics, 1
     yield 'denied-color', ['check', *base, '--color=always', '--deny=all', 'main.ldn'], diagnostics, 1
     yield 'quiet', ['check', *base, '--quiet', 'main.ldn'], diagnostics, 0
-    yield 'unwritten', ['run', *base, 'main.ldn'], warning, 132
-    yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, 132
+    yield 'unwritten', ['run', *base, 'main.ldn'], warning, trap_status
+    yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, trap_status
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
     for name in ('r491-match-extra-paren', 'r491-public-import'):
         yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], source('negative/' + name), 1
@@ -279,6 +282,62 @@ end main
         for opt in ('none', 'size', 'speed'):
             yield cpu + '-' + opt, [*asm, '--target=' + cpu, '--optimize=' + opt,
                                     '--stack-report=stack.json', '--build-report=build.json'], source('runtime/add-exits-with-its-sum'), 0
+    # Use the platform default link here. The static Linux startup and
+    # FreeBSD libc entry both contribute library files to the debug map.
+    hosted = ['compile', base[0], '--emit=asm', 'main.ldn', '-o', 'out.s']
+    addition = source('runtime/add-exits-with-its-sum')
+    for target in ('linux-x86-64', 'linux-arm64', 'darwin-arm64', 'freebsd-x86-64',
+                   'freebsd-arm64', 'windows-x86-64', 'windows-arm64'):
+        args = [*hosted, '--target=' + target]
+        yield target + '-stack-trap', args, source('runtime/stack-prepare-too-small-traps'), 0
+        yield target + '-reciprocals', [*args, '--optimize=speed'], source(
+            'runtime/division-by-constants-agrees-with-division'), 0
+        yield target + '-startup', [*args, '--debug=full'], addition, 0
+        if target.endswith('x86-64'):
+            yield target + '-loop-lines', [*args, '--debug=full', '--optimize=speed'], addition, 0
+        yield target + '-reporter', [*args, '--optimize=none'], addition, 0
+    for level in ('x86-64-v1', 'x86-64-v3'):
+        yield 'freebsd-' + level, [*hosted, '--target=freebsd-x86-64', '--level=' + level], addition, 0
+    # A record copy transfers its fields. A read of an atom for
+    # comparison still has to reject an invalid representation.
+    x86 = [*asm, '--target=linux-x86-64']
+    yield 'field-copy', x86, b"""free: atom
+used: atom
+state: type = free | used
+cell: type = struct
+    value: state
+    n: usize
+end cell
+record: type = struct
+    flag: bool
+    part: cell
+end record
+copy: (a: record) -> (result: cell) =
+    result = a.part
+end copy
+""", 0
+    yield 'field-read', x86, source('runtime/atom-out-of-its-set-traps'), 0
+    # A nonescaping indirect call does not expose the result to the
+    # earlier constructor. Its fields can be initialized in place.
+    yield 'indirect-view', [*asm, '--optimize=none'], b"""pair: type = struct
+    a: usize
+    b: usize
+end pair
+reader: type = (inout value: pair) -> none
+one: () -> (n: usize) = n = 1 end one
+fill: (read: reader) -> (result: pair) =
+    result = (a: one(), b: 0)
+    read(result)
+end fill
+""", 0
+    # A caller parameter in an unused library routine creates no map.
+    yield 'pruned-callers', asm, b'import core/args\n' + simple, 0
+    yield 'live-callers', [*asm, 'other.ldn'], source('runtime/caller-parameters'), 0
+    trees = source('runtime/benchmark-game-binary-trees')
+    for cpu in ('linux-x86-64', 'linux-arm64'):
+        for opt in ('none', 'size', 'speed'):
+            yield cpu + '-trees-' + opt, [*hosted, '--target=' + cpu, '--optimize=' + opt,
+                                           '--specialize=auto'], trees, 0
     for name in ('VALUE', 'OPEN', 'RATIO', 'ERASED', 'SWITCH'):
         yield name, [*asm, '--optimize=none', '--specialize=off', '--stack-report=stack.json'], (
             getattr(stack, name).encode()), 0
@@ -288,6 +347,8 @@ def prepare(work, name, data):
     work.mkdir()
     (work / 'tmp').mkdir()
     (work / 'main.ldn').write_bytes(data)
+    if name == 'live-callers':
+        shutil.copyfile(FIXTURES / 'runtime/caller-parameters/other.ldn', work / 'other.ldn')
     if name == 'lossy-path':
         (work / os.fsdecode(b'bad-\xff.ldn')).write_bytes(data)
     if name.startswith('denied-'):

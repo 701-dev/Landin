@@ -15,6 +15,13 @@ caller_coordinates: (w: checking.table, key: usize) -> (place: locations.locatio
 end caller_coordinates
 
 caller_argument: (b: builder, key: usize, shape: usize) -> (value: usize) ! syntax.no_room | unsupported =
+    --  Checked calls in pruned routines do not contribute to the map.
+    --  Stage clients that do not publish maps supply only the list head.
+    source := b.w.rows[key].source
+    for i in usize(1)..<lenof b.w.caller_fills do
+        if b.w.caller_fills[i] == 0 then b.w.caller_fills[i] = source end if
+        break when b.w.caller_fills[i] == source
+    end for
     place: locations.location = try caller_coordinates(b.w, key)
     into: sh_place = try sh_temp(b, key, shape)
     file: usize = try put(b, key, number, 8, b.w.rows[key].source, [])

@@ -142,6 +142,9 @@ named_into: (b: builder, key: usize, scope: usize, into: sh_place) -> none ! syn
         if count > 1 then
             saved = try allocate(b, key, 0, 8)
             spill_type(b, saved, id)
+            --  The subject has already been checked on its original
+            --  read, just as for the comparisons of an atom match.
+            b.code.slots[b.code.items[b.id - 1].slot_base + saved - 1].sealed = 1
             _ = try put(b, key, store, no_type, saved, [actual])
         end if
     end if

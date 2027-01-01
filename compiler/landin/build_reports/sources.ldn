@@ -1,10 +1,7 @@
 import compiler/landin/hosted
-import compiler/landin/modules
 import compiler/landin/sources
 import compiler/landin/syntax
-import core/mem
 import core/sha2
-import core/text
 import core/text/locations
 import strings/hex
 
@@ -46,21 +43,9 @@ put_digest: (o: hosted.output, f: files, s: sources.snapshot) -> none ! syntax.n
     try encoded(o, f.cache[index].bytes[0..<32])
 end put_digest
 
---  Debug paths and map paths agree even for a project-supplied library.
+--  Reports and debug records use the same library-relative paths.
 public recorded_name: (o: hosted.output, path: []u8, logical: []u8) -> none ! syntax.no_room =
-    if modules.library_root(logical[0..<mem.find(logical, 47)]) then
-        try hosted.append(o, "/landin-library/")
-        try hosted.append(o, logical)
-        try hosted.append(o, "/")
-        slash := text.find_last_byte(path, 47) else (e)
-            _ = e
-            try hosted.append(o, path)
-            return
-        end
-        try hosted.append(o, path[text.offset(slash) + 1..<lenof path])
-    else
-        try hosted.append(o, path)
-    end if
+    try hosted.recorded_name(o, path, logical)
 end recorded_name
 
 source_rows: (o: hosted.output, f: files) -> none ! syntax.no_room | locations.outside =

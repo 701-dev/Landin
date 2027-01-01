@@ -122,7 +122,10 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     if handler <> 0 then
         try trap_sites.prepare_handler(c, handler, codes, bases)
     end if
-    reports: trap_sites.table = (enabled: handler <> 0 or modules.among(r.plan.target, "linux-x86-64 linux-arm64"),
+    --  Every hosted target has a default reporter. Custom handler calls
+    --  are x86-only here. Preserve the Linux arm64 fallback for them.
+    reporting := roots.handler == 0 or handler <> 0 or modules.same(r.plan.target, "linux-arm64")
+    reports: trap_sites.table = (enabled: reporting,
         handler: handler, codes: codes[0..<5], bases: bases[0..<lenof w.slots],
         units: units, strings: strings[0..<lenof strings], count: markers[0..<1],
         bytes: (bytes: records[0..<lenof records], used: markers[1..<2]))
@@ -130,7 +133,8 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     mut recorded: [1]usize = zeroed
     limit: usize = if lenof r.build == 0 then 0 else lenof rows end if
     try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded, reports)
-    if roots.handler <> 0 and routines.prepares(c) then
+    prepares := routines.prepares(c)
+    if roots.handler <> 0 and prepares then
         temp.used[0] = 0
         fit := try stack_projection.fit_handler(c, units, r.plan, r.optimize, r.specialize, sizes, depths, temp)
         if fit.refused then
@@ -152,24 +156,16 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
     end
-    if not c.arm then
-        try trap_sites.reporter(d, reports)
-        if symbols_on then
-            try debug_sections(host, d, stack)
-        end if
-        try routines.trailer(c, stack)
-    end if
     if c.arm then
         stack = try aarch64.support_reporting(c, symbols_on, reports)
     end if
-    try hosted.finish_data(c, stack or thread)
-    if c.arm then
-        try trap_sites.reporter(d, reports)
-        if symbols_on then
-            try debug_sections(host, d, stack)
-        end if
-        try aarch64.trailer(c)
+    try trap_sites.reporter(d, reports, prepares)
+    if symbols_on then
+        try debug_sections(host, d, stack)
     end if
+    if not c.arm then try routines.trailer(c, stack) end if
+    try hosted.finish_data(c, stack or thread)
+    if c.arm then try aarch64.trailer(c) end if
     if not modules.same(r.plan.target, "darwin-arm64") then
         try hosted.append(c.o, "\t.file \"landin\"\n")
     end if
@@ -224,22 +220,10 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
     name: hosted.output = (bytes: path[0..<8192], used: used[1..<2])
     f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
         logical: logical[0..<lenof w.slots], cache: cache[0..<lenof w.slots])
-    if plan.debug or r.panic or w.caller_fills[0] <> 0 then
-        mut callers: [257]usize = zeroed
-        mut n: usize = 0
-        mut at := checking.first_caller_fill(w)
-        while at <> 0 do
-            fill := w.cells[at]
-            source := w.rows[fill.site].source
-            mut i: usize = 0
-            while i < n and callers[i] <> source do inc i end while
-            if i == n then
-                fail syntax.no_room when n == lenof callers
-                callers[n] = source
-                inc n
-            end if
-            at = fill.target
-        end while
+    callers := w.caller_fills[1..<lenof w.caller_fills]
+    mut n: usize = 0
+    while n < lenof callers and callers[n] <> 0 do inc n end while
+    if plan.debug or r.panic or n > 0 then
         plan.identity = try build_reports.create_map(plan, f, callers[0..<n], r.panic, scratch, c.o, doc)
         try hosted.append(name, plan.output)
         try hosted.append(name, ".sources.json")

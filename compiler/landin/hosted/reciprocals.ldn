@@ -1,0 +1,38 @@
+import core/bits
+
+public inverse: type = struct
+    multiplier: usize
+    shift: usize
+    add: bool
+end inverse
+
+--  Only nonzero, non-power-of-two magnitudes arrive here. Round the
+--  reciprocal up. For a narrow dividend, scale it so the high half of
+--  the product already holds the quotient (before signed correction).
+public reciprocal: (divisor: usize, width: usize, signed: bool) -> (r: inverse) =
+    length := usize(bits.bit_length(u64(divisor)))
+    precision := if signed then width - 1 else width end if
+    d := u128(divisor)
+    if width < 64 then
+        power := precision + length
+        m := (u128(1) << u128(power)) / d + 1
+        r = (multiplier: usize(m << u128(64 - power)), shift: 0, add: false)
+        return
+    end if
+
+    --  Try one fewer bit. The rounding error must be below half the
+    --  next power of two. Otherwise double the precision of the scale,
+    --  and account for the multiplier's extra bit with an addition.
+    scale := u128(1) << u128(precision + length - 1)
+    q := scale / d
+    remainder := scale - q * d
+    extra := d - remainder >= (u128(1) << u128(length - 1))
+    mut m := q + 1
+    mut shift := precision + length - 1 - 64
+    if extra then
+        m = 2 * q + (2 * remainder) / d + 1
+        --  The unsigned correction already divides the sum by two.
+        if signed then inc shift end if
+    end if
+    r = (multiplier: usize(m & 0xffffffffffffffff), shift: shift, add: extra)
+end reciprocal

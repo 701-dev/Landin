@@ -376,11 +376,12 @@ clear_frame: (c: context) -> none ! syntax.no_room =
     end for
 end clear_frame
 
-epilogue: (c: context, remember: bool) -> none ! syntax.no_room =
+epilogue: (c: context, remember: bool, pending: usize) -> none ! syntax.no_room =
     cfi: bool = debug.enabled(c.d) and not c.h.coff
     if cfi and remember then
         try ins(c, ".cfi_remember_state")
     end if
+    if pending <> 0 then try debug.row(c.d, c.h.o, c.item, pending) end if
     if vector_upper(c) and (c.plan.r.c_abi <> 0 or c.h.names.symbols[c.item - 1].visible) then
         try ins(c, "vzeroupper")
     end if
@@ -430,7 +431,7 @@ leave: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     end if
     try debug.mark(c.d, c.h.o, "epilogue", c.item, id)
     if not shared then
-        try epilogue(c, true)
+        try epilogue(c, true, 0)
     elsif v.inside <> r.blocks then
         try unary(c, "jmp", try cat(c, try label(c, 1), "_epilogue"))
     end if

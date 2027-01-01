@@ -104,7 +104,7 @@ end file_name
 --  The return address names the record, six bytes on x86 and eight
 --  on Arm. A zero column selects the complete line in the table.
 public call: (d: debug.context, r: table, o: hosted.output, source: usize, first: usize,
-              reason: usize) -> none ! syntax.no_room =
+              reason: usize, upper: bool) -> none ! syntax.no_room =
     fail syntax.no_room when not r.enabled or reason >= 5
     if r.handler <> 0 then
         try call_handler(d.h, r, o, source, first, reason)
@@ -145,8 +145,9 @@ public call: (d: debug.context, r: table, o: hosted.output, source: usize, first
         end if
         inc i
     end while
+    if upper then try hosted.append(o, "\n\tvzeroupper") end if
     try hosted.append(o, if d.h.arm then "\n\tbl " else "\n\tcall " end if)
-    try hosted.append(o, hosted.word(d.h, d.h.prefix))
+    try private_prefix(d.h)
     try hosted.append(o, "landin_trap_report\n\t.4byte ")
     mut file: usize = 8192
     if row > 0 and row < 1048576 and col > 0 and col < 4096 and end_name > start and end_name - start <= 72 then

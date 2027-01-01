@@ -50,9 +50,15 @@ text_index: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         --  A position is already a byte offset. The common lead-byte
         --  check below also traps on an end or continuation position.
         shape := try sh_id(b, index)
-        part := try sh_argument_snapshot(b, index, scope, shape)
+        mut part := try sh_reach(b, index, scope)
         return when current(b) == 0
-        arg := try sh_load(b, index, try sh_child(b, part, 1, false), 16, 0)
+        --  Read the offset immediately. There is no later argument
+        --  whose evaluation could require a snapshot of the position.
+        form := w.store.items[index - 1].kind
+        if sh_named(w, index) or form == syntax.k_member_selection or form == syntax.k_element_index then
+            part = try sh_addressed(b, key, part, shape)
+        end if
+        arg := try sh_component(b, key, part, 1)
         _ = try put(b, key, store, no_type, offset, [arg])
     else
         wanted: usize = try allocate(b, key, 0, 16)

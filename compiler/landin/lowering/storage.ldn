@@ -1375,9 +1375,21 @@ keeps_view: (w: checking.table, key: usize, raw: usize, arg: usize, ordinal: usi
     yes = false
     return when not sh_runs_code(w, key)
     target: usize = w.rows[key].destination
-    yes = target == 0
-    return when yes
-    routine_key: usize = checking.declared(w, target)
+    mut routine_key: usize = 0
+    if target <> 0 and w.declarations[target - 1].sort == 0 then
+        routine_key = checking.declared(w, target)
+    else
+        --  Function values have the same parameter contracts as direct
+        --  calls. Keep the snapshot if the signature is unavailable.
+        yes = true
+        --  A dispatched operation can also have an implicit receiver.
+        return when w.store.items[checking.child(w, key, 1) - 1].kind <> syntax.k_name_reference
+        sig := ops_signature(w, key) else (e)
+            _ = e
+            return
+        end
+        routine_key = checking.signature_node(w, sig)
+    end if
     position: usize = checking.argument_position(w, routine_key, raw, ordinal, 1)
     formal: usize = checking.runtime_part(w, routine_key, position)
     if formal == 0 then
@@ -1386,7 +1398,8 @@ keeps_view: (w: checking.table, key: usize, raw: usize, arg: usize, ordinal: usi
     end if
     param: syntax.node = checking.node(w, formal)
     kind: usize = type_at(w, key)
-    yes = (param.convention <> 0 or w.rows[arg].lent <> 0) and (kind == checking.pointer or kind >= checking.nominal or kind == checking.slice or param.escapes <> 0)
+    --  A second child names the destination of an escaping-into view.
+    yes = (param.convention <> 0 or w.rows[arg].lent <> 0) and (kind == checking.pointer or kind >= checking.nominal or kind == checking.slice or param.escapes <> 0 or param.slots > 1)
 end keeps_view
 
 --  Lookup tables are reused as each body is lowered. Preserve the

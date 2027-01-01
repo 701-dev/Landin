@@ -1,3 +1,4 @@
+import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/lowering
 import compiler/landin/syntax
@@ -74,7 +75,7 @@ select_integer: (c: context, id: usize, v: lowering.instruction) -> (done: bool)
         n = constant_bits(c, b)
     end if
     if op == 39 or op == 40 then
-        done = try power_division(c, id, v, a, b)
+        done = try constant_division(c, id, v, a, b)
         return
     end if
     return when bits < 32 and (op == 38 or op == 41 or (negative and op >= 42 and op <= 45))
@@ -260,14 +261,62 @@ widen: (c: context, id: usize, a: usize, source: usize, into: usize) -> (done: b
     done = true
 end widen
 
+multiply_division: (c: context, id: usize, v: lowering.instruction, a: usize, rhs: lowering.instruction) -> none ! syntax.no_room =
+    negative := signed(v.kind)
+    bits := 8 * width(c, id)
+    n := usize(rhs.payload)
+    inverse := hosted.reciprocal(n, bits, negative)
+    dest := try target(c, id, "x9")
+    mut source := try read(c, a, "x9", false)
+    if negative and bits < 64 then
+        ops: [3][]u8 = ["sxtb", "sxth", "sxtw"]
+        try binary(c, ops[v.kind - 11], "x9", try reg_view(c, source, false))
+        source = "x9"
+    end if
+    direct := v.op <> 40 and rhs.extra == 0 and not modules.same(dest, source)
+    quotient: []u8 = if direct then dest else "x11" end if
+    try immediate(c, "x14", inverse.multiplier)
+    if negative then
+        try ternary(c, "smulh", "x11", source, "x14")
+        if inverse.add then try ternary(c, "add", "x11", "x11", source) end if
+        if inverse.shift > 0 then try ternary(c, "asr", "x11", "x11", try imm(c, inverse.shift)) end if
+        try ternary(c, "add", quotient, "x11", "x11, lsr #63")
+    else
+        last := not inverse.add and inverse.shift == 0
+        try ternary(c, "umulh", if last then quotient else "x11" end if, source, "x14")
+        if inverse.add then
+            --  Half the sum, without forming a 65-bit intermediate.
+            try ternary(c, "sub", "x12", source, "x11")
+            try ternary(c, "add", "x11", "x11", "x12, lsr #1")
+        end if
+        if inverse.shift > 0 then try ternary(c, "lsr", quotient, "x11", try imm(c, inverse.shift)) end if
+    end if
+    if v.op == 40 then
+        try immediate(c, "x14", n)
+        try ternary(c, "msub", dest, "x11", try cat(c, "x14, ", source))
+    elsif rhs.extra <> 0 then
+        try binary(c, "neg", dest, "x11")
+    elsif not direct then
+        try binary(c, "mov", dest, "x11")
+    end if
+    try deliver(c, id, dest, not negative or bits == 64)
+end multiply_division
+
 --  A signed power-of-two divisor needs a bias for negative dividends,
 --  so the quotient rounds towards zero even when the division is inexact.
-power_division: (c: context, id: usize, v: lowering.instruction, a: usize, b: usize) -> (done: bool) ! syntax.no_room =
+constant_division: (c: context, id: usize, v: lowering.instruction, a: usize, b: usize) -> (done: bool) ! syntax.no_room =
     done = false
     rhs: lowering.instruction = inst(c, b)
     return when rhs.op <> lowering.number or rhs.payload == 0
     n: usize = usize(rhs.payload)
-    return when (n & (n - 1)) <> 0 or (n == 1 and rhs.extra <> 0)
+    return when n == 1 and rhs.extra <> 0
+    if (n & (n - 1)) <> 0 then
+        if c.speed then
+            try multiply_division(c, id, v, a, rhs)
+            done = true
+        end if
+        return
+    end if
     mut shift: usize = 0
     while (usize(1) << shift) < n do
         inc shift
@@ -310,7 +359,7 @@ power_division: (c: context, id: usize, v: lowering.instruction, a: usize, b: us
     end if
     try deliver(c, id, dest, n == 1 or not signed(v.kind) or width(c, id) == 8)
     done = true
-end power_division
+end constant_division
 
 --  A reload preserves a flag comparison's input only when no write
 --  to that slot separates the loads. Other intervening instructions

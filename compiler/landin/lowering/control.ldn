@@ -34,32 +34,49 @@ stays: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
     end while
 end stays
 
-reserve: (b: builder, key: usize, scope: usize) -> none ! syntax.no_room =
+reserve: (b: builder, key: usize, scope: usize, inout spare: usize) -> none ! syntax.no_room =
     return when not short(b.w, key)
-    try reserve(b, checking.child(b.w, key, 1), scope)
+    try reserve(b, checking.child(b.w, key, 1), scope, spare)
     return when b.w.store.items[key - 1].kind == syntax.k_logical_not
-    b.code.rests[key - 1] = try fresh(b, key, scope)
-    try reserve(b, checking.child(b.w, key, 2), scope)
+    block := try fresh(b, key, scope)
+    if spare == 0 then spare = block end if
+    try reserve(b, checking.child(b.w, key, 2), scope, spare)
 end reserve
 
-decide: (b: builder, key: usize, scope: usize, owner: usize, yes: usize, no: usize) -> none ! syntax.no_room | unsupported =
+--  Allocate these consecutive blocks on the first edge reaching each
+--  right operand. For two new destinations the inner test takes priority.
+reach: (inout target: usize, inout spare: usize) -> none =
+    if target == 0 then
+        target = spare
+        inc spare
+    end if
+end reach
+
+decide: (b: builder, key: usize, scope: usize, owner: usize, inout yes: usize, inout no: usize, newer: bool, inout spare: usize) -> none ! syntax.no_room | unsupported =
     if short(b.w, key) then
         left: usize = checking.child(b.w, key, 1)
         k: usize = b.w.store.items[key - 1].kind
         if k == syntax.k_logical_not then
-            try decide(b, left, scope, owner, no, yes)
+            try decide(b, left, scope, owner, no, yes, not newer, spare)
             return
         end if
-        rest: usize = b.code.rests[key - 1]
+        mut rest: usize = 0
         if k == syntax.k_logical_and then
-            try decide(b, left, scope, owner, rest, no)
+            try decide(b, left, scope, owner, rest, no, true, spare)
         else
-            try decide(b, left, scope, owner, yes, rest)
+            try decide(b, left, scope, owner, yes, rest, false, spare)
         end if
         open(b, rest)
-        try decide(b, checking.child(b.w, key, 2), scope, owner, yes, no)
+        try decide(b, checking.child(b.w, key, 2), scope, owner, yes, no, newer, spare)
     else
         test: usize = try expression(b, key, scope)
+        if newer then
+            reach(yes, spare)
+            reach(no, spare)
+        else
+            reach(no, spare)
+            reach(yes, spare)
+        end if
         try choose(b, owner, test, yes, no)
     end if
 end decide
@@ -69,8 +86,9 @@ split: (b: builder, key: usize, scope: usize, test: usize, body: usize) -> (next
     next = 0
     jumping: bool = short(b.w, test) and stays(b.w, b.code.items[b.id - 1].job, test)
     mut answer: usize = 0
+    mut spare: usize = 0
     if jumping then
-        try reserve(b, test, scope)
+        try reserve(b, test, scope, spare)
     elsif b.w.store.items[test - 1].kind == syntax.k_binding then
         answer = try binding(b, test, scope)
     else
@@ -81,10 +99,10 @@ split: (b: builder, key: usize, scope: usize, test: usize, body: usize) -> (next
     if body <> key then
         inside = b.w.meanings[body - 1].opened
     end if
-    taken: usize = try fresh(b, body, inside)
+    mut taken: usize = try fresh(b, body, inside)
     next = try fresh(b, key, scope)
     if jumping then
-        try decide(b, test, scope, key, taken, next)
+        try decide(b, test, scope, key, taken, next, true, spare)
     else
         try choose(b, key, answer, taken, next)
     end if

@@ -65,7 +65,9 @@ assembly_roots: (w: checking.table, t: table) -> none ! syntax.no_room | unsuppo
 end assembly_roots
 
 root_declarations: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_room | unsupported =
-    for i in usize(0)..<checking.text_nodes(w) do t.rests[i] = 0 end for
+    for i in usize(0)..<checking.text_nodes(w) do
+        t.rests[i] = if rooted then 0 else 1 end if
+    end for
     for i in usize(0)..<lenof w.declarations do
         d := w.declarations[i]
         t.locals[i] = 2
@@ -83,6 +85,13 @@ root_declarations: (w: checking.table, t: table, rooted: bool) -> none ! syntax.
         end if
     end for
     return when not rooted
+    --  Type declarations also name data, for example an array bound
+    --  whose uses in executable code have all been pruned.
+    for i in usize(0)..<lenof w.declarations do
+        if w.declarations[i].sort == 2 or w.declarations[i].sort == 3 then
+            visit(w, t, checking.declared(w, i + 1))
+        end if
+    end for
     --  D516: reach a paired naked definition through its C import.
     for i in usize(0)..<lenof w.declarations do
         continue when t.aliases[i] == 0 or w.declarations[i].sort <> 0

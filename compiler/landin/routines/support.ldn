@@ -152,7 +152,7 @@ stack_stub: (h: hosted.context, symbols_on: bool, reports: trap_sites.table) -> 
     try hosted.append(o, local_prefix)
     try hosted.append(o, "landin_stack_entered:\n\tmovq %r13, %rdi\n\tcall *%r12\n")
     if reports.enabled then
-        try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3)
+        try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3, false)
     else
         try hosted.append(o, "\tud2\n")
     end if
