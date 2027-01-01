@@ -273,7 +273,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
     env: instance = try parameters(w, routine, 4)
     mut chosen: usize = 0
     labeled: bool = w.store.items[key - 1].kind == syntax.k_labeled_application
-    before: usize = w.count[0]
+    mut before: usize = w.count[0]
     mut i: usize = 2
     mut explicit: usize = 0
     if labeled then
@@ -370,7 +370,11 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                     try deduce(w, env, pattern, actual, part)
                 elsif phase == 2 then
                     want: usize = try substitute(w, env, pattern)
+                    --  A place error does not invalidate the deduced type.
+                    --  Keep any earlier failure of contextual typing visible.
+                    typed_so_far := w.count[0] == before
                     try argument_place(w, key, routine, 1, i, part, p)
+                    if typed_so_far then before = w.count[0] end if
                     actual: usize = try contextual(w, part, want, p, true)
                     --  Lending an array to a slice is checked as an ordinary
                     --  argument. A mismatched view is a pattern failure.

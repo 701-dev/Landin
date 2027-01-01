@@ -275,6 +275,38 @@ end pick
 eat: (sink x: u32) -> (n: u32) = n = x end eat
 {binding}eat(make()) + 1
 """.encode(), 1
+    for name, body in (
+        ('sink-typed', 't: bool = gulp(make())'),
+        ('sink-operand', 't := true + gulp(make())'),
+        ('sink-flow', 't := gulp(make()) + eat(s) + eat(s)'),
+        ('sink-context', 't := identity(make())\n    u: bool = t'),
+        ('sink-result', 't := identity(make())\n    u := t.zz'),
+        ('inout-typed', 't: bool = bump(r)'),
+        ('inout-inferred', 't := bump(x: r)\n    u: bool = t'),
+        ('duplicate-typed', 't: bool = both(m, m)'),
+        ('duplicate-inferred', 't := both(y: m, x: m)\n    u: bool = t'),
+    ):
+        yield 'generic-place-' + name, check, f"""box: type = struct
+    value: u32
+end box
+make: () -> (b: box) = b = (value: 4) end make
+eat: (sink b: box) -> (n: u32) = n = b.value end eat
+gulp: (t: type, sink x: t) -> (n: u32) = n = 1 end gulp
+identity: (t: type, sink x: t) -> (y: t) = y = x end identity
+bump: (t: type, inout x: t) -> (n: u32) = n = 1 end bump
+both: (t: type, inout x: t, inout y: t) -> (n: u32) = n = 1 end both
+pick: (r: u32, sink s: box) -> none =
+    mut m: u32 = 0
+    {body}
+end pick
+""".encode(), 1
+    for name, value in (('call', 'attempt() else none'),
+                        ('operand', 'true + (attempt() else none)'),
+                        ('array', '[attempt() else none, 1]')):
+        yield 'module-recovery-' + name, check, f"""refused: atom
+attempt: () -> (n: u32) ! refused = fail refused end attempt
+m := {value}
+""".encode(), 1
     yield 'array-alias-operand', check, b"""choice: type = struct
     kind: variant
         leaf |
@@ -772,6 +804,40 @@ def run(exe, work, name, args, data):
     return result.returncode
 
 
+def array_member_cases(refine, driver, out, library_root):
+    """Pin the diagnostic and both spans. The two renderers differ on lenof advice."""
+    for field in ('len', 'zz'):
+        name = 'array-alias-' + field
+        folder = out / name
+        folder.mkdir()
+        source = f"""choice: type = struct
+    kind: variant
+        leaf |
+        row: (values: [2]u8)
+    end kind
+end choice
+pick: (state: choice) -> none =
+    match state.kind
+        leaf: return
+        row(values): _ = values.{field}
+    end match
+end pick
+""".encode()
+        args = ['check', f'--library={library_root}', '--diagnostics=json', 'main.ldn']
+        for label, exe in (('ada', refine), ('landin', driver)):
+            work = folder / label
+            status = run(exe, work, name, args, source)
+            report = json.loads((work / 'stderr').read_bytes())
+            spans = [(item['primary'], item['first_byte'], item['last_byte'])
+                     for item in report['labels']]
+            use = source.index(b'values.')
+            binding = source.index(b'values)')
+            if (status != 1 or report['code'] != 'L0301' or report['severity'] != 'error'
+                    or spans != [(True, use, use + 6), (False, binding, binding + 6)]):
+                raise AssertionError((name, label, status, report))
+    print('2 paired array member codes and spans matched', flush=True)
+
+
 def compare(refine, driver, out, library_root=ROOT):
     failures = []
     count = 0
@@ -823,6 +889,7 @@ def compare(refine, driver, out, library_root=ROOT):
         except (AssertionError, OSError, subprocess.SubprocessError) as problem:
             print(name, problem, flush=True)
             failures.append(name)
+    array_member_cases(refine, driver, out, library_root)
     print(f'{count} paired driver cases matched', flush=True)
     if failures:
         raise SystemExit('mismatches: ' + ', '.join(failures))

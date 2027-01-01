@@ -880,7 +880,8 @@ array_alias_use: (w: table, key: usize, owner: usize) -> (allowed: bool) =
     allowed = false
     return when owner == 0
     use := w.store.items[owner - 1].kind
-    allowed = use == syntax.k_discard or use == syntax.k_element_index or use == syntax.k_half_open_slice or use == syntax.k_inclusive_slice
+    allowed = use == syntax.k_discard or use == syntax.k_member_selection or use == syntax.k_element_index
+      or use == syntax.k_half_open_slice or use == syntax.k_inclusive_slice
       or (use == syntax.k_for_statement and child(w, owner, 2) == 0)
       or use == syntax.k_len_of or use == syntax.k_address_of or (use == syntax.k_assignment and child(w, owner, 1) == key)
       or use == syntax.k_negation or use == syntax.k_complement or (use >= syntax.k_multiply and use < syntax.k_logical_and)
@@ -1064,7 +1065,8 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             end if
         end if
         id = try application(w, key)
-        if item.recovery <> 0 and id <> 0 and w.rows[id].kind <> 3 and (owner == 0 or w.store.items[owner - 1].kind <> syntax.k_discard) then
+        if item.recovery <> 0 and id <> 0 and w.rows[id].kind <> 3 and (owner == 0 or w.store.items[owner - 1].kind <> syntax.k_discard)
+          and not in_module_image(w, key) then
             try recovery_result(w, key)
         end if
     elsif k == syntax.k_try_expression then
