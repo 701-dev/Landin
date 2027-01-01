@@ -622,17 +622,21 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     if a == 0 or b == 0 then
         if logical and not agrees(w, context, want) then
             try report_types(w, 301, key, owner, false, false, context, want)
-        elsif not logical and a <> 0 then
-            --  A mismatch against the chosen operand type does not
-            --  undo synthesis. Comparisons still produce bool and
-            --  arithmetic keeps the numeric carrier.
-            actual: usize = w.rows[right].typed
-            if actual <> 0 and not no_operand(w, right) and not agrees(w, a, actual) then
-                if comparison then
-                    id = scalar_type(w, key, 20)
-                elsif w.rows[a].kind >= 6 and w.rows[a].kind <= 19 then
-                    id = a
-                end if
+        elsif not logical and context <> 0 then
+            --  The operator chose its type before checking either
+            --  operand. A refused literal on the left can still have
+            --  a typed sibling on the right. A failed synthesis cannot
+            --  supply an operand at all.
+            lhs: usize = w.rows[left].typed
+            rhs: usize = w.rows[right].typed
+            return when lhs == 0 or rhs == 0 or no_operand(w, left) or no_operand(w, right)
+            return when w.rows[lhs].kind == atoms or w.rows[rhs].kind == atoms
+            return when agrees(w, lhs, rhs)
+            if comparison then
+                return when aggregate_or_slice(w, lhs) or aggregate_or_slice(w, rhs)
+                id = scalar_type(w, key, 20)
+            elsif w.rows[context].kind >= 6 and w.rows[context].kind <= 19 then
+                id = context
             end if
         end if
         return

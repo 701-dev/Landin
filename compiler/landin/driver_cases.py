@@ -196,6 +196,11 @@ end pick
     # Operand mismatches preserve the inferred type and its flow effects.
     # A failed field selection leaves no type, so the sink stays available.
     for name, value in (
+        ('inferred-left-read', '1.5 + n'),
+        ('inferred-left-comparison', '1.5 == n'),
+        ('inferred-left-bool', '1 == flag(n)'),
+        ('inferred-left-consumption', '1.5 + eat(s)'),
+        ('inferred-left-comparison-consumption', '1.5 == eat(s)'),
         ('inferred-read', 'n + true'),
         ('inferred-comparison', 'n == true'),
         ('inferred-consumption', 'eat(s) + true'),
@@ -206,6 +211,7 @@ end pick
     value: u32
 end box
 eat: (sink b: box) -> (n: u32) = n = b.value end eat
+flag: (x: u32) -> (b: bool) = b = x == 0 end flag
 pick: (which: bool, sink s: box) -> (n: u32) =
     t := {value}
     n = eat(s)
