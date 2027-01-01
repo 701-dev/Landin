@@ -1647,9 +1647,16 @@ package body Landin.Commands.Testing is
          for Index in 1 .. Landin.Diagnostics.Count (Found) loop
             declare
                use type Landin.Source.Source_Id;
+               --  Keep one controlled diagnostic alive across both the
+               --  span check and the position lookup.
+               Item : constant Landin.Diagnostics.Diagnostic :=
+                 Landin.Diagnostics.Get (Found, Index);
+               Label : constant Landin.Diagnostics.Label :=
+                 Landin.Diagnostics.Primary (Item);
                Id : constant Landin.Source.Source_Id :=
-                 Landin.Diagnostics.Source_Of (Landin.Diagnostics.Primary
-                   (Landin.Diagnostics.Get (Found, Index)));
+                 Landin.Diagnostics.Source_Of (Label);
+               Span : constant Landin.Source.Span :=
+                 Landin.Diagnostics.Span_Of (Label);
             begin
                if Id /= Landin.Source.No_Source
                  and then Natural (Outcome.Named.Length) < Natural (Id)
@@ -1663,14 +1670,9 @@ package body Landin.Commands.Testing is
                end if;
                Outcome.Positions.Append
                  ((if Id /= Landin.Source.No_Source
-                     and then Landin.Source.Is_Valid
-                       (Sources.Get (Id),
-                        Landin.Diagnostics.Span_Of (Landin.Diagnostics.Primary
-                          (Landin.Diagnostics.Get (Found, Index))))
+                     and then Landin.Source.Is_Valid (Sources.Get (Id), Span)
                    then Landin.Source.Position_Of
-                     (Sources.Get (Id),
-                      Landin.Diagnostics.Span_Of (Landin.Diagnostics.Primary
-                        (Landin.Diagnostics.Get (Found, Index))).First)
+                     (Sources.Get (Id), Span.First)
                    else (others => <>)));
             end;
          end loop;

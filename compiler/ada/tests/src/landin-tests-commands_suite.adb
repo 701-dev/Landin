@@ -4306,6 +4306,11 @@ package body Landin.Tests.Commands_Suite is
            (Item, Id in 1 .. Natural (Result.Named.Length)
               and then Result.Named (Id) = "dep/landin.package",
             "L0702's source names its manifest for a structured report");
+         Landin.Testing.Check
+           (Item, not Result.Positions.Is_Empty
+              and then Landin.Source."="
+                (Result.Positions.First_Element, (Line => 2, Column => 1)),
+            "the missing kind points to the end of the manifest");
       end;
 
       --  Outside a project, --profile has nothing to name.
