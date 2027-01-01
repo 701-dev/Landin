@@ -1,6 +1,5 @@
 import compiler/landin/checking
 import compiler/landin/hosted
-import compiler/landin/lowering
 import compiler/landin/syntax
 
 atom_immediate: (c: context, code: usize) -> (s: []u8 from c) ! syntax.no_room =
@@ -25,45 +24,13 @@ end compare_atom
 --  Error codes and ordinary atoms share the declaration ranks used in
 --  static images. An atom set can have gaps in that numbering.
 validate_atoms: (c: context, id: usize, shape: usize, reg: []u8) -> none ! syntax.no_room =
-    w: checking.table = c.h.w
-    mut count: usize = 0
-    mut faults: usize = 0
-    if shape == 0 then
-        faults = hosted.saved_faults(c.h.t, c.plan.r, id)
-        return when faults == 0
-        mut cursor: usize = faults
-        while cursor <> 0 do
-            inc count
-            cursor = w.cells[cursor].target
-        end while
-    else
-        return when w.rows[shape].kind <> checking.atoms
-        count = w.rows[shape].members
-    end if
     mut codes: [8192]usize = zeroed
-    fail syntax.no_room when count > lenof codes
-    mut i: usize = 0
-    while i < count do
-        mut declaration: usize = 0
-        if faults <> 0 then
-            declaration = w.cells[faults].id
-            faults = w.cells[faults].target
-        else
-            declaration = checking.atom_at(w, shape, i + 1)
-        end if
-        code: usize = c.h.names.holders[declaration - 1]
-        mut j: usize = i
-        while j > 0 and codes[j - 1] > code do
-            codes[j] = codes[j - 1]
-            dec j
-        end while
-        codes[j] = code
-        inc i
-    end while
+    count := try hosted.checked_codes(c.h, c.plan.r, id, shape, codes, false)
+    return when count == 0
     done: []u8 = try fresh(c)
     failed: []u8 = try trap_label(c, id, "conversion")
     mut reached: bool = false
-    i = 0
+    mut i: usize = 0
     while i < count do
         low: usize = codes[i]
         inc i

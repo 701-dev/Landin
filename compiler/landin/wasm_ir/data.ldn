@@ -8,6 +8,7 @@ import compiler/landin/wasm
 --  and assigned function table indexes. Repeats describe a single seed.
 write: (b: wasm.buffer, at: usize, width: usize, negative: usize, magnitude: u128, target: usize) -> none ! wasm.invalid =
     fail wasm.invalid when width > 8
+    return when target == 0 and magnitude == 0
     try wasm.unsigned(b, if target == 0 then 1 else 2 end if)
     try wasm.unsigned(b, at)
     try wasm.unsigned(b, width)
@@ -46,7 +47,9 @@ field: (h: hosted.context, b: wasm.buffer, at: usize, shape: usize, base: hosted
         image: lowering.image_part, top: bool) -> none ! failure =
     w := h.w
     row := w.rows[shape]
-    if image.view <> 0 then
+    --  Even [] has a nonzero, element-aligned base in linear memory.
+    --  Its descriptor contains neither a relocation nor a length.
+    if row.kind == checking.slice then
         try view(h, b, at, shape, image.target, image.first, image.magnitude)
     elsif image.target <> 0 then
         try write(b, at, 4, 0, 0, image.target)
@@ -80,10 +83,13 @@ field: (h: hosted.context, b: wasm.buffer, at: usize, shape: usize, base: hosted
         for i in usize(0)..<image.count do
             child := h.t.descriptors[base.parts + image.offset + i]
             copies := if i + 1 == image.count then usize(image.magnitude) else usize(1) end if
-            continue when copies == 0 or hosted.empty_body(h, base, row.element, child)
+            continue when copies == 0
             next := at + i * width
+            --  Only a seed with writes needs a runtime copy. Decide
+            --  after projecting its fields, including nested empty slices.
+            before := wasm.length(b)
             try field(h, b, next, row.element, base, child, false)
-            try repeat(b, next, width, copies)
+            if wasm.length(b) <> before then try repeat(b, next, width, copies) end if
         end for
     elsif image.form <> 0 then
         width := if row.kind == checking.fixed_array then usize(w.rows[row.element].size) else usize(8) end if
@@ -118,6 +124,9 @@ initialize: (h: hosted.context, b: wasm.buffer, d: hosted.datum) -> none ! failu
     elsif r.descriptor_count <> 0 then
         base: hosted.tree = (parts: r.descriptors + 1, numbers: r.image)
         try field(h, b, 0, r.shape, base, h.t.descriptors[r.descriptors], false)
+    elsif row.kind == 10 or row.kind == 15 then
+        --  A wide integer image already contains its two u64 limbs.
+        try numeric(h, b, 0, 8, r.image, r.image_count)
     elsif r.kind == checking.fixed_array then
         prefix := r.image_count - r.repeated
         width := usize(try optimization.array_stride(h.w, r.shape))

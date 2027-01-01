@@ -248,6 +248,20 @@ widen: (c: context, id: usize, a: usize, source: usize, into: usize) -> (done: b
     return when into < 6 or into > 17
     n: usize = width(c, id)
     m: usize = width(c, a)
+    --  An unsigned right shift can already have cleared every bit
+    --  above the destination. An out-of-width count still needs its trap.
+    value := inst(c, a)
+    if n < m and not signed(source) and not signed(into) and value.op == 47 then
+        count := operand(c, a, 2)
+        if known(c, count) then
+            shift := constant_bits(c, count)
+            if shift >= 8 * (m - n) and shift < 8 * m then
+                try deliver(c, id, try read(c, a, "x9", false), true)
+                done = true
+                return
+            end if
+        end if
+    end if
     return when n < m or (signed(source) and not signed(into)) or (signed(into) and not signed(source) and n == m)
     reg: []u8 = try read(c, a, "x9", false)
     if signed(source) and n > m then

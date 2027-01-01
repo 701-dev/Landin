@@ -3,6 +3,7 @@ import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
+import compiler/landin/optimization
 import compiler/landin/syntax
 import compiler/landin/trap_sites
 import compiler/landin/x86
@@ -40,6 +41,7 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
             c.state[7] = id
             return
         end if
+        return when vex_load(c, id)
         try deliver(c, id, try home(c, usize(v.payload)))
         if v.kind == 8 then
             s: lowering.slot = slot(c, usize(v.payload))
@@ -108,7 +110,9 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     --  shared return use and queued traps. Then come a forwarded operand
     --  and its length, the branch, status and choice fusions, address
     --  text length and the comparison that can use the current carry.
-    mut state: [11]usize = zeroed
+    --  Queue rare conversion paths by their first and last values.
+    --  The last cell names the high product whose low half is in %rax.
+    mut state: [14]usize = zeroed
     mut text: [131072]u8 = zeroed
     mut uses: [value_capacity]usize = zeroed
     mut reached: [value_capacity]usize = zeroed
@@ -119,7 +123,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     --  At most four distinct edge reasons per value.
     mut traps: [4 * value_capacity]u32 = zeroed
     fail syntax.no_room when plan.r.values > lenof uses or plan.r.slots > lenof refs
-    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, reports: reports, traps: traps[0..<lenof traps], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<11])
+    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, reports: reports, traps: traps[0..<lenof traps], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<14])
     h.names.scratch.used[0] = 0
     first: usize = h.o.used[0]
     if plan.reference and not debug.enabled(d) then
@@ -227,6 +231,13 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         part: lowering.block = h.t.blocks[plan.r.block_base + i]
         inc i
         h.names.scratch.used[0] = 0
+        if state[13] <> 0 then
+            nodes := allocation.s.live.nodes
+            edge := nodes[i - 1].incoming
+            if not allocation.speed or edge == 0 or optimization.source(edge) <> i - 1 or optimization.previous(nodes, edge) <> 0 then
+                state[13] = 0
+            end if
+        end if
         if allocation.speed and allocation.s.loops[i - 1].head then
             mut transferred: bool = false
             if i > 1 then
@@ -259,6 +270,9 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
             try debug.row(d, h.o, item, id)
             code: usize = h.o.used[0]
             try instruction(c, id, exits > 1)
+            if state[13] <> 0 and state[13] <> id and code <> h.o.used[0] and not keeps_product(c, id) then
+                state[13] = 0
+            end if
             pending = if try place_row(c, row, code, id) then id else 0 end if
             try debug.mark(d, h.o, "after", item, id)
             inc j
@@ -269,6 +283,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         try raw(c, try cat(c, try label(c, 1), "_epilogue:"))
         try epilogue(c, state[3] <> 0, pending)
     end if
+    try conversions(c)
     try emit_traps(c)
     if state[2] <> 0 then
         try raw(c, try cat(c, try label(c, 1), "_stack_limit:"))

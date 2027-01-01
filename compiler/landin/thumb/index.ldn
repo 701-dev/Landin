@@ -18,22 +18,43 @@ index_check: (c: context, v: lowering.instruction, n: usize, length: usize) -> n
     try branch(c, "cs", try trap_label(c))
 end index_check
 
-index_shape: (c: context, v: lowering.instruction) -> (shape: checking.row) ! syntax.no_room =
-    p: packed_place = try packed_origin(c, v)
-    fail syntax.no_room when p.shape == 0
-    shape = c.plan.w.rows[p.shape]
-    fail syntax.no_room when shape.kind <> checking.fixed_array
-end index_shape
+--  A text datum has its width and count in the image. An array's
+--  stride includes padding even when the access reaches only a field.
+array_info: type = struct
+    length: usize
+    stride: usize
+    member: frames.part
+end array_info
+
+array_of: (c: context, v: lowering.instruction) -> (info: array_info) ! syntax.no_room =
+    p := try place_of(c, v)
+    info = zeroed
+    if p.shape == 0 and v.mode == 0 then
+        datum := c.h.t.items[v.root - 1]
+        info.length = datum.image_count
+        info.stride = datum.text_width
+    else
+        shape := c.plan.w.rows[p.shape]
+        fail syntax.no_room when shape.kind <> checking.fixed_array
+        info.length = usize(shape.length)
+        info.stride = usize(try optimization.array_stride(c.plan.w, p.shape))
+        info.member.shape = shape.element
+        info.member.unaligned = p.unaligned
+        info.member = try frames.path(c.plan, info.member, v.below)
+    end if
+end array_of
 
 index_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    fail syntax.no_room when v.count <> 1
-    shape: checking.row = try index_shape(c, v)
-    n: usize = try read_operand(c, operand(c, id, 1), 4)
-    try index_check(c, v, n, usize(shape.length))
+    info := try array_of(c, v)
+    n := try read_operand(c, operand(c, id, 1), 4)
+    try index_check(c, v, n, info.length)
     return when c.p.values[id - 1].anchor == id
+    try scaled_address(c, v, n, info)
+    try store(c, id, 2)
+end index_address
 
-    e: optimization.byte_extent = try optimization.extent(c.plan.w, shape.element)
-    stride: usize = usize(e.size)
+scaled_address: (c: context, v: lowering.instruction, n: usize, info: array_info) -> none ! syntax.no_room =
+    stride := info.stride
     try locate(c, v, 2)
     if stride == 1 then
         try three(c, "adds", "r2", "r2", try reg(c, n))
@@ -53,13 +74,13 @@ index_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax
         end if
         try emit(c, "adds r2, r2, r4")
     end if
-    try store(c, id, 2)
-end index_address
+    try add_offset(c, 2, info.member.offset)
+end scaled_address
 
 index_memory: (c: context, write: bool, bytes: usize, n: usize, anchor: usize) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, anchor)
-    shape: checking.row = try index_shape(c, v)
-    stride: u64 = c.plan.w.rows[shape.element].size
+    info := try array_of(c, v)
+    stride := info.stride
     base_slot: frames.location = c.plan.slots[v.root - 1]
     mut base: usize = base_slot.reg
     if base == 0 then
@@ -83,83 +104,105 @@ index_memory: (c: context, write: bool, bytes: usize, n: usize, anchor: usize) -
     try binary(c, access_op(write, bytes), try reg(c, n), address_text)
 end index_memory
 
---  An ordinary indirect word access also reads held operands in place.
---  This preserves the allocator's write masks for explicit addresses.
+--  Check an atom before publishing it in its assigned register.
+load_register: (c: context, id: usize, shape: usize) -> (n: usize) =
+    n = c.plan.values[id - 1].reg
+    if n >= 16 or (shape <> 0 and c.plan.w.rows[shape].kind == checking.atoms) then n = 0 end if
+end load_register
+
 index_indirect: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    write: bool = v.op == 15
-    anchor: usize = c.p.values[id - 1].anchor
-    mut n: usize = c.plan.values[id - 1].reg
-    mut kind: usize = v.kind
-    if write then
-        input: usize = operand(c, id, 2)
-        source: lowering.instruction = inst(c, input)
-        kind = source.kind
-        if anchor <> 0 then
-            n = try read_operand(c, input, 0)
-        end if
+    write := v.op == 15
+    anchor := c.p.values[id - 1].anchor
+    mut shape: usize = 0
+    if v.payload <> 0 then
+        pointer := slot(c, usize(v.payload))
+        shape = pointer.shape
     end if
-    bytes: usize = frames.target_size(c.plan, kind)
-    fail syntax.no_room when bytes == 0 or bytes > 4
+    mut value := id
+    if write then value = operand(c, id, 2) end if
+    source := inst(c, value)
+    bytes := frames.target_size(c.plan, source.kind)
+    mut n: usize = 0
+    if not write then n = load_register(c, id, shape) end if
+    mut extended := true
     if anchor <> 0 then
+        if write then n = try read_operand(c, value, 0) end if
         try index_memory(c, write, bytes, n, anchor)
+    elsif try byte_address(c, usize(v.payload)) then
+        try load(c, operand(c, id, 1), 2)
+        if write then try load(c, value, 0) end if
+        try byte_memory(c, write, bytes)
+        n = 0
+        extended = false
     else
-        base: usize = try read_operand(c, operand(c, id, 1), 2)
+        base := try read_operand(c, operand(c, id, 1), 2)
         if write then
-            n = try read_operand(c, operand(c, id, 2), 0)
+            if bytes == 8 and not float_kind(source.kind) and base <> 0 then
+                n = try integer_pair(c, value, 0, base)
+            elsif c.plan.values[value - 1].reg >= 16 then
+                n = 0
+                try load(c, value, n)
+            else
+                n = try read_operand(c, value, 0)
+            end if
+        elsif bytes == 8 and n == base then
+            n = 0
         end if
-        address_text: []u8 = try join(c, "[", try reg(c, base), "]")
-        try binary(c, access_op(write, bytes), try reg(c, n), address_text)
+        address_text := try join(c, "[", try reg(c, base), "]")
+        op := access_op(write, bytes)
+        try binary(c, op, try reg(c, n), address_text)
+        if bytes == 8 then
+            try binary(c, op, try reg(c, high(n)), try join(c, "[", try reg(c, base), ", #4]"))
+        end if
     end if
     if not write then
-        try deliver(c, id, n, true)
+        if shape <> 0 then try validate_atoms(c, id, shape, n) end if
+        try deliver(c, id, n, extended)
     end if
 end index_indirect
 
 element: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    shape: checking.row = try index_shape(c, v)
-    e: optimization.byte_extent = try optimization.extent(c.plan.w, shape.element)
-    bytes: usize = usize(e.size)
-    fail syntax.no_room when bytes <> 1 and bytes <> 2 and bytes <> 4 and bytes <> 8
-    write: bool = v.op == 21
-    index: usize = try read_operand(c, operand(c, id, 1), 4)
-    try index_check(c, v, index, usize(shape.length))
-    mut shift: usize = 0
-    while (usize(1) << shift) < bytes do
-        inc shift
-    end while
-    try locate(c, v, 2)
+    info := try array_of(c, v)
+    write := v.op == 21
+    mut value := id
+    if write then value = operand(c, id, 2) end if
+    input := inst(c, value)
+    bytes := frames.target_size(c.plan, input.kind)
+    index := try read_operand(c, operand(c, id, 1), 4)
+    try index_check(c, v, index, info.length)
     mut n: usize = 0
-    mut base: []u8 = "[r2]"
-    direct: bool = not c.plan.reference and bytes <= 4
-    if direct and c.p.thumb2 and bytes > 1 then
-        base = try join(c, "[r2, ", try reg(c, index), try cat(c, ", lsl ", try cat(c, try hash_num(c, shift), "]")))
+    stride := info.stride
+    direct := c.state[recording] <> 0 and v.below == 0 and bytes <= 4 and not float_kind(input.kind)
+        and not info.member.unaligned and (stride == 1 or stride == 2 or stride == 4 or stride == 8)
+    if direct then
+        try locate(c, v, 2)
+        mut offset := try reg(c, index)
+        if stride > 1 then
+            shift: usize = if stride == 2 then 1 elsif stride == 4 then 2 else 3 end if
+            if c.p.thumb2 then
+                offset = try join(c, offset, ", lsl ", try hash_num(c, shift))
+            else
+                try three(c, "lsls", "r4", offset, try hash_num(c, shift))
+                offset = "r4"
+            end if
+        end if
+        if write then
+            n = try read_operand(c, value, 0)
+        else
+            n = load_register(c, id, info.member.shape)
+        end if
+        try binary(c, access_op(write, bytes), try reg(c, n), try join(c, "[r2, ", offset, "]"))
     else
-        mut offset: []u8 = try reg(c, index)
-        if bytes > 1 then
-            try three(c, "lsls", "r4", offset, try hash_num(c, shift))
-            offset = "r4"
-        end if
-        if direct then
-            base = try join(c, "[r2, ", offset, "]")
+        try scaled_address(c, v, index, info)
+        if write then try load(c, value, 0) end if
+        if info.member.unaligned then
+            try byte_memory(c, write, bytes)
         else
-            try three(c, "adds", "r2", "r2", offset)
+            try packed_memory(c, write, bytes, 0)
         end if
-    end if
-    if write then
-        if direct then
-            n = try read_operand(c, operand(c, id, 2), 0)
-        else
-            try load(c, operand(c, id, 2), 0)
-        end if
-    elsif direct then
-        n = c.plan.values[id - 1].reg
-    end if
-    op: []u8 = access_op(write, bytes)
-    try binary(c, op, try reg(c, n), base)
-    if bytes == 8 then
-        try binary(c, op, "r1", "[r2, #4]")
     end if
     if not write then
+        if info.member.shape <> 0 then try validate_atoms(c, id, info.member.shape, n) end if
         try deliver(c, id, n, direct)
     end if
 end element

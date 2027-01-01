@@ -1,3 +1,4 @@
+import compiler/landin/debug
 import compiler/landin/lowering
 import compiler/landin/syntax
 import compiler/landin/x86
@@ -126,6 +127,41 @@ from_float: (c: context, id: usize, a: usize, source: usize, into: usize) -> non
 end from_float
 
 
+--  SSE converts signed words. Convert an unsigned word with the
+--  high bit set by halving with a sticky low bit and doubling.
+upper_half: (c: context, id: usize, src: []u8, dst: []u8, tail: []u8) -> none ! syntax.no_room =
+    base := try value_label(c, id)
+    try raw(c, try cat(c, base, "_unsigned:"))
+    if c.allocation.speed then try debug.row(c.d, c.h.o, c.item, id) end if
+    if lenof src <> 0 then try binary(c, "movq", src, "%rax") end if
+    try ins(c, "movq %rax, %rdx")
+    try ins(c, "shrq $1, %rax")
+    try ins(c, "andq $1, %rdx")
+    try ins(c, "orq %rdx, %rax")
+    if c.allocation.speed then try binary(c, "xorps", dst, dst) end if
+    try binary(c, try join(c, "cvtsi2", tail, "q"), "%rax", dst)
+    try binary(c, try cat(c, "add", tail), dst, dst)
+    if c.allocation.speed then try unary(c, "jmp", try cat(c, base, "_converted")) end if
+end upper_half
+
+destination: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
+    s = "%xmm0"
+    if c.allocation.speed and c.plan.values[id - 1].kind == 3 then s = try val(c, id) end if
+end destination
+
+conversions: (c: context) -> none ! syntax.no_room =
+    mut id: usize = c.state[11]
+    while id <> 0 do
+        c.h.names.scratch.used[0] = 0
+        a := operand(c, id, 1)
+        v := inst(c, id)
+        mut src: []u8 = ""
+        if gp(c, a) then src = try held(c, a, 8) end if
+        try upper_half(c, id, src, try destination(c, id), fp_suffix(v.kind))
+        id = c.reached[id - 1]
+    end while
+end conversions
+
 convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
     n: usize = width(c, id)
     m: usize = width(c, a)
@@ -211,27 +247,32 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
     elsif into == 18 or into == 19 then
         tail: []u8 = fp_suffix(into)
         op: []u8 = try join(c, "cvtsi2", tail, "q")
-        if m == 8 and not signed(source) then
-            base: []u8 = try value_label(c, id)
-            high: []u8 = try cat(c, base, "_unsigned")
-            done: []u8 = try cat(c, base, "_converted")
+        dst := try destination(c, id)
+        wide := m == 8 and not signed(source)
+        if wide then
             try binary(c, "testq", converts, converts)
-            try unary(c, "js", high)
-            try binary(c, op, converts, "%xmm0")
-            try unary(c, "jmp", done)
-            try raw(c, try cat(c, high, ":"))
-            if direct then try binary(c, "movq", converts, "%rax") end if
-            try ins(c, "movq %rax, %rdx")
-            try ins(c, "shrq $1, %rax")
-            try ins(c, "andq $1, %rdx")
-            try ins(c, "orq %rdx, %rax")
-            try binary(c, op, "%rax", "%xmm0")
-            try binary(c, try cat(c, "add", tail), "%xmm0", "%xmm0")
-            try raw(c, try cat(c, done, ":"))
-        else
-            try binary(c, op, converts, "%xmm0")
+            try unary(c, "js", try cat(c, try value_label(c, id), "_unsigned"))
         end if
-        try carry(c, n, "%xmm0", try val(c, id))
+        if c.allocation.speed then try binary(c, "xorps", dst, dst) end if
+        try binary(c, op, converts, dst)
+        if wide then
+            done := try cat(c, try value_label(c, id), "_converted")
+            if c.allocation.speed then
+                --  A conversion never holds an address. Link the emitted
+                --  values in order and place their rare paths after return.
+                if c.state[12] == 0 then
+                    c.state[11] = id
+                else
+                    c.reached[c.state[12] - 1] = id
+                end if
+                c.state[12] = id
+            else
+                try unary(c, "jmp", done)
+                try upper_half(c, id, if direct then converts else "" end if, dst, tail)
+            end if
+            try raw(c, try cat(c, done, ":"))
+        end if
+        try carry(c, n, dst, try val(c, id))
         return
     elsif source <> 20 and v.loose == 0 then
         if signed(into) and signed(source) then

@@ -16,6 +16,7 @@ end branch_site
 branch_label: type = struct
     name: span
     position: usize
+    preceding: usize
     prefix: usize
     pools: usize
 end branch_label
@@ -204,6 +205,7 @@ branch_measure: (c: context, start: usize, limit: usize) -> none ! syntax.no_roo
     i = 0
     mut cursor: usize = start
     mut prefix: usize = 0
+    mut preceding: usize = 0
     mut pools: usize = 0
     while cursor < limit do
         mut last: usize = cursor
@@ -225,6 +227,7 @@ branch_measure: (c: context, start: usize, limit: usize) -> none ! syntax.no_roo
             if c.branch_labels[key].name.limit > 0 and c.branch_labels[key].position == 0 then
                 mut entry: branch_label = c.branch_labels[key]
                 entry.position = cursor
+                entry.preceding = preceding
                 entry.prefix = prefix
                 entry.pools = pools
                 c.branch_labels[key] = entry
@@ -233,7 +236,8 @@ branch_measure: (c: context, start: usize, limit: usize) -> none ! syntax.no_roo
         if starts(line, "\t.ltorg") or starts(line, ".ltorg") then
             inc pools
         end if
-        prefix = prefix + branch_bytes(c, line)
+        preceding = branch_bytes(c, line)
+        prefix = prefix + preceding
         cursor = last + 1
     end while
 end branch_measure
@@ -285,7 +289,9 @@ shorten: (c: context, start: usize) -> none ! syntax.no_room =
             else
                 low = target.position - 1
                 high = site.first
-                bound = site.prefix - target.prefix
+                --  The indexed destination is the newline before
+                --  the label, inclusive in a backwards span.
+                bound = site.prefix - target.prefix + target.preceding
             end if
             if not branch_crosses(c, low, high) then
                 if site.register.limit - site.register.first > 0 then

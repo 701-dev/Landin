@@ -24,7 +24,7 @@ end calls_out
 --  If the subtraction borrows, CCMP supplies a clear carry bit so the
 --  same branch catches both wraparound and a crossed stack limit.
 check_limit: (c: context, bytes: usize) -> none ! syntax.no_room =
-    try limit_load(c, "x17", "x16")
+    try limit_cell(c, "x17", "x16", true)
     if bytes == 0 then
         try ins(c, "mov x16, sp")
         try ins(c, "cmp x16, x17")
@@ -84,7 +84,11 @@ end restore_stack
 --  The assembler can parse a branch target as a register, including
 --  vector names with a suffix. Preserve the link name inside quotes.
 call_target: (c: context, target: usize) -> (s: []u8 from c) ! syntax.no_room =
-    s = sym(c, target)
+    s = try branch_name(c.h, target)
+end call_target
+
+branch_name: (h: hosted.context, target: usize) -> (s: []u8 from h) ! syntax.no_room =
+    s = hosted.name(h, target)
     n: usize = lenof s
     return when n < 2
     mut key: [4]u8 = zeroed
@@ -97,9 +101,14 @@ call_target: (c: context, target: usize) -> (s: []u8 from c) ! syntax.no_room =
         inc i
     end while
     if (n <= 4 and modules.among(key[0..<n], "fp lr sp wsp xzr wzr nzcv fpcr fpsr ffr vg zt0")) or (s[1] >= 48 and s[1] <= 57 and modules.among(key[0..<1], "w x b h s d q v z p")) then
-        s = try join(c, "\"", s, "\"")
+        o := h.names.scratch
+        first := o.used[0]
+        try hosted.append(o, "\"")
+        try hosted.append(o, s)
+        try hosted.append(o, "\"")
+        s = o.bytes[first..<o.used[0]]
     end if
-end call_target
+end branch_name
 
 arg_reg: (c: context, i: usize) -> (s: []u8 from c) ! syntax.no_room =
     s = try cat(c, "x", try num(c, i - 1))
@@ -317,11 +326,25 @@ native_entry: (c: context) -> none ! syntax.no_room =
 end native_entry
 
 enter: (c: context) -> none ! syntax.no_room =
-    if c.checks and (c.frame.size > 64 or calls_out(c)) then
+    if c.checks and c.item == c.reports.handler then
+        --  The checked margin covers the handler and its callees.
+        try limit_cell(c, "x16", "x17", false)
+        try ins(c, "str xzr, [x16]")
+    elsif c.checks and (c.frame.size > 64 or calls_out(c)) then
         try check_limit(c, c.frame.size)
     end if
     try reserve_area(c, c.frame.size)
     try preserve(c, false)
+    if c.item == c.reports.handler then
+        again := try fresh(c)
+        try address(c, "x16", try cat(c, hosted.word(c.h, c.h.prefix), "landin_panic_active"), false)
+        try raw(c, try cat(c, again, ":"))
+        try ins(c, "ldaxr w17, [x16]")
+        try binary(c, "cbnz", "w17", try cat(c, try label(c, 1), "_trap"))
+        try ins(c, "mov w17, #1")
+        try ins(c, "stlxr w15, w17, [x16]")
+        try binary(c, "cbnz", "w15", again)
+    end if
     if c.plan.r.c_abi <> 0 then
         try c_entry(c)
     else
@@ -329,14 +352,34 @@ enter: (c: context) -> none ! syntax.no_room =
     end if
 end enter
 
+--  After restoring the saves, v16 is scratch. Clear whole pairs
+--  of vectors at speed and stop before the frame record.
+clear_frame: (c: context) -> none ! syntax.no_room =
+    bytes := c.frame.size
+    try ins(c, "mov x9, sp")
+    if not c.speed or bytes < 64 or bytes % 16 <> 0 then
+        try move_units(c, bytes, 8, false)
+        return
+    end if
+    again := try fresh(c)
+    try ins(c, "movi v16.16b, #0")
+    try immediate(c, "x11", bytes / 32)
+    try raw(c, try cat(c, again, ":"))
+    try ins(c, "stp q16, q16, [x9], #32")
+    try ins(c, "subs x11, x11, #1")
+    try unary(c, "b.ne", again)
+    if bytes % 32 <> 0 then
+        try ins(c, "stp xzr, xzr, [x9], #16")
+    end if
+end clear_frame
+
 epilogue: (c: context) -> none ! syntax.no_room =
     if debug.enabled(c.d) then
         try ins(c, ".cfi_remember_state")
     end if
     try preserve(c, true)
     if hosted.clears_frame(c.h, c.item) then
-        try ins(c, "mov x9, sp")
-        try move_units(c, c.frame.size, 8, false)
+        try clear_frame(c)
         --  Keep the result and status, and leave the platform register alone.
         mut i: usize = 0
         if c.plan.r.kind >= 6 and c.plan.r.kind <= 20 then

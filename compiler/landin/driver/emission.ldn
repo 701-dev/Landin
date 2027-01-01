@@ -102,6 +102,9 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
         try hosted.append(c.o, "\t.arch ")
         try hosted.append(c.o, levels[cpu - 1])
         try hosted.append(c.o, "\n")
+        if roots.handler <> 0 then
+            try aarch64.panic_flag(c)
+        end if
     end if
     if symbols_on and not c.arm then
         try debug.preamble(d)
@@ -117,16 +120,13 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
     mut strings: [8192]trap_sites.span = zeroed
     mut records: [1048576]u8 = zeroed
     mut markers: [2]usize = [5, 0]
-    handler: usize = if c.arm then 0 else roots.handler end if
+    handler: usize = roots.handler
     mut codes: [5]usize = zeroed
     mut bases: [257]usize = zeroed
     if handler <> 0 then
         try trap_sites.prepare_handler(c, handler, codes, bases)
     end if
-    --  Every hosted target has a default reporter. Custom handler calls
-    --  are x86-only here. Preserve the Linux arm64 fallback for them.
-    reporting := roots.handler == 0 or handler <> 0 or modules.same(r.plan.target, "linux-arm64")
-    reports: trap_sites.table = (enabled: reporting,
+    reports: trap_sites.table = (enabled: true,
         handler: handler, codes: codes[0..<5], bases: bases[0..<lenof w.slots],
         units: units, strings: strings[0..<lenof strings], count: markers[0..<1],
         bytes: (bytes: records[0..<lenof records], used: markers[1..<2]))

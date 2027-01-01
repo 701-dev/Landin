@@ -263,6 +263,15 @@ layout: (w: table, shape: row, site: usize, outer: usize) -> (r: row) ! syntax.n
     --  Check every field type before checking the representation.
     --  A malformed body has no layout to validate against the C ABI.
     return when r.progress == 3
+    --  A byte-packed C record asks the target for no C alignment.
+    if r.policy == 1 and w.target.abi == 0 and item.kind == syntax.k_struct_body then
+        --  A generic declaration is diagnosed once, even if unused.
+        if r.fields == 0 then
+            try report(w, 346, body, declared(w, r.owner), true, false)
+        end if
+        r.progress = 3
+        return
+    end if
     --  Placement is a property of the whole record, including all
     --  payloads. A malformed field prevents any placement attempt.
     if payload_overflow then

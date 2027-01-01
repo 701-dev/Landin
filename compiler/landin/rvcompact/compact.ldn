@@ -82,19 +82,29 @@ large: (source: []u8, target: []mut u8, keep: bool, wide: bool) -> (used: usize)
     used = try run(source, target, keep, wide, rows[0..<131072])
 end large
 
+--  Debug labels and line records can outnumber instructions. Keep
+--  the whole routine together so forward references and back edges
+--  see the same frame state on either side of the old line limit.
+expanded: (source: []u8, target: []mut u8, keep: bool, wide: bool) -> (used: usize) ! syntax.no_room =
+    mut rows: [786432]line = zeroed
+    used = try run(source, target, keep, wide, rows[0..<lenof rows])
+end expanded
+
 --  One routine, in disjoint input and output buffers. The caller
 --  selects register pairs for XLEN 32 and keeps stores for debug.
 public compact: (source: []u8, target: []mut u8, keep: bool, pairs: bool) -> (used: usize) ! syntax.no_room =
     mut rows: [1024]line = zeroed
     mut count: usize = 0
     mut i: usize = 0
-    while i < lenof source and count < 1024 do
+    while i < lenof source and count < 131072 do
         if source[i] == 10 then
             inc count
         end if
         inc i
     end while
     if i < lenof source then
+        used = try expanded(source, target, keep, not pairs)
+    elsif count > 1024 or (count == 1024 and source[i - 1] <> 10) then
         used = try large(source, target, keep, not pairs)
     else
         used = try run(source, target, keep, not pairs, rows[0..<1024])

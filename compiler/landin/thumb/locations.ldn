@@ -43,25 +43,9 @@ access_op: (write: bool, bytes: usize) -> (op: []u8) =
 end access_op
 
 home: (c: context, write: bool, bytes: usize, offset: usize, n: usize) -> none ! syntax.no_room =
-    op: []u8 = access_op(write, bytes)
-    name: []u8 = try reg(c, n)
-    if bytes == 8 then
-        other: []u8 = try reg(c, high(n))
-        above: usize = c.state[leaf_homes] - offset + c.state[sp_depth]
-        if c.p.thumb2 and above % 4 == 0 and above <= 1020 then
-            try three(c, try cat(c, op, "d"), name, other, try join(c, "[sp, #", try num(c, above), "]"))
-        elsif above <= 1016 and above % 4 == 0 then
-            try binary(c, op, name, try join(c, "[sp, #", try num(c, above), "]"))
-            try binary(c, op, other, try join(c, "[sp, #", try num(c, above + 4), "]"))
-        else
-            fail syntax.no_room when n == 6
-            try frame_address(c, offset, 6)
-            try binary(c, op, name, "[r6]")
-            try binary(c, op, other, "[r6, #4]")
-        end if
-    else
-        try memory(c, op, name, offset)
-    end if
+    mut upper: []u8 = ""
+    if bytes == 8 then upper = try reg(c, high(n)) end if
+    try memory(c, access_op(write, bytes), try reg(c, n), offset, upper, 0)
 end home
 
 transfer: (c: context, write: bool, cell: frames.location, k: usize, n: usize, value: bool, extended: bool) -> none ! syntax.no_room =
@@ -92,8 +76,7 @@ transfer: (c: context, write: bool, cell: frames.location, k: usize, n: usize, v
         end if
     elsif value and bytes < 4 then
         if write and not extended then
-            try move(c, 7, n, bytes)
-            try home(c, write, 4, cell.offset, 7)
+            try memory(c, "str", try reg(c, n), cell.offset, "", bytes)
         else
             try home(c, write, 4, cell.offset, n)
         end if
@@ -129,17 +112,45 @@ constant_into: (c: context, v: lowering.instruction, n: usize) -> none ! syntax.
     end if
 end constant_into
 
+validates_local: (c: context, id: usize, s: lowering.slot) -> (yes: bool) =
+    yes = s.kind == 8 and s.sealed == 0 and
+        ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or
+         hosted.saved_faults(c.h.t, c.plan.r, id) <> 0)
+end validates_local
+
 --  A delayed read may cross pure operations but no write or call.
 late: (c: context, id: usize) -> (yes: bool) =
     yes = false
     v: lowering.instruction = inst(c, id)
     return when c.state[recording] == 0 or v.op <> 3 or v.kind < 6 or v.kind > 17
     return when frames.target_size(c.plan, v.kind) < 4 or c.plan.values[id - 1].reg <> 0 or c.plan.slots[usize(v.payload) - 1].reg <> 0
-    mut i: usize = c.p.s.values[id - 1].start
-    while i + 1 < c.p.s.values[id - 1].last do
-        user: lowering.instruction = inst(c, c.p.s.sequence[i])
-        op: usize = user.op
-        return when op > 3 and op <> 9 and op <> 11 and (op < 33 or op > 58) and op <> 75
+    --  Reuse the validated value. Reloading its slot here would
+    --  bypass the check and can introduce an extra address clobber.
+    return when validates_local(c, id, slot(c, usize(v.payload)))
+    --  Placement extends an operand's interval to cover a folded
+    --  widening or element address. Keep the index available, but
+    --  distinguish a conversion's later users from direct reads.
+    use_at := c.p.s.values[id - 1]
+    mut i := use_at.start
+    mut clean := true
+    while i < use_at.last do
+        next := c.p.s.sequence[i]
+        user := inst(c, next)
+        if c.p.values[next - 1].anchor == next and user.op == 5 then
+            return when operand(c, next, 1) == id
+        end if
+        if not clean then
+            for j in usize(1)..user.count do
+                return when operand(c, next, j) == id
+            end for
+        end if
+        op := user.op
+        if op > 3 and op <> 9 and op <> 11 and (op < 33 or op > 58) and op <> 75 then
+            --  Never defer through a write or an alias of the slot.
+            return when i + 1 < use_at.last and
+                (use_at.written_after < use_at.last or not c.p.s.slots[usize(v.payload) - 1].eligible)
+            clean = false
+        end if
         inc i
     end while
     yes = true
@@ -206,12 +217,19 @@ end widen
 deliver: (c: context, id: usize, n: usize, extended: bool) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
     saved: bool = carried(c, id)
+    generation := c.state[pool_generation]
     if saved then
         try put(c, try cat(c, "@~<", try num(c, id)))
     end if
     try transfer(c, true, c.plan.values[id - 1], v.kind, n, true, extended)
     if saved then
-        try put(c, try cat(c, "@~>", try num(c, id)))
+        --  Only a direct spill can disappear. A literal pool between
+        --  the markers must stay even when no load read the home.
+        if c.state[direct_spill] <> 0 and generation == c.state[pool_generation] then
+            try put(c, try cat(c, "@~>", try num(c, id)))
+        else
+            try put(c, "@~>0")
+        end if
         carry(c, id, n)
     end if
 end deliver
@@ -230,13 +248,12 @@ local_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.
     key: usize = usize(v.payload)
     cell: frames.location = c.plan.slots[key - 1]
     s: lowering.slot = slot(c, key)
-    if not write and s.kind == 8 and s.sealed == 0 and ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or hosted.saved_faults(c.h.t, c.plan.r, id) <> 0) then
+    if not write and validates_local(c, id, s) then
         --  The range checks materialize both bounds in r4. Keep the
         --  incoming atom in r0 until it is safe to write its assigned home.
-        incoming := if val.reg == 4 then 0 else val.reg end if
-        try load_slot(c, key, incoming)
-        try validate_atoms(c, id, s.shape, incoming)
-        try deliver(c, id, incoming, true)
+        try load_slot(c, key, 0)
+        try validate_atoms(c, id, s.shape, 0)
+        try deliver(c, id, 0, true)
     elsif cell.reg >= 16 or val.reg >= 16 then
         if write then
             try vfp_move(c, s.kind, val.reg, val.offset, cell.reg, cell.offset)

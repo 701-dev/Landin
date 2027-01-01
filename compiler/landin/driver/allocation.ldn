@@ -36,6 +36,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
     mut defs: [value_capacity]frames.location = zeroed
     mut bank: [97]arm64.register_state = zeroed
     mut regs: [27]x86.register_state = zeroed
+    mut reaches: [value_capacity]aarch64.reached = zeroed
     mut arguments: [260]abi.location = zeroed
     mut uses: [value_capacity]usize = zeroed
     mut spills: [value_capacity]frames.spill_extent = zeroed
@@ -47,6 +48,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         if r.blocks <> 0 and r.datum == 0 then
+            fail syntax.no_room when r.values > value_capacity or r.slots > lenof slots or r.blocks > lenof loops
             live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<value_capacity])
             s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
             info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, true)
@@ -97,7 +99,7 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
             first := h.o.used[0]
             mut depth: [1]usize = zeroed
             if arm then
-                try aarch64.emit_reporting(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops, reports)
+                try aarch64.emit_reporting(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops, reports, reaches)
             else
                 try routines.emit_reporting(d, plan, frame, c, i + 1, cpu, checks, depth[0..<1], pooled, reports)
             end if

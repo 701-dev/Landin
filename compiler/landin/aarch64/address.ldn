@@ -54,7 +54,7 @@ thread_base: (c: context, reg: []u8, scratch: []u8, name: []u8) -> (low: []u8 fr
     low = try cat(c, suffix, name)
 end thread_base
 
-limit_load: (c: context, reg: []u8, scratch: []u8) -> none ! syntax.no_room =
+limit_cell: (c: context, reg: []u8, scratch: []u8, load: bool) -> none ! syntax.no_room =
     prefix: []u8 = hosted.word(c.h, c.h.prefix)
     mut low: []u8 = scratch
     if c.h.mach then
@@ -66,8 +66,12 @@ limit_load: (c: context, reg: []u8, scratch: []u8) -> none ! syntax.no_room =
     else
         low = try thread_base(c, reg, scratch, try cat(c, prefix, "landin_stack_limit"))
     end if
-    try ternary(c, "ldr", reg, try cat(c, "[", reg), try cat(c, low, "]"))
-end limit_load
+    if load then
+        try ternary(c, "ldr", reg, try cat(c, "[", reg), try cat(c, low, "]"))
+    else
+        try ternary(c, "add", reg, reg, low)
+    end if
+end limit_cell
 
 datum_address: (c: context, reg: []u8, id: usize) -> none ! syntax.no_room =
     name: []u8 = sym(c, id)

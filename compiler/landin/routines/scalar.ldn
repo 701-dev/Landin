@@ -50,6 +50,21 @@ mnemonic: (op: usize) -> (s: []u8) =
     end if
 end mnemonic
 
+--  A VEX operation can read the slot directly as its first source
+--  when its output overwrites the single-use copy.
+vex_load: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    return when c.level < 3 or c.plan.reference or id >= c.plan.r.values
+    v := inst(c, id)
+    return when v.op <> lowering.load or (v.kind <> 18 and v.kind <> 19) or v.lanes <> 0
+    next := inst(c, id + 1)
+    return when next.op <> 38 and next.op <> 39 and next.op <> 42 and next.op <> 43
+    return when not feeds(c, id, next.op) or c.plan.slots[usize(v.payload) - 1].kind <> 3
+    x := c.plan.values[id - 1]
+    y := c.plan.values[id]
+    yes = x.kind == 3 and y.kind == 3 and x.reg == y.reg
+end vex_load
+
 scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     fail syntax.no_room when v.count == 0
     op: usize = v.op
@@ -107,7 +122,8 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
         if op == 36 then
             try binary(c, try cat(c, "sqrt", tail), try val(c, a), "%xmm0")
         else
-            lhs: []u8 = try val(c, a)
+            mut lhs: []u8 = try val(c, a)
+            if vex_load(c, a) then lhs = try home(c, usize(left.payload)) end if
             rhs: []u8 = try val(c, operand(c, id, 2))
             dst: []u8 = try val(c, id)
             mut target: []u8 = "%xmm0"
@@ -144,6 +160,9 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
             try binary(c, "movq", lhs, "%rax")
             try unary(c, "mulq", rhs)
             try save(c, id, "%rdx")
+        end if
+        if gp(c, a) and gp(c, b) and not modules.same(high, lhs) and not modules.same(high, rhs) then
+            c.state[13] = id
         end if
         return
     end if

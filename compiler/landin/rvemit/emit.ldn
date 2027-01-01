@@ -141,6 +141,10 @@ body: (c: context) -> none ! syntax.no_room =
         v: lowering.instruction = inst(c, id)
         if v.inside <> block then
             block = v.inside
+            --  Slice strides and field paths use the bindings of the
+            --  originating routine, including a generic callee copied inline.
+            site := c.plan.t.blocks[c.plan.r.block_base + block - 1].inlined
+            fail syntax.no_room when not lowering.origin_view(c.plan.w, c.plan.t, c.plan.r, site)
             if c.p.pairs and c.p.speed and c.p.s.loops[block - 1].head then
                 line: []u8 = previous(c)
                 mut n: usize = 1
@@ -161,6 +165,8 @@ body: (c: context) -> none ! syntax.no_room =
         try instruction(c, id, v)
         try debug.mark(c.d, c.h.o, "after", c.item, id)
     end while
+    --  Layout retries and debug homes use the enclosing routine.
+    fail syntax.no_room when not lowering.origin_view(c.plan.w, c.plan.t, c.plan.r, 0)
     c.tick[0] = lenof c.p.writes
     if c.shared then
         try raw(c, try cat(c, try label(c, 1), "_exit:"))
@@ -275,7 +281,13 @@ public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: 
         end if
     end if
     finish: usize = h.o.used[0]
-    used: usize = try rvcompact.compact(h.o.bytes[start..<finish], temp, debug.enabled(d), p.pairs)
+    --  A large debug routine can exceed the normal scratch buffer.
+    --  Use the unused tail of the unit buffer for its disjoint output.
+    mut target := temp
+    if finish - start > lenof temp and lenof h.o.bytes - finish > lenof temp then
+        target = h.o.bytes[finish..<lenof h.o.bytes]
+    end if
+    used: usize = try rvcompact.compact(h.o.bytes[start..<finish], target, debug.enabled(d), p.pairs)
     h.o.used[0] = start
-    try hosted.append(h.o, temp[0..<used])
+    try hosted.append(h.o, target[0..<used])
 end emit

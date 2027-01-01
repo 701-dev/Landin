@@ -5,6 +5,25 @@ import compiler/landin/modules
 import compiler/landin/syntax
 import compiler/landin/trap_sites
 
+--  A process-wide claim shared by every invocation of the handler.
+public panic_flag: (h: hosted.context) -> none ! syntax.no_room =
+    prefix := hosted.word(h, h.prefix)
+    if h.mach then
+        try hosted.append(h.o, "\t.zerofill __DATA,__bss,")
+        try hosted.append(h.o, prefix)
+        try hosted.append(h.o, "landin_panic_active,4,2\n")
+        return
+    end if
+    if h.coff then
+        try hosted.append(h.o, "\t.pushsection .bss$landin_panic,\"bw\"\n")
+    else
+        try hosted.append(h.o, "\t.pushsection .bss.landin_panic,\"aw\",@nobits\n")
+    end if
+    try hosted.append(h.o, "\t.balign 4\n")
+    try hosted.append(h.o, prefix)
+    try hosted.append(h.o, "landin_panic_active:\n\t.zero 4\n\t.popsection\n")
+end panic_flag
+
 --  Reserve the whole generated routine prefix, including names used only
 --  by the entry stub. Both the call and the definition use this search.
 runtime_name: (h: hosted.context, suffix: []u8) -> (s: []u8 from h) ! syntax.no_room =
@@ -190,7 +209,14 @@ stack_stub: (h: hosted.context, symbols_on: bool, reports: trap_sites.table) -> 
         try hosted.append(o, "\t.seh_save_fplr_x 16\n\t.seh_endprologue\n")
     end if
     try hosted.append(o, "\tmov x0, x20\n\tblr x19\n")
-    if reports.enabled then
+    if reports.handler <> 0 then
+        --  Returning from a prepared stack has no source site.
+        try hosted.append(o, "\tmovz x0, #")
+        try hosted.decimal(o, u128(reports.codes[3]))
+        try hosted.append(o, "\n\tmov x1, #0\n\tbl ")
+        try hosted.append(o, try branch_name(h, reports.handler))
+        try hosted.append(o, "\n")
+    elsif reports.enabled then
         try trap_sites.call(debug.disabled(h), reports, o, 0, 0, 3, false)
     end if
     try hosted.append(o, "\tbrk #1\n")

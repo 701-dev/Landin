@@ -8,12 +8,12 @@ home: type = struct
     exact: bool
 end home
 
-in_range: (n: i128) -> (yes: bool) =
+in_range: (n: i64) -> (yes: bool) =
     yes = n >= -2048 and n <= 2047
 end in_range
 
 overwrite: (homes: []mut home, r: line, wide: bool) -> none =
-    mut at: i128 = r.offset - 3
+    mut at: i64 = r.offset - 3
     if wide then
         at = r.offset - 7
     end if

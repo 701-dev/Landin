@@ -135,6 +135,19 @@ c_pass_record: (c: context, key: usize, part: abi.target_part, stack: usize) -> 
     end if
 end c_pass_record
 
+--  A native aggregate carrier can arrive on the stack just like a
+--  scalar pointer. Both paths leave its incoming address in r6.
+stacked_parameter: (c: context, at: usize) -> none ! syntax.no_room =
+    if c.state[leaf_frame] <> 0 then
+        try emit(c, "mov r6, sp")
+        try immediate(c, 2, c.layout.homes + c.layout.saves - cortex.save_bytes(c.layout.doubles) + at)
+        try emit(c, "adds r6, r6, r2")
+    else
+        try emit(c, "mov r6, r11")
+        try add_offset(c, 6, 24 + at)
+    end if
+end stacked_parameter
+
 parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
     if p.bank.gp == 1 then
         try emit(c, "str r0, [sp]")
@@ -170,8 +183,11 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
                 if p.bank.present and c.parts[i].aggregate and not c.parts[i].indirect then
                     try c_record_parameter(c, key, c.parts[i])
                 elsif c.parts[i].aggregate or s.home <> 0 then
-                    fail syntax.no_room when a.cores == 0 or p.bank.present
-                    try frame_address(c, c.layout.homes - a.first_core * 4, 6)
+                    if a.cores > 0 then
+                        try frame_address(c, c.layout.homes - a.first_core * 4, 6)
+                    else
+                        try stacked_parameter(c, usize(a.stack_at))
+                    end if
                     try record_argument(c, key, s.home)
                 elsif a.slots > 0 then
                     n: usize = bank_number(s.kind, a.first_vfp)
@@ -200,18 +216,12 @@ parameters: (c: context, p: cortex.transfer) -> none ! syntax.no_room =
                     end if
                 else
                     at_stack: usize = 24 + usize(a.stack_at)
-                    mut direct: bool = false
-                    if c.state[leaf_frame] <> 0 then
-                        try emit(c, "mov r6, sp")
-                        try immediate(c, 2, c.layout.homes + c.layout.saves - cortex.save_bytes(c.layout.doubles) + usize(a.stack_at))
-                        try emit(c, "adds r6, r6, r2")
-                    elsif bytes == 4 and c.layout.homes + at_stack <= 1020 then
+                    direct := c.state[leaf_frame] == 0 and bytes == 4 and c.layout.homes + at_stack <= 1020
+                    if direct then
                         try binary(c, "ldr", "r0", try join(c, "[sp, #", try num(c, c.layout.homes + at_stack), "]"))
                         try store_slot(c, key, 0)
-                        direct = true
                     else
-                        try emit(c, "mov r6, r11")
-                        try add_offset(c, 6, at_stack)
+                        try stacked_parameter(c, usize(a.stack_at))
                     end if
                     if not direct then
                         try binary(c, access_op(false, bytes), "r0", "[r6]")
@@ -330,6 +340,13 @@ invoke: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
     elsif v.kind >= 6 and v.kind <= 20 then
         try store(c, id, 0)
     end if
+    if bytes > 0 and scrub(c) then
+        try emit(c, "movs r2, #0")
+        try emit(c, "mov r3, sp")
+        for i in usize(0)..<bytes / 4 do
+            try emit(c, "stmia r3!, {r2}")
+        end for
+    end if
     try release(c, bytes)
 end invoke
 
@@ -338,6 +355,10 @@ leave: (c: context, id: usize) -> none ! syntax.no_room =
     if result.failed then
         try load(c, result.value, 0)
         try emit(c, "mov r12, r0")
+        if scrub(c) then
+            try emit(c, "movs r0, #0")
+            try emit(c, "movs r1, #0")
+        end if
     else
         if result.value <> 0 then
             if c.plan.r.kind == 24 or c.plan.r.kind == 25 then

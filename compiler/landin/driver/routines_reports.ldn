@@ -135,17 +135,24 @@ link_report: (w: checking.table, index: usize, out: hosted.output) -> none ! fai
         end if
         try routine_message(w, collision, out, "this C link symbol collides with another declaration or definition", "this linked declaration",
             "[1610]: a link symbol denotes one compatible function and at most one definition; linkage does not change the calling convention")
-    elsif w.target.hosted <> 0 and (item.section <> 0 or item.alignment <> 0 or item.region <> 0 or item.vector <> 0 or item.boot <> 0 or item.keep <> 0) then
-        try hosted.append(out, try scanning.spelling(w.names, w.target.system))
-        try hosted.append(out, "-")
-        arch := try scanning.spelling(w.names, w.target.arch)
-        try hosted.append(out, if modules.same(arch, "x86_64") then "x86-64" else arch end if)
+    elsif (w.target.hosted <> 0 or w.target.abi == 0) and (item.section <> 0 or item.alignment <> 0 or item.region <> 0 or item.vector <> 0 or item.boot <> 0 or item.keep <> 0) then
+        if w.target.abi == 0 then
+            try no_abi_target(w, out)
+        else
+            try hosted.append(out, try scanning.spelling(w.names, w.target.system))
+            try hosted.append(out, "-")
+            arch := try scanning.spelling(w.names, w.target.arch)
+            try hosted.append(out, if modules.same(arch, "x86_64") then "x86-64" else arch end if)
+        end if
         try routine_message(w, issue, out, " places nothing: a section, alignment, region or vector is a firmware target's", "the declaration it places",
             "[1640]: placement is read by a firmware image's linker script, and a hosted program has none; remove it, or select it under `fixed if` for a firmware target")
     else
         mut message: []u8 = "this C link symbol collides with another declaration or definition"
         if try checking.link_identity(w, key) == 0 then
             message = "this link symbol is not a supported external name"
+        elsif item.external <> 0 and w.target.abi == 0 and w.target.hosted <> 0 then
+            system := try scanning.spelling(w.names, w.target.system)
+            message = if modules.same(system, "browser") then "wasm32-browser needs a platform/browser import with its declared signature" else "wasm32-wasi needs a platform/wasi import with its declared signature" end if
         end if
         try routine_message(w, issue, out, message, "this linked declaration",
             "[1610]: a link symbol denotes one compatible function and at most one definition; linkage does not change the calling convention")

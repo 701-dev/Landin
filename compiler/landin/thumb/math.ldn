@@ -281,7 +281,7 @@ math_multiply: (c: context, id: usize, v: lowering.instruction, width: usize) ->
                 try immediate(c, 4, usize(largest / 4294967296))
                 try binary(c, "cmp", high_word, "r4")
                 try branch(c, "hi", try trap_label(c))
-                try branch_instruction(c, "cc", multiply)
+                try branch(c, "cc", multiply)
                 try immediate(c, 4, usize(largest % 4294967296))
                 try binary(c, "cmp", low, "r4")
                 try branch(c, "hi", try trap_label(c))
@@ -313,7 +313,7 @@ end math_multiply
 
 math_divide_power: (c: context, power: usize, remainder: bool, wide: bool) -> none ! syntax.no_room =
     if not remainder then
-        try math_shift_immediate(c, power, false, "lsrs", wide)
+        try math_shift_immediate(c, power, false, "lsrs", wide, "r2")
     elsif power < 32 then
         shift: []u8 = try hash_num(c, 32 - power)
         try three(c, "lsls", "r0", "r0", shift)
@@ -345,7 +345,6 @@ math_divide: (c: context, id: usize, v: lowering.instruction, width: usize) -> n
     end if
     rhs: lowering.instruction = inst(c, b)
     try load(c, a, 0)
-    try math_extend(c, v.kind, 0)
     if not sign and rhs.op == lowering.number and rhs.extra == 0 and rhs.payload > 1 then
         mut power: usize = 1
         while power < width and (u128(1) << u128(power)) < rhs.payload do
@@ -358,6 +357,7 @@ math_divide: (c: context, id: usize, v: lowering.instruction, width: usize) -> n
         end if
     end if
     try load(c, b, 2)
+    try math_extend(c, v.kind, 0)
     try math_extend(c, v.kind, 2)
     if not known or divisor == 0 then
         try emit(c, "mov r4, r2")
@@ -475,7 +475,7 @@ signed_shift: (right: []u8) -> (yes: bool) =
     yes = starts(right, "asrs")
 end signed_shift
 
-math_shift_immediate: (c: context, count: usize, left: bool, right: []u8, wide: bool) -> none ! syntax.no_room =
+math_shift_immediate: (c: context, count: usize, left: bool, right: []u8, wide: bool, scratch: []u8) -> none ! syntax.no_room =
     return when count == 0
     mut op: []u8 = right
     if left then
@@ -487,14 +487,14 @@ math_shift_immediate: (c: context, count: usize, left: bool, right: []u8, wide: 
         amount: []u8 = try hash_num(c, count)
         cross: []u8 = try hash_num(c, 32 - count)
         if left then
-            try three(c, "lsrs", "r3", "r0", cross)
+            try three(c, "lsrs", scratch, "r0", cross)
             try three(c, "lsls", "r1", "r1", amount)
-            try emit(c, "orrs r1, r3")
+            try binary(c, "orrs", "r1", scratch)
             try three(c, "lsls", "r0", "r0", amount)
         else
-            try three(c, "lsls", "r3", "r1", cross)
+            try three(c, "lsls", scratch, "r1", cross)
             try three(c, "lsrs", "r0", "r0", amount)
-            try emit(c, "orrs r0, r3")
+            try binary(c, "orrs", "r0", scratch)
             try three(c, right, "r1", "r1", amount)
         end if
     elsif left then
@@ -548,13 +548,13 @@ math_shift: (c: context, id: usize, v: lowering.instruction, width: usize) -> no
         return
     end if
     try load(c, a, 0)
-    try math_extend(c, v.kind, 0)
     if math_const(c, b) and amount.extra == 0 and amount.payload < u128(width) then
-        try math_shift_immediate(c, usize(amount.payload), left, right, wide)
+        try math_shift_immediate(c, usize(amount.payload), left, right, wide, "r3")
         try store(c, id, 0)
         return
     end if
     try load(c, b, 2)
+    try math_extend(c, v.kind, 0)
     try math_extend(c, amount.kind, 2)
     if v.within_width and not wide then
         try binary(c, op, "r0", "r2")
