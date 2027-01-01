@@ -129,27 +129,9 @@ flow_call: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! 
                         e.value = try backing(w, part, storage)
                     end if
                 end if
-                if p.convention == 1 and writable_place(w, part) == 0 and e.quiet == 0 then
-                    root: usize = place_root(w, part)
-                    if root == 0 then
-                        try flow_report(w, 303, part, param, false)
-                    else
-                        try flow_detail(w, 303, part, root, true, root, param)
-                    end if
-                elsif p.convention == 2 and not sink_path(w, part) and e.quiet == 0 then
-                    try flow_report(w, 337, part, param, false)
-                end if
                 if p.escapes <> 0 then
                     try retention(w, e, e.value, 0, part, param)
                 end if
-                mut j: usize = args
-                while j > 1 and p.convention == 1 do
-                    prior: fact = w.facts[j]
-                    if w.store.items[prior.tag - 1].convention == 1 and same_path(w, prior.place, part) and e.quiet == 0 then
-                        try flow_report(w, 337, part, prior.place, false)
-                    end if
-                    j = prior.next
-                end while
                 args = try push_field(w, args, param, part, e.value, pos, storage)
             else
                 result = try merge_facts(w, result, e.value)
@@ -277,22 +259,8 @@ flow_call: (w: table, before: edge, key: usize, discarded: bool) -> (e: edge) ! 
         if body <> 0 then
             has_result := w.rows[key].typed <> 0 and w.rows[w.rows[key].typed].kind <> 3
             recovered: edge = try flow_block(w, e, body, discarded or not has_result)
-            --  A discarded result needs no value on recovery. Only a
-            --  discard's direct operand may spell that as else none.
-            if recovered.state <> 0 and e.quiet == 0 and has_result then
-                if w.store.items[arm - 1].fill <> 0 and not w.rows[key].discarded then
-                    mut missing := ret
-                    if missing == 0 and w.rows[w.rows[callee].typed].kind == callable then
-                        signature := signature_node(w, w.rows[callee].typed)
-                        returns := child(w, signature, 1)
-                        if returns <> 0 and w.store.items[returns - 1].slots > 0 then
-                            missing = child(w, returns, 1)
-                        end if
-                    end if
-                    try flow_report(w, 331, arm, missing, false)
-                elsif not discarded then
-                    try check_arm_value(w, key, body)
-                end if
+            if recovered.state <> 0 and e.quiet == 0 and has_result and not discarded and w.store.items[arm - 1].fill == 0 then
+                try check_arm_value(w, key, body)
             end if
             if w.rows[key].diverges <> 0 then
                 e = recovered

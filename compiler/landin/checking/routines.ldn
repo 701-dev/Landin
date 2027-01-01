@@ -180,6 +180,24 @@ image_operand: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsuppor
     end if
 end image_operand
 
+--  A call in a scalar operator tree prevents the whole module image
+--  from being known. Conversions themselves do not run a routine.
+image_calls_routine: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when configured_kind(w, key) <> 0
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_call or k == syntax.k_labeled_application then
+        index := w.meanings[child(w, key, 1) - 1].bound
+        if index <> 0 and w.declarations[index - 1].sort == 0 then
+            yes = true
+        elsif k == syntax.k_call and w.store.items[key - 1].slots == 2 and (index == 0 or w.declarations[index - 1].sort == 2) then
+            yes = image_calls_routine(w, child(w, key, 2))
+        end if
+    elsif k >= syntax.k_negation and k <= syntax.k_logical_or then
+        yes = image_calls_routine(w, child(w, key, 1)) or (k >= syntax.k_multiply and image_calls_routine(w, child(w, key, 2)))
+    end if
+end image_calls_routine
+
 check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     id: usize = try binding_type(w, key)
     init: usize = child(w, key, 2)
@@ -188,6 +206,11 @@ check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         if w.rows[id].kind == pointer and w.declarations[w.meanings[key - 1].declared - 1].sort == 4 then
             try report(w, 328, key, child(w, key, 1), false, false)
         end if
+    elsif w.rows[init].initializer <> 0 and w.rows[id].kind >= 6 and w.rows[id].kind <= 20 and image_calls_routine(w, init) then
+        --  Inference already needed the call's signature. A written
+        --  type needs no argument checks once the image is refused.
+        try report(w, 305, init, 0, false, false)
+        w.rows[key].invalid = 1
     elsif child(w, key, 1) <> 0 then
         kind: usize = w.rows[id].kind
         scalar: bool = w.rows[init].initializer <> 0 and kind >= 6 and kind <= pointer
@@ -204,39 +227,44 @@ check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
 end check_binding
 
 place: (w: table, key: usize, statement: usize) -> (id: usize) ! syntax.no_room | unsupported =
-    id = try expression(w, key, 0, 0)
+    id = try expression(w, key, 0, statement)
     kind: usize = w.store.items[key - 1].kind
     if kind == syntax.k_inclusive_slice or kind == syntax.k_half_open_slice then
         try report(w, 303, key, statement, false, false)
         id = 0
         return
     end if
+    if not try writable_target(w, key, 0) then id = 0 end if
+end place
+
+writable_target: (w: table, key: usize, param: usize) -> (ok: bool) ! syntax.no_room =
+    ok = true
     mut root: usize = key
     while w.meanings[root - 1].bound == 0 do
         if through_view(w, root) then
             base: usize = child(w, root, 1)
             if w.rows[w.rows[base].typed].writable == 0 then
                 try report(w, 303, key, base, false, false)
-                id = 0
+                ok = false
             end if
             return
         end if
-        fail unsupported when w.store.items[root - 1].slots == 0
+        return when path_parent(w, root) == 0
         root = child(w, root, 1)
     end while
     index: usize = w.meanings[root - 1].bound
     binding: usize = declared(w, index)
-    return when id == 0 and w.rows[binding].progress == 3
+    return when w.rows[key].typed == 0 and w.rows[binding].progress == 3
     if writable_place(w, root) == 0 then
         mut r: row = w.rows[binding]
         if r.refused_write <> w.count[active_view] then
-            try report(w, 303, key, binding, false, true)
+            try report_values(w, 303, key, binding, false, true, u64(binding), u64(param))
             r.refused_write = w.count[active_view]
             w.rows[binding] = r
         end if
-        id = 0
+        ok = false
     end if
-end place
+end writable_target
 
 condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsupported =
     return when key == 0

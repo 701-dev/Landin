@@ -266,6 +266,7 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
                 try report(w, 327, raw, runtime_part(w, blame, pos), false, false)
                 unknown = true
             else
+                try argument_place(w, key, operation, start, i, part, p)
                 _ = try contextual(w, part, try substitute(w, env, child(w, p, 1)), p, true)
             end if
         end if

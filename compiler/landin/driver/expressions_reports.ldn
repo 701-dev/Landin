@@ -702,7 +702,7 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
             message = "this expression has no answer from which to infer a value type"
             label = if role == syntax.k_binding then "the declaration it is written in" else "the call it is written in" end if
             note = "[1880]/D124: an answerless value needs a sibling or enclosing type context"
-        elsif actual == checking.fixed_array and want == 0 and (k == syntax.k_assignment or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
+        elsif actual == checking.fixed_array and want == 0 and (role < syntax.k_equal_to or role > syntax.k_greater_or_equal) and (k == syntax.k_assignment or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
             if k == syntax.k_negation or k == syntax.k_complement then
                 message = "only plain numeric array negation is enabled"
                 label = "this array operand"

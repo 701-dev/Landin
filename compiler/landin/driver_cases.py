@@ -233,6 +233,65 @@ pick: (which: bool, sink s: box) -> (n: u32) =
     n = eat(s)
 end pick
 """.encode(), 1
+    # Argument conventions and recovery are checked even when an
+    # inferred initializer has no type and therefore no flow facts.
+    for name, value in (
+        ('sink-right', 'true + eat(make())'),
+        ('sink-left', 'eat(make()) == q'),
+        ('sink-distinct', 'tg + eat(make())'),
+        ('sink-nested', '-nothing(eat(make()))'),
+        ('sink-array', '[tg + eat(make()), n]'),
+        ('sink-typed', 'eat(make()) + 1'),
+        ('inout-temporary', 'true + bump(1)'),
+        ('inout-immutable', 'true + bump(r)'),
+        ('inout-read-only', 'true + bump(p.val)'),
+        ('inout-duplicate', 'true + both(right: n, left: n)'),
+        ('recovery-none', 'true + (attempt() else none)'),
+    ):
+        yield 'argument-' + name, check, f"""box: type = struct
+    value: u32
+end box
+tag: type = distinct u32
+make: () -> (b: box) = b = (value: 4) end make
+eat: (sink b: box) -> (n: u32) = n = b.value end eat
+nothing: (x: u32) -> none = _ = x end nothing
+bump: (inout x: u32) -> (n: u32) = n = x end bump
+both: (inout left: u32, inout right: u32) -> (n: u32) = n = left + right end both
+refused: atom
+attempt: () -> (n: u32) ! refused = fail refused end attempt
+pick: (tg: tag, q: box, r: u32, p: ptr u32) -> (n: u32) =
+    n = 0
+    t := {value}
+end pick
+""".encode(), 1
+    for name, value in (('refused', '(ar / 0) == which'), ('accepted', 'ar / 0'),
+                        ('index', 'ar[ar / 0]')):
+        yield 'lifted-divisor-' + name, check, f"""pick: (ar: [4]u32, which: bool) -> none =
+    t := {value}
+end pick
+""".encode(), 1
+    for name, binding in (('typed', 'm: u32 = '), ('inferred', 'm := ')):
+        yield 'argument-module-' + name, check, f"""make: () -> (x: u32) = x = 1 end make
+eat: (sink x: u32) -> (n: u32) = n = x end eat
+{binding}eat(make()) + 1
+""".encode(), 1
+    yield 'array-alias-operand', check, b"""choice: type = struct
+    kind: variant
+        leaf |
+        row: (values: [2]u8)
+    end kind
+end choice
+size: (x: []u8) -> (n: u8) = n = x[0] end size
+pick: (state: choice) -> none =
+    match state.kind
+        leaf: return
+        row(values): if true then
+            for value in values do _ = value end for
+            t := true + size(values)
+        end if
+    end match
+end pick
+""", 1
     yield 'first-consumption', check, b"""eat: (sink r: u32) -> none = _ = r end eat
 twice: (r: u32) -> (n: u32) =
     eat(r)

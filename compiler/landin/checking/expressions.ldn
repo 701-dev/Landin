@@ -182,6 +182,9 @@ operator_hint: (w: table, key: usize, operator: usize) -> (id: usize) ! syntax.n
     k := w.store.items[key - 1].kind
     if w.rows[key].visited <> 0 then
         id = w.rows[key].typed
+    elsif k == syntax.k_name_reference and w.meanings[key - 1].bound <> 0 and w.declarations[w.meanings[key - 1].bound - 1].sort == 11 then
+        --  Arithmetic can operate on a matched array in place.
+        id = try expression(w, key, 0, operator)
     elsif k == syntax.k_text_literal or k == syntax.k_raw_literal or (k == syntax.k_labeled_application and w.meanings[key - 1].application == 2) then
         id = try expression(w, key, 0, operator)
     else
@@ -277,7 +280,7 @@ lifted: (w: table, key: usize, k: usize, a: usize, b: usize) -> (id: usize) ! sy
     x: usize = try expression(w, left, first, key)
     y: usize = try expression(w, right, second, key)
     return when x == 0 or y == 0
-    if kind <= 17 then
+    if kind <= 17 and w.store.items[key - 1].kind == syntax.k_assignment then
         try literal_operand(w, key)
     end if
     id = shape
@@ -581,6 +584,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
                 blame = right
             end if
             try report_types(w, 301, blame, key, false, false, w.rows[blame].typed, 0)
+            refuse_expression(w, blame)
             return
         elsif w.rows[first].kind == fixed_array or w.rows[second].kind == fixed_array then
             id = try lifted(w, key, k, first, second)
@@ -739,14 +743,6 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         id = 0
         return
     end if
-    if w.rows[id].kind == fixed_array and k == syntax.k_name_reference and owner <> 0 then
-        binding := declared(w, w.meanings[key - 1].bound)
-        use := w.store.items[owner - 1].kind
-        if w.store.items[binding - 1].kind == syntax.k_match_binding and (use == syntax.k_binding or w.rows[want].kind == fixed_array) then
-            try report(w, 304, key, 0, false, false)
-            return
-        end if
-    end if
     if id == 0 and owner <> 0 and owner <> key and (k == syntax.k_if_statement or k == syntax.k_match_statement) and w.store.items[owner - 1].kind == syntax.k_negation then
         try report(w, 331, key, owner, false, false)
         return
@@ -810,6 +806,14 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         else
             try report_types(w, 301, key, owner, false, false, id, want)
         end if
+        --  A destination rejects the value. An index mismatch instead
+        --  rejects the indexing operation and leaves the index typed.
+        if w.rows[id].kind == fixed_array and owner <> 0 then
+            use := w.store.items[owner - 1].kind
+            if parameter or use == syntax.k_binding or use == syntax.k_assignment or use == syntax.k_if_statement then
+                refuse_expression(w, key)
+            end if
+        end if
         id = 0
     end if
 end contextual
@@ -869,6 +873,18 @@ dependent_zero_target: (w: table, owner: usize) -> (yes: bool) =
         yes = written <> 0 and lookup(w, w.work[w.count[active_view]], written) <> 0
     end if
 end dependent_zero_target
+
+--  These contexts use the matched storage directly. Synthesising a
+--  separate value from the alias would copy the entire payload.
+array_alias_use: (w: table, key: usize, owner: usize) -> (allowed: bool) =
+    allowed = false
+    return when owner == 0
+    use := w.store.items[owner - 1].kind
+    allowed = use == syntax.k_discard or use == syntax.k_element_index or use == syntax.k_half_open_slice or use == syntax.k_inclusive_slice
+      or (use == syntax.k_for_statement and child(w, owner, 2) == 0)
+      or use == syntax.k_len_of or use == syntax.k_address_of or (use == syntax.k_assignment and child(w, owner, 1) == key)
+      or use == syntax.k_negation or use == syntax.k_complement or (use >= syntax.k_multiply and use < syntax.k_logical_and)
+end array_alias_use
 
 synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -> (id: usize) ! syntax.no_room | unsupported =
     item: syntax.node = node(w, key)
@@ -969,6 +985,11 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             try schedule(w, binding)
         end if
         id = try binding_type(w, binding)
+        if sort == 11 and w.rows[id].kind == fixed_array and not (parameter and kind == fixed_array) and not array_alias_use(w, key, owner) then
+            try report(w, 304, key, 0, false, false)
+            id = 0
+            return
+        end if
         if id == 0 and w.rows[binding].progress == 3 then
             refuse_expression(w, key)
         end if
@@ -1043,6 +1064,9 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             end if
         end if
         id = try application(w, key)
+        if item.recovery <> 0 and id <> 0 and w.rows[id].kind <> 3 and (owner == 0 or w.store.items[owner - 1].kind <> syntax.k_discard) then
+            try recovery_result(w, key)
+        end if
     elsif k == syntax.k_try_expression then
         call: usize = child(w, key, 1)
         id = try expression(w, call, 0, 0)

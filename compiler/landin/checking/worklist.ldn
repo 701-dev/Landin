@@ -234,6 +234,7 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
             end if
         end if
     end if
+    try storage_uses(w, body)
     try exchange(w, s.caller)
     w.count[active_view] = 0
 end resume_arm

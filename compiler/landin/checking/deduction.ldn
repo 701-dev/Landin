@@ -370,6 +370,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                     try deduce(w, env, pattern, actual, part)
                 elsif phase == 2 then
                     want: usize = try substitute(w, env, pattern)
+                    try argument_place(w, key, routine, 1, i, part, p)
                     actual: usize = try contextual(w, part, want, p, true)
                     --  Lending an array to a slice is checked as an ordinary
                     --  argument. A mismatched view is a pattern failure.

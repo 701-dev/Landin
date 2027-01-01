@@ -1,3 +1,4 @@
+import compiler/landin/modules
 import compiler/landin/syntax
 
 public field_named: (w: table, id: usize, name: usize) -> (field: usize) =
@@ -363,6 +364,75 @@ tail_argument: (w: table, key: usize, routine: usize) -> none ! syntax.no_room |
     try report(w, 346, key, routine, false, false)
 end tail_argument
 
+--  Only names and field selections prove two inout places identical.
+--  Even equal literal indices are outside this check.
+same_inout: (w: table, left: usize, right: usize) -> (yes: bool) =
+    a := w.meanings[left - 1].bound
+    b := w.meanings[right - 1].bound
+    yes = a <> 0 and a == b
+    return when a <> 0 or b <> 0
+    if w.store.items[left - 1].kind == syntax.k_member_selection and w.store.items[right - 1].kind == syntax.k_member_selection and w.store.items[left - 1].name == w.store.items[right - 1].name then
+        yes = same_inout(w, child(w, left, 1), child(w, right, 1))
+    end if
+end same_inout
+
+--  Check conventions before imposing the parameter's type. Even if
+--  the enclosing initializer has no type, its arguments need places.
+argument_place: (w: table, key: usize, routine: usize, start: usize, slot: usize, part: usize, param: usize) -> none ! syntax.no_room | unsupported =
+    mode := w.store.items[param - 1].convention
+    return when mode == 0
+    k := w.store.items[part - 1].kind
+    if mode == 1 and k <> syntax.k_name_reference and k <> syntax.k_member_selection and k <> syntax.k_element_index then
+        try report_values(w, 303, part, param, false, false, 0, u64(param))
+        return
+    end if
+    --  Resolve the path up to the final step to distinguish owned
+    --  storage from a dereference or an index through a slice.
+    base := path_parent(w, part)
+    if base <> 0 then _ = try expression(w, base, 0, part) end if
+    if mode == 2 then
+        if not sink_argument(w, part) then
+            try report(w, 337, part, param, false, false)
+        end if
+        return
+    end if
+    _ = try writable_target(w, part, param)
+    for i in usize(2)..<slot do
+        raw := child(w, key, i)
+        mut prior := raw
+        if w.store.items[raw - 1].kind == syntax.k_call_argument then
+            continue when w.meanings[raw - 1].role >= 2
+            prior = child(w, raw, 1)
+        end if
+        p := runtime_part(w, routine, argument_position(w, routine, raw, i - 1, start))
+        if p <> 0 and w.store.items[p - 1].convention == 1 and same_inout(w, prior, part) then
+            try report(w, 337, part, prior, false, false)
+        end if
+    end for
+end argument_place
+
+sink_argument: (w: table, part: usize) -> (ok: bool) =
+    ok = false
+    mut step := part
+    while path_parent(w, step) <> 0 do
+        base := path_parent(w, step)
+        kind := w.rows[w.rows[base].typed].kind
+        if w.store.items[step - 1].kind == syntax.k_element_index then
+            return when kind == slice or w.store.items[child(w, step, 2) - 1].kind <> syntax.k_integer_literal
+        else
+            return when kind == pointer and modules.same(word(w, step), "val")
+        end if
+        step = base
+    end while
+    index := w.meanings[step - 1].bound
+    return when index == 0
+    sort := w.declarations[index - 1].sort
+    ok = sort == 4 or sort == 8 or sort == 9 or sort == 10 or sort == 12
+    if sort == 11 then
+        ok = step == part and w.store.items[declared(w, index) - 1].convention == 2
+    end if
+end sink_argument
+
 arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_room | unsupported =
     --  Without a parameter for each argument the call cannot
     --  supply its result type to a surrounding expression.
@@ -411,6 +481,7 @@ arguments: (w: table, key: usize, target: usize) -> (matched: bool) ! syntax.no_
             try report(w, 327, arg, param, false, false)
             unknown = true
         else
+            try argument_place(w, key, routine, 1, i, part, param)
             _ = try contextual(w, part, signature_part(w, target, param), param, true)
         end if
         inc i
@@ -486,6 +557,24 @@ text_conversion_ok: (w: table, target: usize, actual: usize) -> (yes: bool) =
         end if
     end if
 end text_conversion_ok
+
+--  Only a direct discard may lose the successful result to else none.
+--  This is a property of the signature, independent of reachability.
+recovery_result: (w: table, key: usize) -> none ! syntax.no_room =
+    arm := w.store.trees[w.rows[key].source - 1].start + w.store.items[key - 1].recovery
+    return when w.store.items[arm - 1].fill == 0
+    mut signature := call_signature(w, key)
+    if signature == 0 then
+        callee := child(w, key, 1)
+        target := w.rows[callee].typed
+        return when w.rows[target].kind <> callable
+        signature = signature_node(w, target)
+    end if
+    returns := child(w, signature, 1)
+    return when returns == 0 or w.store.items[returns - 1].slots == 0
+    site := if w.store.items[returns - 1].slots == 1 then child(w, returns, 1) else signature end if
+    try report(w, 331, arm, site, false, false)
+end recovery_result
 
 application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     callee: usize = child(w, key, 1)
