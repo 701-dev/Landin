@@ -1,4 +1,4 @@
-"""Replay the server transcripts and compare native channel failures on Linux."""
+"""Replay the server transcripts and compare native channel failures on Linux and macOS."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -119,7 +119,8 @@ def channels(refine, driver):
         ('write refused', hello, 71),
     ]
     failed = 0
-    with open('/dev/full', 'wb') as full:
+    # Darwin has no /dev/full. A read-only descriptor also rejects writes.
+    with (open(os.devnull, 'rb') if sys.platform == 'darwin' else open('/dev/full', 'wb')) as full:
         directory = os.open('.', os.O_RDONLY | os.O_DIRECTORY)
         try:
             for name, payload, expected in probes:
