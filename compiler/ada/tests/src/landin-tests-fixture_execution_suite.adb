@@ -4162,7 +4162,39 @@ package body Landin.Tests.Fixture_Execution_Suite is
       Check_Accepted_Report
         (Case_Item, Label, Unbounded.To_String (Said), Item);
 
-      Landin.Platform.Add (Driver_Arguments, Assembly);
+      if Driver = "" then
+         Landin.Testing.Fail
+           (Item, Label & ": " & Landin.Targets.Name (Facts)
+            & " names no C toolchain driver");
+         return;
+      end if;
+
+      --  Match the Darwin parity lane. A C companion's -Wa,-L would
+      --  make Mach-O's temporary branch targets external if clang also
+      --  passed it to the assembler for the Landin source.
+      if Landin.Targets.Capabilities.Hosted_System_Of (Facts)
+        = Landin.Targets.Capabilities.Darwin
+        and then C_Args (Case_Item) /= ""
+      then
+         declare
+            Object : constant String := Built & ".o";
+            Args   : Landin.Platform.Path_List;
+         begin
+            Landin.Platform.Add (Args, "-c");
+            Landin.Platform.Add (Args, Assembly);
+            Landin.Platform.Add (Args, "-o");
+            Landin.Platform.Add (Args, Object);
+            Produce_Output
+              (Host, Runner, Driver, Label & " assemble", Object,
+               Args, Item, Ready);
+            if not Ready then
+               return;
+            end if;
+            Landin.Platform.Add (Driver_Arguments, Object);
+         end;
+      else
+         Landin.Platform.Add (Driver_Arguments, Assembly);
+      end if;
       declare
          Rest  : constant String := C_Sources (Case_Item);
          First : Integer := Rest'First;
@@ -4245,13 +4277,6 @@ package body Landin.Tests.Fixture_Execution_Suite is
       end;
       Landin.Platform.Add (Driver_Arguments, "-o");
       Landin.Platform.Add (Driver_Arguments, Built);
-
-      if Driver = "" then
-         Landin.Testing.Fail
-           (Item, Label & ": " & Landin.Targets.Name (Facts)
-            & " names no C toolchain driver");
-         return;
-      end if;
 
       Produce_Output
         (Host, Runner, Driver, Label & " C link", Built,

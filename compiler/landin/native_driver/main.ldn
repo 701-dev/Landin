@@ -4,6 +4,7 @@ import compiler/landin/hosted
 import compiler/landin/native_files
 import compiler/landin/native_processes
 import core/io
+import core/mem
 import core/text
 import hosted/blocking
 import hosted/heap
@@ -38,7 +39,6 @@ end drive
 
 --  The private stage tables live only for this invocation. Keep them
 --  off the system stack, including while a child inherits its limits.
-mut workspace: [536870912]u8 = zeroed
 mut original: usize = 0
 mut prepared: usize = 0
 mut result: i32 = 1
@@ -50,8 +50,32 @@ invoke: (argument: usize) -> noreturn =
     compiler.unreachable()
 end invoke
 
-public main: () -> (code: i32) =
-    prepared = compiler.stack_prepare(workspace[0..<lenof workspace], invoke, 0)
+run: (stack: []mut u8) -> (code: i32) =
+    prepared = compiler.stack_prepare(stack, invoke, 0)
     compiler.stack_switch(addr original, prepared)
     code = result
-end main
+end run
+
+fixed if compiler.os == darwin then
+    --  Reserving this stack in the image alongside the stage tables can
+    --  leave dyld no room for its shared region. Only the stack writer
+    --  touches the pages it needs.
+    public main: () -> (code: i32) =
+        memory := heap.new()
+        block := mem.allocate(memory, 536870912, 16) else begin
+            system := blocking.new()
+            io.write(system, io.err(system), "refine: cannot allocate the compiler stack\n") else none
+            code = 71
+            return
+        end
+        stack: ptr mut [536870912]u8 = ptr(usize(block))
+        code = run(stack.val[0..<lenof stack.val])
+        mem.release(memory, block, 536870912)
+    end main
+else
+    mut workspace: [536870912]u8 = zeroed
+
+    public main: () -> (code: i32) =
+        code = run(workspace[0..<lenof workspace])
+    end main
+end if

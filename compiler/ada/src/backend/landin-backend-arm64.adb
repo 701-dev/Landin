@@ -2874,6 +2874,11 @@ package body Landin.Backend.Arm64 is
       --  program makes before it runs Landin code, which this word holds
       --  the byte offset of in the thread's slots, read from
       --  `tpidrro_el0`; Thread_Start makes the key and checks the read.
+      --  An L label in __bss is an offset from the preceding atom.
+      --  A large user reservation can put even the first key outside
+      --  a signed 24-bit Mach-O relocation addend. Keep the four stack
+      --  support cells together in a bounded zero-fill section.
+      Stack_Section : constant String := ".zerofill __DATA,__landin_stack,";
       Limit_Slot : constant String := Local_Prefix & "landin_limit_slot";
       Limit_Key : constant String := Local_Prefix & "landin_limit_key";
       Thread_Start : constant String :=
@@ -3150,8 +3155,8 @@ package body Landin.Backend.Arm64 is
          Put (Line & ":");
          Emit (".asciz "
                & Landin.Backend.Trap_Reports.Quoted (Text & ASCII.LF));
-         Emit (".zerofill __DATA,__bss," & Limit_Key & ",8,3");
-         Emit (".zerofill __DATA,__bss," & Limit_Slot & ",8,3");
+         Emit (Stack_Section & Limit_Key & ",8,3");
+         Emit (Stack_Section & Limit_Slot & ",8,3");
       end Emit_Thread_Start;
       Stack_Limit_Slot : constant := 144;
       --  D2479: on Windows the TEB's base, limit and deallocation base
@@ -11181,10 +11186,10 @@ package body Landin.Backend.Arm64 is
             begin
                case Format is
                   when Landin.Targets.Capabilities.Mach_O =>
-                     Emit (".zerofill __DATA,__bss," & Report_Stack & ","
+                     Emit (Stack_Section & Report_Stack & ","
                            & Bytes & ",4");
                      if Landin.Backend.Report_Claims_Latch (Facts) then
-                        Emit (".zerofill __DATA,__bss," & Report_Latch
+                        Emit (Stack_Section & Report_Latch
                               & ",4,2");
                      end if;
                   when Landin.Targets.Capabilities.ELF

@@ -61,8 +61,8 @@ end reserve
 
 report_storage: (h: hosted.context) -> none ! syntax.no_room =
     if h.mach then
-        try symbol(h, "\t.zerofill __DATA,__bss,", "stack,16384,4\n")
-        try symbol(h, "\t.zerofill __DATA,__bss,", "latch,4,2\n")
+        try symbol(h, "\t.zerofill __DATA,__landin_stack,", "stack,16384,4\n")
+        try symbol(h, "\t.zerofill __DATA,__landin_stack,", "latch,4,2\n")
     else
         try reserve(h, "stack", "16", "16384")
         try reserve(h, "latch", "4", "4")

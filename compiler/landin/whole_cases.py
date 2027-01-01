@@ -1,4 +1,4 @@
-"""Compare complete installations and rehearse fallback in a private prefix on Linux."""
+"""Compare complete installations and rehearse fallback in a private prefix on Linux or macOS."""
 import argparse
 import json
 import os
@@ -47,6 +47,9 @@ def select(out, prefix):
 
 
 def check_selection(out, prefix):
+    # macOS spells its temporary directory through /var -> /private/var.
+    # Resolve only the common parent, keeping the expected installation fixed.
+    prefix = out.resolve(strict=True) / prefix.relative_to(out)
     exe = out / 'current' / BIN
     require(exe.resolve(strict=True) == prefix / BIN, exe)
     manifest = json.loads((prefix.parent / 'installation.json').read_text())
@@ -276,16 +279,22 @@ def native(exe, out):
     require(digest(exe) == digest(fixture / BIN), exe)
     fixtures = ['positive/binding-inferred', 'negative/r491-match-extra-paren',
                 'negative/inout-field-beside-a-view-of-its-binding',
-                'runtime/add-exits-with-its-sum', 'abi/link-symbol-exports',
-                'abi/auxiliary-from-c', 'abi/r670-noreturn']
-    home = os.environ.get('LANDIN_GNAT_HOME') or Path(shutil.which('gnat')).parents[1]
-    commands = {
-        'fixtures': [ROOT / 'scripts/fixture-compiler.sh', fixture / BIN,
-                     *('--fixture=' + name for name in fixtures)],
-        'gdb': [sys.executable, ROOT / 'compiler/tests/debugging/check.py',
-                '--refine', exe, '--toolchain', home, '--output', out / 'debugging',
-                '--workload=switch'],
-    }
+                'runtime/add-exits-with-its-sum', 'abi/link-symbol-exports', 'abi/r670-noreturn']
+    if host_target() == 'darwin-arm64':
+        fixtures.extend(['abi/darwin-stack-composite-slots', 'abi/darwin-varargs-stack-slots'])
+        debugger = 'lldb'
+        session = [sys.executable, ROOT / 'compiler/tests/dap/session.py',
+                   '--refine', exe, '--debugger=lldb', '--output', out / 'debugging']
+    else:
+        fixtures.append('abi/auxiliary-from-c')
+        home = os.environ.get('LANDIN_GNAT_HOME') or Path(shutil.which('gnat')).parents[1]
+        debugger = 'gdb'
+        session = [sys.executable, ROOT / 'compiler/tests/debugging/check.py',
+                   '--refine', exe, '--toolchain', home, '--output', out / 'debugging',
+                   '--workload=switch']
+    commands = {'fixtures': [ROOT / 'scripts/fixture-compiler.sh', fixture / BIN,
+                             *('--fixture=' + name for name in fixtures)],
+                debugger: session}
     results = {}
     for name, cmd in commands.items():
         with (out / (name + '.log')).open('wb') as log:
@@ -295,6 +304,21 @@ def native(exe, out):
     return results
 
 
+def darwin_commands(refine, driver, out):
+    """The matrix names every target explicitly. Also link and run with the host default."""
+    source = out / 'main.ldn'
+    source.write_bytes(driver_cases.source('runtime/add-exits-with-its-sum'))
+    for exe in (refine, driver):
+        run = subprocess.run([exe, 'run', source], cwd=out, capture_output=True, timeout=60)
+        require((run.returncode, run.stdout, run.stderr) == (42, b'', b''), run)
+    for name in SPLITS:
+        ada, landin = [subprocess.run([exe, name, '--help'], cwd=out, capture_output=True,
+                                      timeout=60) for exe in (refine, driver)]
+        require(ada.returncode == landin.returncode == 0 and ada.stdout
+                and ada.stdout == landin.stdout and ada.stderr == landin.stderr, (ada, landin))
+    print('Darwin native run and split command help passed', flush=True)
+
+
 def installed_checks(refine, prefix, out):
     out.mkdir()
     if host_target() == 'linux-x86-64':
@@ -302,6 +326,8 @@ def installed_checks(refine, prefix, out):
     else:
         # The debugger transcript uses an x86-64 QEMU remote.
         import server_cases
+        if host_target() == 'darwin-arm64':
+            darwin_commands(refine, prefix / BIN, out)
         print('FILTERED arm64 installed tools: language server', flush=True)
         require(server_cases.compare(refine, prefix / BIN, prefix / LIB) == 0, 'language server')
 
@@ -370,8 +396,8 @@ def main():
     args = parser.parse_args()
     if sys.flags.optimize:
         parser.error('the comparisons require Python assertions')
-    if host_target() not in ('linux-x86-64', 'linux-arm64'):
-        parser.error('requires a native Linux x86-64 or arm64 build')
+    if host_target() not in ('linux-x86-64', 'linux-arm64', 'darwin-arm64'):
+        parser.error('requires a native Linux x86-64, Linux arm64 or Darwin arm64 build')
     return run(args.refine.resolve(), args.out.resolve())
 
 
