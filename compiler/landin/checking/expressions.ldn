@@ -135,7 +135,9 @@ binding_type: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
     id = try expression(w, init, 0, key)
     w.count[inferring_binding] = previous
     if w.rows[init].invalid == 0 and (no_operand(w, init) or (id == 0 and w.store.items[init - 1].kind == syntax.k_bare_block)) then
-        if w.rows[init].typed == 0 and w.rows[init].diverges == 0 then
+        --  Requiring a value is a body check. Keep its absence for
+        --  dependent declarations even when the body is unreached.
+        if previous <> declaration_only and w.rows[init].typed == 0 and w.rows[init].diverges == 0 then
             try report(w, 331, init, key, false, false)
         end if
         --  Uses of the inferred binding also lack a value.
@@ -745,6 +747,7 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         return
     end if
     if owner <> 0 and (w.rows[id].kind == 3 or r.diverges <> 0) then
+        return when w.count[inferring_binding] == declaration_only and w.store.items[owner - 1].kind == syntax.k_binding
         try report(w, 331, key, owner, false, false)
         id = 0
     elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then

@@ -225,6 +225,17 @@ n: usize = offsetof q.g
             "import lib\npublic main: () -> (r: i32) = lib.use() r = 2 end main\n",
             {"root/lib/util.ldn": f"public use: () -> none = {binding} end use\n"})
 
+    for name, binding, helper in (
+        ("none", "x := g()", "g: () -> none = return end g"),
+        ("none-chain", "x := g() y := x", "g: () -> none = return end g"),
+        ("none-argument", "x := g(1)", "g: (a: i32) -> none = return end g"),
+        ("none-generic", "x := g(3)", "g: (t: type, v: t) -> none = return end g"),
+    ):
+        for reach, call in (("unreached", ""), ("reached", "lib.use() ")):
+            yield f"{reach}-local-{name}", host(
+                f"import lib\npublic main: () -> (r: i32) = {call}r = 2 end main\n",
+                {"root/lib/util.ldn": f"{helper}\npublic use: () -> none = {binding} end use\n"})
+
     yield "reached-local-recovery", host(
         "import lib\npublic main: () -> (r: i32) = r = lib.use() end main\n",
         {"root/lib/util.ldn": """bad: atom

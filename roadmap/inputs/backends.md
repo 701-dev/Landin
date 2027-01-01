@@ -4031,8 +4031,8 @@ On both hosts the runner rejected the candidate. The clean rebuild
 reproduced the original Ada results for all 320 differing requests
 through `refine compile`. The installed command checks had passed, so
 the runner packaged the four rebuilt split commands and verified their
-digests without repeating those comparisons. In the earlier debug run the five rebuilt executables
-contain the fresh object paths. Removing debug information from copies
+digests without repeating those comparisons. In the earlier debug run
+the five rebuilt executables contain the fresh object paths. Removing debug information from copies
 with `objcopy --strip-debug` made each identical to its original.
 The evidence retains the unmodified packages.
 

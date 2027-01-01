@@ -2679,8 +2679,9 @@ On both Linux hosts [whole_cases.py](../compiler/landin/whole_cases.py)
 rejected the independent installation. After rollback, the rebuilt Ada
 `refine compile` reproduced the saved results for all 320 of the 469
 requests that differed. The runner packaged the four rebuilt split
-commands and verified their digests. Their installed comparisons had
-passed and did not run again. Ada remains the default. Driver parity,
+commands and verified their digests. The installed command comparisons
+on x86-64 and the language server sessions on arm64 had passed and
+did not run again. Ada remains the default. Driver parity,
 the full host and target matrix, physical boards, performance comparisons
 and a gate after rollback are still required.
 

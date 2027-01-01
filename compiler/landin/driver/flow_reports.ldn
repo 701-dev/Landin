@@ -623,11 +623,11 @@ control_report: (w: checking.table, report: modules.issue, errors: hosted.output
     elsif related == syntax.k_call or related == syntax.k_labeled_application then
         try hosted.append(errors, "this hands back a result, and a call standing alone would drop it; discard it with `_ =`")
         try flow_labels(w, issue, errors, "the call standing alone", "[1020]: discarding a result must be explicit")
+    elsif key <> 0 and w.rows[key].diverges == 0 and related == syntax.k_binding and checking.child(w, other, 1) == 0 and checking.child(w, other, 2) == key then
+        try hosted.append(errors, "this hands back nothing, so there is no type to infer")
+        try flow_labels(w, issue, errors, "this binding", "[1920]: a call of a function returning none has no type")
     elsif key <> 0 and w.rows[key].diverges == 0 and (k == syntax.k_call or k == syntax.k_labeled_application or k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block) then
-        if related == syntax.k_binding and checking.child(w, other, 1) == 0 and checking.child(w, other, 2) == key then
-            try hosted.append(errors, "this hands back nothing, so there is no type to infer")
-            try flow_labels(w, issue, errors, "this binding", "[1920]: a call of a function returning none has no type")
-        elsif related == syntax.k_binding and checking.child(w, other, 1) == 0 then
+        if related == syntax.k_binding and checking.child(w, other, 1) == 0 then
             try hosted.append(errors, "this hands back nothing, so it cannot supply an array element type")
             try flow_labels(w, issue, errors, "this inferred binding", "[0530]/[0560]: the first element, or the repeated value, supplies the element type of the inferred array")
         else
