@@ -1036,7 +1036,6 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         f: rounded = decode_float(w, key, w.rows[id].kind)
         if f.overflow <> 0 then
-            w.rows[key].failed_operand = 1
             try report_types(w, 300, key, 0, false, false, 0, id)
         end if
     elsif k == syntax.k_true_literal or k == syntax.k_false_literal then
@@ -1150,6 +1149,13 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         while w.store.items[leaf - 1].kind == syntax.k_complement do
             leaf = child(w, leaf, 1)
         end while
+        --  Only integer literals take an address width. Keep the float
+        --  descriptor for the mismatch without checking its range.
+        if w.store.items[part - 1].kind == syntax.k_float_literal then
+            w.rows[part].typed = scalar_type(w, part, 18)
+            try report(w, 301, part, site, false, false)
+            return
+        end if
         if literal_family(w, leaf) == 4 and try hint(w, part) == 0 then
             context = try persist(w, w.rows[scalar_type(w, key, 16)])
         end if

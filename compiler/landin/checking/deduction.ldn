@@ -462,10 +462,11 @@ deduce_arguments: (w: table, env: instance, key: usize, labeled: bool, explicit:
                 if (family == 4 and kind >= 6 and kind <= 17) or (family == 5 and (kind == 18 or kind == 19)) then
                     width = expected
                 end if
+                prior := w.count[0]
                 actual = try expression(w, part, width, p)
                 --  Refusal belongs to the digits. A negation or other
                 --  operator above them keeps its committed type.
-                if (k == syntax.k_integer_literal or k == syntax.k_float_literal) and w.rows[part].failed_operand <> 0 then
+                if (k == syntax.k_integer_literal or k == syntax.k_float_literal) and w.count[0] <> prior then
                     refused_literal = true
                 end if
             end if
@@ -561,6 +562,10 @@ instantiate_call: (w: table, key: usize, routine: usize, discovery_only: bool) -
     end if
 
     return when discovery_only
+    --  Discovering nested calls precedes checking an instance body.
+    --  Any diagnostic during deduction invalidates that view, even
+    --  for an inferred binding or a refusal below an operator.
+    return when w.work[view].arity <> 0 and w.count[0] <> static_start
     --  Discovery matched the chosen width and found the instance.
     --  Body deduction sees the refused literal on its second visit.
     --  Inference and enclosing deduction already took the call's

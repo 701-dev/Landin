@@ -329,6 +329,22 @@ pick: (s: u8, f: f32) -> none =
     {body}
 end pick
 """.encode(), 1
+    yield 'module-float-overflow', check, b'a: u8 = u8(1.0e400) + 300\n', 1
+    for name, body in (
+        ('inferred', 'u := gd(x, 256)\n    v: bool = u'),
+        ('nested', 'u: bool = gd(x, gd(x, 256))'),
+        ('negative', 'u: bool = gd(x, -1)'),
+        ('negative-inferred', 'u := gd(x, -1)\n    v: bool = u'),
+    ):
+        for suffix, extra in (('', ''), ('-twice', '    h(r, s)\n')):
+            yield 'instance-range-' + name + suffix, check, f"""gd: (t: type, x: t, y: t) -> (k: t) = k = x end gd
+h: (t: type, x: t, s: u8) -> none =
+    {body}
+end h
+pick: (s: u8, r: u16) -> none =
+    h(s, s)
+{extra}end pick
+""".encode(), 1
     for name, call in (
         ('negative', 'g4(t: u32, x: -1.5, y: r, n: 1)'),
         ('wrapped', 'g4(t: u32, x: (-1.5), y: r, n: 1)'),
@@ -974,6 +990,27 @@ end pick
     print('2 paired array member codes and spans matched', flush=True)
 
 
+def pointer_float_cases(refine, driver, out, library_root):
+    """An untyped float needs only the address mismatch. Wording differs."""
+    for name, source in (
+        ('module', b'p: ptr u8 = ptr(1.0e60)\n'),
+        ('local', b'pick: () -> none =\n    p: ptr u8 = ptr(1.0e60)\nend pick\n'),
+    ):
+        folder = out / ('pointer-float-' + name)
+        folder.mkdir()
+        args = ['check', f'--library={library_root}', '--diagnostics=json', 'main.ldn']
+        for label, exe in (('ada', refine), ('landin', driver)):
+            work = folder / label
+            status = run(exe, work, name, args, source)
+            report = json.loads((work / 'stderr').read_bytes())
+            spans = [(item['primary'], source[item['first_byte']:item['last_byte']])
+                     for item in report['labels']]
+            if (status != 1 or report['code'] != 'L0301' or report['severity'] != 'error'
+                    or spans != [(True, b'1.0e60'), (False, b'ptr u8')]):
+                raise AssertionError((name, label, status, report))
+    print('2 paired pointer conversion codes and spans matched', flush=True)
+
+
 def compare(refine, driver, out, library_root=ROOT):
     failures = []
     count = 0
@@ -1027,6 +1064,7 @@ def compare(refine, driver, out, library_root=ROOT):
             failures.append(name)
     generic_pattern_cases(refine, driver, out, library_root)
     array_member_cases(refine, driver, out, library_root)
+    pointer_float_cases(refine, driver, out, library_root)
     print(f'{count} paired driver cases matched', flush=True)
     if failures:
         raise SystemExit('mismatches: ' + ', '.join(failures))
