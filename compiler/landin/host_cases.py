@@ -4,7 +4,7 @@ from pathlib import Path
 
 import driver_cases
 import emit_manifest
-from whole_cases import capture, write
+from whole_cases import capture, lane_refine, write
 
 DEBUG_PROGRAMS = {
     'record-arrays': b"""pair: type = struct
@@ -101,7 +101,7 @@ def compare(folder, drivers, target, name, optimize, specialize):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--refine', required=True, type=Path)
+    lane_refine.argument(parser)
     parser.add_argument('--driver', required=True, type=Path)
     parser.add_argument('out', type=Path)
     args = parser.parse_args()
