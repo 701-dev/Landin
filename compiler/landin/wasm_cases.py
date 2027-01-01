@@ -188,6 +188,7 @@ def driver_requests():
             ("wasm32", "none", "atomic-accesses-at-every-ordering"),
             ("wasm32", "speed", "compiler-square-root"),
             ("wasm32", "speed", "codec-json"),
+            ("wasm32", "speed", "declaration-name-and-summary"),
             ("wasm32-wasi", "size", "vector-masked-edges"),
             ("wasm32", "none", "wide-products-of-widened-words"),
             ("wasm32", "speed", "wide-shift-counts-past-the-width"),

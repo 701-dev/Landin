@@ -206,7 +206,8 @@ discover_local: (w: table, job: usize, decl: usize, prior: usize) -> (last: usiz
     return when r.initializer_seen <> 0
     r.initializer_seen = 1
     w.rows[key] = r
-    last = discover_calls(w, job, child(w, decl, 2), infer_local, last)
+    slot := if w.store.items[decl - 1].kind == syntax.k_destructuring_binding then usize(1) else usize(2) end if
+    last = discover_calls(w, job, child(w, decl, slot), infer_local, last)
 end discover_local
 
 --  Deducing a call may itself need the successful result of another
@@ -222,6 +223,10 @@ discover_calls: (w: table, job: usize, key: usize, mode: usize, prior: usize) ->
             decl: usize = declared(w, index)
             if decl <> 0 and decl < key and w.declarations[index - 1].traversal == 0 and w.store.items[decl - 1].kind == syntax.k_binding and child(w, decl, 1) == 0 then
                 last = discover_local(w, job, decl, last)
+            elsif decl <> 0 and decl < key and w.store.items[decl - 1].kind == syntax.k_destructured_name then
+                --  Deducing any selected result demands the whole call.
+                owner := destructuring_owner(w, decl)
+                if owner <> 0 then last = discover_local(w, job, owner, last) end if
             end if
         end if
         return
@@ -312,6 +317,9 @@ discover_initializers: (w: table) -> (last: usize) =
                                 else
                                     last = discover_calls(w, job, value, infer_local, last)
                                     last = discover_calls(w, job, child(w, owner_key, 2), infer_local, last)
+                                    --  An iterable header can be the first demand
+                                    --  for all four providers of its conformance.
+                                    last = discover_construction(w, job, owner_key, last)
                                 end if
                             end if
                             break

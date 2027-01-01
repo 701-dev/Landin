@@ -13,6 +13,46 @@ public names_declaration: (w: checking.table, key: usize) -> (yes: bool) =
           modules.same(ops_word(w, base), "compiler") and modules.among(ops_word(w, head), "name summary")
 end names_declaration
 
+--  A recovery uses a sorted set for membership. Its declaration
+--  text and debug enumerators follow the concrete signature's written
+--  order. Read a generic callee's saved rows without changing views.
+public enumeration: type = struct
+    job: usize
+    written: usize
+    shape: usize
+end enumeration
+
+public enumerators: (w: checking.table, t: table, shape: usize) -> (order: enumeration) =
+    order = (job: 0, written: shape, shape: shape)
+    row := w.rows[shape]
+    return when row.kind <> checking.atoms or row.fields == 0 or row.members < 2
+    for i in usize(1)..w.count[checking.jobs] do
+        job := w.work[i]
+        continue when job.errors <> row.fields or job.inferred <> 0 or job.routine == 0
+        part := checking.child(w, job.routine, 2)
+        written := w.rows[inst_view_key(w, t, i, part)].identity
+        key := inst_view_key(w, t, i, written)
+        if w.rows[key].kind == checking.atoms and w.rows[key].members == row.members then
+            order = (job: i, written: written, shape: key)
+        end if
+        return
+    end for
+end enumerators
+
+public enumerator: (w: checking.table, t: table, order: enumeration, n: usize) -> (decl: usize) =
+    if order.written == order.shape or w.rows[order.shape].fields <> 0 then
+        decl = checking.atom_at(w, order.shape, n)
+    else
+        mut position := n
+        if w.store.items[order.written - 1].encoded <> 0 then
+            position = 2 * n - 1
+        end if
+        part := checking.child(w, order.written, position)
+        id := w.rows[inst_view_key(w, t, order.job, part)].identity
+        decl = w.rows[inst_view_key(w, t, order.job, id)].owner
+    end if
+end enumerator
+
 --  Only a value of atom type varies at run time. A spelled atom is
 --  already a declaration, just like a type or an ordinary routine.
 named_count: (w: checking.table, key: usize) -> (count: usize) =
@@ -85,13 +125,13 @@ named_prefix: (w: checking.table, source: usize, index: usize) -> (prefix: []u8 
     prefix = path[i..<lenof path]
 end named_prefix
 
-named_datum: (w: checking.table, t: table, key: usize, pos: usize, create: bool) -> (target: usize) ! syntax.no_room | unsupported =
+named_datum: (w: checking.table, t: table, key: usize, order: enumeration, pos: usize, create: bool) -> (target: usize) ! syntax.no_room | unsupported =
     part := checking.child(w, key, 2)
     source := w.rows[key].source
     id := w.rows[part].typed
     mut index := w.meanings[part - 1].bound
     if w.rows[id].kind == checking.atoms then
-        index = checking.atom_at(w, id, pos)
+        index = enumerator(w, t, order, pos)
         fail unsupported when index == 0
     end if
     mut name := w.store.items[part - 1].name
@@ -150,18 +190,19 @@ named_into: (b: builder, key: usize, scope: usize, into: sh_place) -> none ! syn
     end if
     mut join: usize = 0
     if count > 1 then join = try fresh(b, key, scope) end if
+    order := enumerators(w, b.code, id)
     for i in usize(1)..count do
         mut next: usize = 0
         if i < count then
             taken := try fresh(b, key, scope)
             next = try fresh(b, key, scope)
             got := try reload(b, key, saved)
-            wanted := try put(b, key, atom_op, 8, checking.atom_at(w, id, i), [])
+            wanted := try put(b, key, atom_op, 8, enumerator(w, b.code, order, i), [])
             test := try put(b, key, equal, 20, 0, [got, wanted])
             try choose(b, key, test, taken, next)
             open(b, taken)
         end if
-        target := try named_datum(w, b.code, key, i, false)
+        target := try named_datum(w, b.code, key, order, i, false)
         address := try sh_emit(b, key, 5, 16, sh_root(sh_module, target), 0, 0, [])
         length := try put(b, key, number, 16, b.code.items[target - 1].image_count - 1, [])
         try sh_store(b, key, try sh_child(b, into, 1, false), address, 0)

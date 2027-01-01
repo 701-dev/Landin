@@ -185,12 +185,12 @@ end base_type
 
 atom_type: (d: state, desc: description) -> none ! syntax.no_room =
     o: hosted.output = d.c.h.o
-    order := hosted.enumerators(d.c.h, desc.shape)
+    order := lowering.enumerators(d.c.h.w, d.c.h.t, desc.shape)
     --  A type reached only through a pointer can lack program ranks.
     --  Expose the carrier in that case, never invented enumerator codes.
     mut i: usize = 1
     while i <= d.c.h.w.rows[desc.shape].members do
-        decl: usize = hosted.enumerator(d.c.h, order, i)
+        decl: usize = lowering.enumerator(d.c.h.w, d.c.h.t, order, i)
         if d.c.h.names.holders[decl - 1] == 0 then
             try base_type(d.c, 8)
             return
@@ -202,7 +202,7 @@ atom_type: (d: state, desc: description) -> none ! syntax.no_room =
     try type_ref(d.c, try scalar(d, desc.item, 8))
     i = 1
     while i <= d.c.h.w.rows[desc.shape].members do
-        decl: usize = hosted.enumerator(d.c.h, order, i)
+        decl: usize = lowering.enumerator(d.c.h.w, d.c.h.t, order, i)
         try u(o, 24)
         try string(o, declared(d.c, decl))
         try u(o, d.c.h.names.holders[decl - 1])

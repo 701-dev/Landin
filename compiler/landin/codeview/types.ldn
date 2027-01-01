@@ -220,13 +220,13 @@ end define
 
 atom_type: (e: encoder, id: usize) -> (index: usize) ! syntax.no_room =
     h: hosted.context = e.c.h
-    order := hosted.enumerators(h, id)
+    order := lowering.enumerators(h.w, h.t, id)
     count: usize = h.w.rows[id].members
     mut segment: usize = try start_list(e)
     mut i: usize = 0
     while i < count do
         inc i
-        decl: usize = hosted.enumerator(h, order, i)
+        decl: usize = lowering.enumerator(h.w, h.t, order, i)
         at: usize = e.fields.used[0]
         try half(e.fields, lf_enumerate)
         try half(e.fields, 3)

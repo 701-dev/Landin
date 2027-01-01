@@ -166,8 +166,9 @@ scan_range: (w: checking.table, t: table, first: usize, last: usize, literals: b
             if k == syntax.k_text_literal or k == syntax.k_raw_literal then
                 _ = try text_pool(w, t, key, true)
             elsif k == syntax.k_call and names_declaration(w, key) then
+                order := enumerators(w, t, w.rows[checking.child(w, key, 2)].typed)
                 for i in usize(1)..named_count(w, key) do
-                    _ = try named_datum(w, t, key, i, true)
+                    _ = try named_datum(w, t, key, order, i, true)
                 end for
             end if
         end if
