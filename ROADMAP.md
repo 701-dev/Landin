@@ -6957,7 +6957,7 @@ on Linux x86-64.
 
 ### R37.39 — Whole-toolchain comparison and rollback
 
-Status: planned
+Status: active
 Depends on: R37.38
 Review: required
 

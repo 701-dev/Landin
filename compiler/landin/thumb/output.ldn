@@ -19,7 +19,15 @@ literal: type = struct
     label: span
 end literal
 
+panic_edge: type = struct
+    label: span
+    id: usize
+end panic_edge
+
 context: type = struct
+    handler: usize
+    codes: []usize
+    edges: []mut panic_edge
     h: hosted.context
     d: debug.context
     plan: frames.context
@@ -65,6 +73,7 @@ fused_branch: usize = 21
 address_line: usize = 22
 address_offset: usize = 23
 limit_trapped: usize = 24
+edge_count: usize = 25
 
 remember: (c: context, text: []u8) -> (s: span) ! syntax.no_room =
     o: hosted.output = c.h.names.scratch

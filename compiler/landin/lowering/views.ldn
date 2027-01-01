@@ -64,7 +64,7 @@ assembly_roots: (w: checking.table, t: table) -> none ! syntax.no_room | unsuppo
     end for
 end assembly_roots
 
-root_declarations: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_room | unsupported =
+root_declarations: (w: checking.table, t: table, rooted: bool, entry: []u8) -> none ! syntax.no_room | unsupported =
     for i in usize(0)..<checking.text_nodes(w) do
         t.rests[i] = if rooted then 0 else 1 end if
     end for
@@ -79,8 +79,13 @@ root_declarations: (w: checking.table, t: table, rooted: bool) -> none ! syntax.
         continue when w.rows[key].reached == 0 or (d.sort == 0 and inst_template(w, key))
         t.aliases[i] = try checking.link_identity(w, key)
         t.locals[i] = 0
+        mut local := w.owners[d.source - 1].owner == 1
+        if local and lenof entry <> 0 then
+            name := (scanning.spelling(w.names, d.name) else "")
+            local = modules.same(name, entry) or modules.same(name, "panic_handler")
+        end if
         if n.section <> 0 or n.alignment <> 0 or n.vector <> 0 or n.region <> 0 or n.boot <> 0 or n.keep <> 0
-            or (n.external == 0 and (t.aliases[i] <> 0 or (d.sort == 0 and (w.owners[d.source - 1].owner == 1 or n.machine <> 0)))) then
+            or (n.external == 0 and (t.aliases[i] <> 0 or (d.sort == 0 and (local or n.machine <> 0)))) then
             retain(t, i + 1)
         end if
     end for

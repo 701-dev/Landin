@@ -64,7 +64,7 @@ asm_floating: (part: lowering.ops_operand) -> (yes: bool) =
     yes = part.kind == 18 or part.kind == 19
 end asm_floating
 
-asm_name: (part: lowering.ops_operand, n: usize) -> (name: []u8) =
+public asm_name: (part: lowering.ops_operand, n: usize) -> (name: []u8) =
     core: [8][]u8 = ["r0", "r1", "r2", "r3", "r4", "r5", "r6", "r7"]
     wide: [16][]u8 = ["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15"]
     single: [16][]u8 = ["s0", "s2", "s4", "s6", "s8", "s10", "s12", "s14", "s16", "s18", "s20", "s22", "s24", "s26", "s28", "s30"]
@@ -211,22 +211,16 @@ asm_output: (c: context, part: lowering.ops_operand, name: []u8, waiting: []bool
     try asm_memory(c, part, true, name, try reg(c, base))
 end asm_output
 
-assembly: (c: context, id: usize) -> none ! syntax.no_room =
-    v: lowering.instruction = inst(c, id)
-    count: usize = v.assembly_count
-    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<v.extra + count]
-    text: []u8 = hosted.word(c.h, usize(v.payload))
-    after: []u8 = try fresh(c)
+--  Stack projection must substitute exactly the registers used by
+--  the emitter, including aliases and fixed operands such as r0.
+public asm_registers: (h: hosted.context, text: []u8, parts: []lowering.ops_operand, chosen: []mut usize) -> none ! syntax.no_room =
     mut held: [32]bool = zeroed
-    mut waiting: [8]bool = zeroed
-    mut chosen: [256]usize = zeroed
-    mut inputs: [256]usize = zeroed
     fail syntax.no_room when lenof parts > lenof chosen
     asm_taken(text, held[0..<32])
     mut i: usize = 0
     while i < lenof parts do
         if parts[i].register <> 0 then
-            n: usize = asm_reg(hosted.word(c.h, parts[i].register))
+            n: usize = asm_reg(hosted.word(h, parts[i].register))
             fail syntax.no_room when n >= 32
             chosen[i] = n
             held[n] = true
@@ -234,7 +228,6 @@ assembly: (c: context, id: usize) -> none ! syntax.no_room =
         inc i
     end while
     i = 0
-    mut arg: usize = 0
     while i < lenof parts do
         part: lowering.ops_operand = parts[i]
         floating: bool = asm_floating(part)
@@ -251,11 +244,30 @@ assembly: (c: context, id: usize) -> none ! syntax.no_room =
             chosen[i] = n
             held[n] = true
         end if
+        inc i
+    end while
+end asm_registers
+
+assembly: (c: context, id: usize) -> none ! syntax.no_room =
+    v: lowering.instruction = inst(c, id)
+    count: usize = v.assembly_count
+    parts: []lowering.ops_operand = c.h.t.assembly_parts[v.extra..<v.extra + count]
+    text: []u8 = hosted.word(c.h, usize(v.payload))
+    after: []u8 = try fresh(c)
+    mut waiting: [8]bool = zeroed
+    mut chosen: [256]usize = zeroed
+    mut inputs: [256]usize = zeroed
+    fail syntax.no_room when lenof parts > lenof chosen
+    try asm_registers(c.h, text, parts, chosen)
+    mut i: usize = 0
+    mut arg: usize = 0
+    while i < lenof parts do
+        part := parts[i]
         if part.direction == 0 or part.direction == 2 then
             inc arg
             inputs[i] = operand(c, id, arg)
         end if
-        if part.output <> 0 and not floating then
+        if part.output <> 0 and not asm_floating(part) then
             waiting[chosen[i]] = true
         end if
         inc i

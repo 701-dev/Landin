@@ -157,12 +157,12 @@ end state
 
 public sections: (c: debug.context, directory: []u8) -> none ! syntax.no_room =
     mut types: [8192]description = zeroed
-    mut locations: [20480]variable = zeroed
-    mut ranges: [32768]region = zeroed
-    mut wanted: [512]bool = zeroed
-    mut groups: [32768]usize = zeroed
+    mut locations: [98304]variable = zeroed
+    mut ranges: [98304]region = zeroed
+    mut wanted: [6144]bool = zeroed
+    mut groups: [98304]usize = zeroed
     mut counts: [3]usize = zeroed
-    d: state = (c: c, types: types[0..<8192], locations: locations[0..<20480], ranges: ranges[0..<32768], wanted: wanted[0..<512], groups: groups[0..<32768], counts: counts[0..<3])
+    d: state = (c: c, types: types[0..<8192], locations: locations[0..<lenof locations], ranges: ranges[0..<lenof ranges], wanted: wanted[0..<lenof wanted], groups: groups[0..<lenof groups], counts: counts[0..<3])
     t: lowering.table = c.h.t
     fail syntax.no_room when t.used[0] > lenof wanted or lenof c.h.w.slots == 0
     fail syntax.no_room when lenof c.h.names.holders < lenof c.h.w.declarations

@@ -83,7 +83,7 @@ class Installation(unittest.TestCase):
                                        'expected')
         whole.check_selection(self.root, clean)
 
-    def test_control_changes_all_four_hashes_in_the_private_tree(self):
+    def test_control_changes_all_seven_hashes_in_the_private_tree(self):
         build = self.root / 'build'
         (build / whole.BIN.parent).mkdir(parents=True)
         (build / whole.BIN).write_text('ordinary')
@@ -92,7 +92,7 @@ class Installation(unittest.TestCase):
 
         def compile_driver(command, *, cwd, **options):
             for name in ('driver/front', 'optimization/numbering', 'aarch64/branches',
-                         'thumb/branches'):
+                         'thumb/branches', 'rvcompact/flow', 'xtmachine/compact', 'xtplace/parse'):
                 path = Path(name + '.ldn')
                 seen[str(path)] = (cwd / 'compiler/landin' / path).read_text()
             command[-1].write_text('control')
@@ -106,6 +106,7 @@ class Installation(unittest.TestCase):
             self.assertNotEqual(seen[name], source)
             self.assertEqual(seen[name], source.replace(original, changed))
         self.assertIn('index = (index + 1) % limit', seen['thumb/branches.ldn'])
+        self.assertIn('slot = (slot + 1) % lenof labels', seen['xtmachine/compact.ldn'])
 
     def test_requests_include_branch_targets_and_every_profile(self):
         targets = [dict(name=name, emission=True, levels='first, second', debug='lines')

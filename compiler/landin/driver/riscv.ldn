@@ -93,7 +93,7 @@ riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize,
     mut text: [1048576]u8 = zeroed
     mut totals: [3]usize = [0, 5, 0]
     table: hosted.output = (bytes: text[0..<1048576], used: totals[2..<3])
-    reports: rvemit.report_table = (enabled: program, handler: handler, codes: codes, units: h.w.units, edges: edges[0..<131072], strings: strings[0..<16384], bytes: table, counts: totals[0..<2])
+    reports: rvemit.report_table = (enabled: program or handler <> 0, handler: handler, codes: codes, units: h.w.units, edges: edges[0..<131072], strings: strings[0..<16384], bytes: table, counts: totals[0..<2])
     try riscv_routines(d, nodes, objective, reports, main, near, stacks, reachable, measure, measured)
     try machine_data(h)
     if stacks <> 0 then try rvemit.stack_helpers(d, reports) end if
@@ -101,7 +101,7 @@ riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize,
     try rvemit.reporter(d, reports)
 end riscv_body
 
-emit_rv64: (host: context, r: request, w: checking.table, t: lowering.table,
+emit_rv64: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
             nodes: []mut optimization.node, scopes: []resolution.scope,
             options: optimization.pipeline_options, instances: []optimization.specialization,
             copies: optimization.copy_work) -> (status: i32) ! failure =
@@ -122,10 +122,12 @@ emit_rv64: (host: context, r: request, w: checking.table, t: lowering.table,
              trapped: [], scopes: scopes, stack: rvemit.stack_usage(h) <> 0)
         try debug.preamble(d)
     end if
+    measure := handler <> 0 and prepares_stack(t)
     mut measured: handler_frames = zeroed
-    try riscv_body(d, nodes, options.objective, roots.main_item, handler, codes, false, [], modules.same(r.mode, "check"), measured)
+    try riscv_body(d, nodes, options.objective, roots.main_item, handler, codes, false, [], measure, measured)
+    if measure then try check_frames(host, r, h, measured) end if
     if modules.same(r.mode, "check") then
-        status = try check_frames(host, r, h, measured)
+        status = try check_report(host, r, w, w.units, t)
         return
     end if
     if r.plan.debug then try debug_sections(host, d, d.stack) end if

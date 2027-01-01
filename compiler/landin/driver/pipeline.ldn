@@ -1,3 +1,4 @@
+import core/mem
 import compiler/landin/toolchain
 import compiler/landin/checking
 import compiler/landin/lowering
@@ -65,7 +66,7 @@ lower: (host: context, r: request, cfg: modules.request,
     mut seen: [32768]usize = zeroed
     mut queue: [32768]usize = zeroed
     try firmware_frames(r, w, host.errors)
-    lowering.build(w, t) else (problem)
+    lowering.build_with_entry(w, t, r.firmware_entry) else (problem)
         try diagnose_checks(w, r, host.errors)
         fail problem
     end
@@ -213,25 +214,29 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     fail invalid when not try verifier.check(w, inl_dest, seen, queue)
     fail refused when host.tools.cancellation() <> 0
     try step(r, "backend")
+    mut output_storage := mem.empty_storage(item: u8)
+    mem.reserve_storage(output_storage, host.memory, output_capacity) else begin fail syntax.no_room end
+    defer mem.release_storage(output_storage, host.memory)
+    assembly_bytes := mem.spare_bytes(output_storage)
     if toolchain.firmware(r.plan) then
         if not modules.same(r.mode, "check") and (lenof r.stack <> 0 or lenof r.build <> 0 or r.panic) then
             try usage(host.errors, "the independent firmware backends do not yet emit build or stack reports or panic maps", "")
         end if
-        status = try emit_firmware(host, r, w, inl_dest, slot_work.nodes, options.objective, directives, description)
+        status = try emit_firmware(host, assembly_bytes, r, w, inl_dest, slot_work.nodes, options.objective, directives, description)
         return
     end if
     if toolchain.wasm(r.plan) then
-        status = try emit_wasm(host, r, w, inl_dest, options, report.instances, inl_work)
+        status = try emit_wasm(host, assembly_bytes, r, w, inl_dest, options, report.instances, inl_work)
         return
     end if
     if modules.same(r.plan.target, "linux-rv64") then
         if not modules.same(r.mode, "check") and (lenof r.stack <> 0 or lenof r.build <> 0) then
             try usage(host.errors, "the independent RV64 backend does not yet emit build or stack reports", "")
         end if
-        status = try emit_rv64(host, r, w, inl_dest, slot_work.nodes, scopes, options, report.instances, inl_work)
+        status = try emit_rv64(host, assembly_bytes, r, w, inl_dest, slot_work.nodes, scopes, options, report.instances, inl_work)
         return
     end if
-    status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, options, report.instances, inl_work)
+    status = try emit(host, assembly_bytes, r, w, inl_dest, units, slot_work.nodes, scopes, options, report.instances, inl_work)
 end optimize
 
 choices: (r: request, w: checking.table) -> (result: optimization.pipeline_options) =

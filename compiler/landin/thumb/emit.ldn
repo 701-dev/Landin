@@ -6,6 +6,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/trap_sites
 
 low_list: (c: context) -> (s: []u8 from c) ! syntax.no_room =
     s = "{"
@@ -114,7 +115,7 @@ enter: (c: context, probe: bool) -> none ! syntax.no_room =
             end if
             try emit(c, "mov r11, sp")
             try cfi(c, ".cfi_def_cfa_register r11")
-            if c.p.prepared and c.p.machine == 0 then
+            if c.p.prepared and c.p.machine == 0 and c.item <> c.handler then
                 try check_limit(c, c.layout.homes)
             end if
         end if
@@ -126,6 +127,20 @@ enter: (c: context, probe: bool) -> none ! syntax.no_room =
         if c.layout.leaf then
             try cfa(c, pushed(c) + c.layout.homes)
         end if
+    end if
+    if c.item == c.handler then
+        prefix := hosted.word(c.h, c.data_prefix)
+        if c.p.prepared then
+            try address(c, 6, try cat(c, prefix, "landin_stack_limit"))
+            try emit(c, "movs r7, #0")
+            try emit(c, "str r7, [r6]")
+        end if
+        try address(c, 6, try cat(c, prefix, "landin_panic_active"))
+        try emit(c, "ldr r7, [r6]")
+        try emit(c, "cmp r7, #0")
+        try branch(c, "ne", try hard_trap(c))
+        try emit(c, "movs r7, #1")
+        try emit(c, "str r7, [r6]")
     end if
     try parameters(c, try plan_for(c, 0))
 end enter
@@ -250,6 +265,12 @@ compact: (c: context, start: usize) -> none =
     end while
 end compact
 
+panic_call: (c: context, source: usize, first: usize, reason: usize) -> none ! syntax.no_room =
+    try immediate(c, 0, c.codes[reason])
+    try immediate(c, 1, trap_sites.site_number(c.h, source, first, reason))
+    try unary(c, "bl", sym(c, c.handler))
+end panic_call
+
 body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
     start: usize = c.h.o.used[0]
     c.h.names.scratch.used[0] = 0
@@ -335,14 +356,22 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         end while
         c.state[record_at] = lenof c.p.writes
         c.state[sp_known] = 0
+        for edge in c.edges[0..<c.state[edge_count]] do
+            v := inst(c, edge.id)
+            try put(c, try cat(c, spelling(c, edge.label), ":"))
+            try debug.row(c.d, c.h.o, c.item, edge.id)
+            try panic_call(c, v.source, v.first, trap_sites.reason_for(v))
+            try emit(c, "udf #1")
+        end for
         if c.state[limit_trapped] <> 0 then
             try put(c, try cat(c, try limit_label(c), ":"))
             try debug.row(c.d, c.h.o, c.item, 0)
             try emit(c, "mov sp, r11")
+            if c.handler <> 0 then try panic_call(c, c.plan.r.source, c.plan.r.first, 4) end if
             try emit(c, "udf #1")
         end if
         if c.state[has_trap] <> 0 then
-            try put(c, try cat(c, try trap_label(c), ":"))
+            try put(c, try cat(c, try hard_trap(c), ":"))
             try emit(c, "udf #1")
         end if
         if c.state[return_count] > 1 and not probe then
@@ -378,11 +407,12 @@ attempt: (base: context, count: usize, staging: usize, area: usize, record: bool
 end attempt
 
 public routine: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize) -> (layout: cortex.frame) ! syntax.no_room =
-    layout = try routine_in(h, d, p, id, serial, parts, staging, area, false)
+    layout = try routine_in(h, d, p, id, serial, parts, staging, area, false, 0, [])
 end routine
 
-public routine_in: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize, placed: bool) -> (layout: cortex.frame) ! syntax.no_room =
-    mut state: [25]usize = zeroed
+public routine_in: (h: hosted.context, d: debug.context, p: cortex.context, id: usize, serial: []mut usize, parts: []mut abi.target_part, staging: usize, area: usize, placed: bool, handler: usize, codes: []usize) -> (layout: cortex.frame) ! syntax.no_room =
+    mut state: [26]usize = zeroed
+    mut edges: [16384]panic_edge = zeroed
     mut literals: [32]literal = zeroed
     mut carries: [16]usize = zeroed
     mut read: [73728]usize = zeroed
@@ -392,7 +422,7 @@ public routine_in: (h: hosted.context, d: debug.context, p: cortex.context, id: 
     empty: frames.frame = zeroed
     initial: cortex.frame = zeroed
     prefix: usize = try hosted.data_prefix(h)
-    c: context = (h: h, d: d, p: p, item: id, placed: placed, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<25], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
+    c: context = (h: h, d: d, p: p, item: id, placed: placed, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<26], handler: handler, codes: codes, edges: edges[0..<lenof edges], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
     first: usize = h.o.used[0]
     saved: usize = serial[0]
     record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2

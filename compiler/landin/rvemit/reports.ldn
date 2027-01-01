@@ -3,6 +3,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/trap_sites
 
 public edge: type = struct
     id: usize
@@ -51,18 +52,7 @@ trap: (c: context) -> (name: []u8 from c) ! syntax.no_room =
         return
     end if
     v: lowering.instruction = inst(c, c.p.s.sequence[c.tick[0] - 1])
-    op: usize = v.op
-    mut reason: usize = 2
-    if op == 13 and (v.payload == 12 or v.payload == 13) then
-        reason = 4
-    elsif op == 33 or (op >= 38 and op <= 40) or op == 42 or op == 43 then
-        reason = 1
-    elsif op == 7 or (op == 11 and v.extra == 0 and v.shape == 0) or op == 20 or op == 21 or op == 46 or op == 47 or op == 5 then
-        reason = 0
-    elsif op == 80 then
-        reason = 3
-    end if
-    name = try failure(c, reason)
+    name = try failure(c, trap_sites.reason_for(v))
 end trap
 
 stored: (r: report_table, i: usize) -> (s: []u8 from r) =

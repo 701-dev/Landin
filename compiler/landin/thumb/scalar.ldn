@@ -2,9 +2,21 @@ import compiler/landin/frames
 import compiler/landin/lowering
 import compiler/landin/syntax
 
-trap_label: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+hard_trap: (c: context) -> (s: []u8 from c) ! syntax.no_room =
     c.state[has_trap] = 1
     s = try cat(c, try label(c, 1), "_trap")
+end hard_trap
+
+trap_label: (c: context) -> (s: []u8 from c) ! syntax.no_room =
+    if c.handler == 0 then
+        s = try hard_trap(c)
+        return
+    end if
+    n := c.state[edge_count]
+    fail syntax.no_room when n >= lenof c.edges
+    s = try cat(c, try fresh(c), "_trap")
+    c.edges[n] = (label: try remember(c, s), id: c.p.s.sequence[c.state[record_at] - 1])
+    inc c.state[edge_count]
 end trap_label
 
 read_operand: (c: context, id: usize, scratch: usize) -> (n: usize) ! syntax.no_room =
@@ -327,7 +339,8 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
     elsif op == 78 or op == 79 then
         try leave(c, id)
     elsif op == 80 then
-        try emit(c, "udf #1")
+        if c.handler == 0 then try emit(c, "udf #1")
+        else try jump(c, try trap_label(c)) end if
     else
         fail syntax.no_room
     end if

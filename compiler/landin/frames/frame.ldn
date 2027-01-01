@@ -109,7 +109,7 @@ end frame_place
 
 public frame_record: (c: context, id: usize) -> (shape: checking.row) =
     shape = c.w.rows[id]
-    if id <= lenof c.w.store.items and c.w.store.items[id - 1].kind == syntax.k_return_list then
+    if id <> 0 and id <= lenof c.w.store.items and c.w.store.items[id - 1].kind == syntax.k_return_list then
         shape.element = id
     end if
 end frame_record

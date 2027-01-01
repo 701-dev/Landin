@@ -11,12 +11,12 @@ step: (h: hosted.context, op: []u8, id: usize, suffix: []u8) -> none ! syntax.no
     try hosted.append(h.o, "\n")
 end step
 
-shift: (h: hosted.context, item: usize, v: lowering.instruction, signed: bool, done: usize) -> none ! syntax.no_room =
+shift: (h: hosted.context, item: usize, v: lowering.instruction, signed: bool, done: usize, p: panics) -> none ! syntax.no_room =
     o: hosted.output = h.o
     if not v.within_width then
         if signed then
             try hosted.append(o, "mv x18, x6\nsrli x18, x18, 31\n")
-            try trap(h, item, "bnez x18, ")
+            try trap(h, item, "bnez x18, ", p)
         end if
         try hosted.append(o, "mv x20, x6\nli x21, ")
         try hosted.decimal(o, u128(word_width(v.kind)) * 8)

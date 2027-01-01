@@ -386,15 +386,15 @@ selection_consider: (s: selection_body, head: usize, touched: []mut usize) -> (p
         inc i
     end while
     condition: usize = s.t.operands[last.start]
-    --  A discarded scalar needs no success guard. Retain the guard
-    --  for a used value or a hidden result destination.
+    --  A discarded result needs no success guard. A hidden result
+    --  must be unused even outside this block.
     test := selection_code(s, condition)
     if touched[0] == 0 and test.op == 59 then
         for site in part.start..<condition do
             call := selection_code(s, site)
             if call.extra <> 0 and (call.op == lowering.call or call.op == 67) then
                 if call.kind == 3 then
-                    return when not selection_returns_none(s, call)
+                    return when not selection_returns_none(s, call) and not verifier.discarded_destination(s.t, s.r, site)
                 else
                     return when s.work.values[site - 1].uses <> 0
                 end if

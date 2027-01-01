@@ -138,9 +138,14 @@ stack_prologue: (c: context) -> none ! syntax.no_room =
     if c.prepared and c.item == c.reports.handler then
         limit: []u8 = try stack_label(c.h, "landin_stack_limit")
         write_reg(c, 5)
-        try binary(c, "lui", "x5", try join(c, "%tprel_hi(", limit, ")"))
-        try binary(c, "add", "x5", try join(c, "x5, tp, %tprel_add(", limit, ")"))
-        try binary(c, "sd", "zero", try join(c, "%tprel_lo(", limit, ")(x5)"))
+        if c.h.w.target.hosted <> 0 then
+            try binary(c, "lui", "x5", try join(c, "%tprel_hi(", limit, ")"))
+            try binary(c, "add", "x5", try join(c, "x5, tp, %tprel_add(", limit, ")"))
+            try binary(c, "sd", "zero", try join(c, "%tprel_lo(", limit, ")(x5)"))
+        else
+            try binary(c, "lla", "x5", limit)
+            try ins(c, "sw zero, 0(x5)")
+        end if
     elsif riscv.needs_check(c.p, c.frame.size) and stack_checks(c) then
         try stack_check(c, c.frame.size)
     end if

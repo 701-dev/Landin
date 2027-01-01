@@ -307,12 +307,43 @@ end unused
             yield f'{target}-{name}', flags, program, 0
             yield f'{target}-{name}-lines', [*flags, '--debug=lines'], program, 0
         yield f'{target}-start', [*flags, '--firmware-entry=start'], private, 0
+        yield f'{target}-ram-layout', [*flags, '--firmware-layout=ram'], mixed, 0
+        # The selected root follows two pruned routines. Number it after
+        # pruning and use the handler's atom ranks for overflow and return.
+        yield f'{target}-late-entry', [*flags, '--firmware-entry=unused'], mixed, 0
+        handler = b"import core/panic\n" + mixed + b"""public panic_handler: (kind: panic.panic_kind, site: u32) -> noreturn =
+    _ = kind
+    _ = site
+    count += 3
+    loop do
+    end loop
+end panic_handler
+"""
+        for opt in ('none', 'size', 'speed'):
+            yield f'{target}-panic-{opt}', [
+                *flags, '--firmware-entry=tick', '--optimize=' + opt], handler, 0
     prepared = source('runtime/stack-exhausted-reaches-the-handler')
+    # The handler reads its kind. At size the destination can be r4,
+    # also the scratch register for the two validity bounds.
+    yield 'cortex-m0-panic-prepared', [
+        'compile', library, '--target=cortex-m0', '--emit=asm', '--optimize=size',
+        'main.ldn', '-o', 'out.s'], prepared, 0
     setup = 'compiler.stack_prepare(memory[0..<2048], fibre, 3)'
     recursive = stack.HANDLER.replace('BODY', stack.RECURSIVE).replace('SETUP', setup)
     large = stack.HANDLER.replace('BODY', stack.LARGE.replace('512', '1024')).replace('SETUP', setup)
+    deep = stack.HANDLER.replace('BODY', '    deep()').replace('SETUP', setup).replace(
+        'public panic_handler', 'deep: () -> none =\n' + stack.LARGE.replace('512', '1024') +
+        '\nend deep\npublic panic_handler')
+    fixed = stack.HANDLER.replace('BODY', stack.SMALL).replace('SETUP', setup).replace(
+        'seen = i32(argument)', 'seen = i32(assembler.block("adds {r}, {s}, #1", '
+        'in s: u32 at r0 = u32(argument), out r: u32 at r1))')
+    yield 'cortex-m0-check-fixed', [
+        'check', library, '--target=cortex-m0', 'main.ldn'], fixed.encode(), 0
     for target in ('linux-rv64', 'rv32', 'cortex-m0'):
         flags = ['check', library, '--target=' + target, 'main.ldn']
+        yield f'{target}-check-deep', [*flags, '--optimize=none'], deep.encode(), 1
+        yield f'{target}-compile-deep', [
+            'compile', *flags[1:], '--emit=asm', '--optimize=none', '-o', 'out.s'], deep.encode(), 1
         yield f'{target}-check-prepared', flags, prepared, 0
         yield f'{target}-check-recursive', flags, recursive.encode(), 1
         yield f'{target}-check-large', [*flags, '--optimize=none'], large.encode(), 1
@@ -366,9 +397,27 @@ end main
         yield target + '-reporter', [*args, '--optimize=none'], addition, 0
     for level in ('x86-64-v1', 'x86-64-v3'):
         yield 'freebsd-' + level, [*hosted, '--target=freebsd-x86-64', '--level=' + level], addition, 0
+    x86 = [*asm, '--target=linux-x86-64']
+    yield 'discard-hidden', [*x86, '--optimize=size'], b"""bad: atom
+pair: type = struct
+    a: usize
+    b: usize
+end pair
+try_pair: (n: usize) -> (p: pair) ! bad =
+    fail bad when n == 0
+    p = (a: n, b: n)
+end try_pair
+try_slice: (s: []u8) -> (t: []u8 from s) ! bad =
+    fail bad when lenof s == 0
+    t = s[1..<lenof s]
+end try_slice
+public discard: (s: []u8) -> none =
+    _ = try_pair(lenof s) else none
+    _ = try_slice(s) else none
+end discard
+""", 0
     # A record copy transfers its fields. A read of an atom for
     # comparison still has to reject an invalid representation.
-    x86 = [*asm, '--target=linux-x86-64']
     yield 'field-copy', x86, b"""free: atom
 used: atom
 state: type = free | used

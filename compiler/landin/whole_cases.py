@@ -70,6 +70,9 @@ def changed_hashes(refine, build, out):
             'aarch64/branches.ldn': ('usize(text[i])) % 4096', 'usize(text[i])) % 1'),
             # Keep the probing range intact. Only the initial slot changes.
             'thumb/branches.ldn': ('usize(name[i])) % limit', 'usize(name[i])) % 1'),
+            'rvcompact/flow.ldn': ('usize(text[i])) % 4096', 'usize(text[i])) % 1'),
+            'xtmachine/compact.ldn': ('hash % u64(lenof labels)', 'hash % 1'),
+            'xtplace/parse.ldn': ('usize(s[i])) % size', 'usize(s[i])) % 1'),
         }
         for name, (old, new) in edits.items():
             path = sources / name

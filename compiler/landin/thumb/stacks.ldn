@@ -95,6 +95,10 @@ limit_word: (o: hosted.output, prefix: []u8, before: []u8, after: []u8) -> none 
 end limit_word
 
 public stacks: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
+    try stacks_with_handler(h, debug, 0, [])
+end stacks
+
+public stacks_with_handler: (h: hosted.context, debug: bool, handler: usize, codes: []usize) -> none ! syntax.no_room =
     o: hosted.output = h.o
     h.names.scratch.used[0] = 0
     swap: []u8 = try support_name(h, "stack_switch")
@@ -187,7 +191,15 @@ public stacks: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
     try helper_type(o, start)
     try helper_cfi(o, debug, ".cfi_startproc simple\n\t.cfi_return_column lr\n\t.cfi_def_cfa sp, 0\n\t.cfi_undefined lr")
     try helper_entry(o, start)
-    try helper_line(o, "nop\n\tmov r0, r4\n\tblx r5\n\tudf #1\n\t.ltorg")
+    try helper_line(o, "nop\n\tmov r0, r4\n\tblx r5")
+    if handler <> 0 then
+        try hosted.append(o, "\tldr r0, =")
+        try hosted.decimal(o, u128(codes[3]))
+        try hosted.append(o, "\n\tmovs r1, #0\n\tbl ")
+        try hosted.append(o, hosted.name(h, handler))
+        try hosted.append(o, "\n")
+    end if
+    try helper_line(o, "udf #1\n\t.ltorg")
     try helper_cfi(o, debug, ".cfi_endproc")
     try helper_size(o, start)
     try helper_line(o, ".pushsection .bss.landin_stack_limit,\"aw\",%nobits\n\t.balign 4")
@@ -195,4 +207,4 @@ public stacks: (h: hosted.context, debug: bool) -> none ! syntax.no_room =
     try limit_word(o, prefix, "", ":\n\t.space 4\n")
     try limit_word(o, prefix, "\t.size ", ", 4\n")
     try helper_line(o, ".popsection")
-end stacks
+end stacks_with_handler

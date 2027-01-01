@@ -1,3 +1,4 @@
+import compiler/landin/trap_sites
 import compiler/landin/checking
 import compiler/landin/debug
 import compiler/landin/hosted
@@ -22,14 +23,80 @@ label: (h: hosted.context, item: usize, block: usize, suffix: []u8) -> none ! sy
     try hosted.append(h.o, "\n")
 end label
 
-trap: (h: hosted.context, item: usize, op: []u8) -> none ! syntax.no_room =
-    try hosted.append(h.o, op)
-    try label(h, item, 1, "_trap")
+--  Keep the logical trap edges in the same graph as ordinary branches
+--  so placement sees the handler calls and their argument registers.
+panic_edge: type = struct
+    id: usize
+    label: usize
+end panic_edge
+
+panics: type = struct
+    handler: usize
+    edges: []mut panic_edge
+    serial: []mut usize
+    used: []mut usize
+end panics
+
+trap: (h: hosted.context, item: usize, op: []u8, p: panics) -> none ! syntax.no_room =
+    if p.handler == 0 then
+        try hosted.append(h.o, op)
+        try label(h, item, 1, "_trap")
+    else
+        i := p.used[0]
+        fail syntax.no_room when i >= lenof p.edges
+        inc p.serial[0]
+        p.edges[i] = (id: p.used[1], label: p.serial[0])
+        inc p.used[0]
+        try step(h, op, p.serial[0], "")
+    end if
 end trap
+
+claim: (h: hosted.context, item: usize, p: panics) -> none ! syntax.no_room =
+    --  Reserve the retry label even on levels without atomics.
+    busy := p.serial[0] + 2
+    claimed := busy + 1
+    p.serial[0] = claimed
+    try line(h.o, "la x18, ", hosted.word(h, h.prefix), "landin_panic_active")
+    try hosted.append(h.o, "lw x19, 0(x18)\n")
+    try step(h, "bnez x19, ", busy, "")
+    try hosted.append(h.o, "li x19, 1\nsw x19, 0(x18)\n")
+    try step(h, "j ", claimed, "")
+    try step(h, "", busy, ":")
+    try hosted.append(h.o, "j ")
+    try label(h, item, 1, "_trap")
+    try step(h, "", claimed, ":")
+end claim
+
+validate_atoms: (h: hosted.context, item: usize, shape: usize, p: panics) -> none ! syntax.no_room =
+    mut codes: [8192]usize = zeroed
+    count := try hosted.atom_codes(h, h.t.items[item - 1], p.used[1], shape, codes)
+    return when count == 0
+    inc p.serial[0]
+    done := p.serial[0]
+    mut i: usize = 0
+    while i < count do
+        low := codes[i]
+        inc i
+        while i < count and codes[i] <= codes[i - 1] + 1 do inc i end while
+        last := codes[i - 1]
+        try amount(h.o, "li x30, ", low)
+        if last == low then
+            try step(h, "beq x5, x30, ", done, "")
+        else
+            inc p.serial[0]
+            try step(h, "bltu x5, x30, ", p.serial[0], "")
+            try amount(h.o, "li x30, ", last)
+            try step(h, "bgeu x30, x5, ", done, "")
+            try step(h, "", p.serial[0], ":")
+        end if
+    end while
+    try trap(h, item, "j ", p)
+    try step(h, "", done, ":")
+end validate_atoms
 
 --  Carry and signed overflow are logical results. Placement discards
 --  whichever has no reader after choosing the checking branch.
-sum: (h: hosted.context, item: usize, v: lowering.instruction) -> none ! syntax.no_room =
+sum: (h: hosted.context, item: usize, v: lowering.instruction, p: panics) -> none ! syntax.no_room =
     o: hosted.output = h.o
     try hosted.append(o, "mv x20, x5\nmv x21, x6\n")
     subtract: bool = v.op == 43 or v.op == 45
@@ -41,11 +108,11 @@ sum: (h: hosted.context, item: usize, v: lowering.instruction) -> none ! syntax.
     try hosted.append(o, "and x24, x24, x25\nsrli x24, x24, 31\nmv x20, x5\nli x21, 0\n")
     return when v.loose <> 0 or v.op >= 44
     if (v.kind >= 11 and v.kind <= 13) or v.kind == 17 then
-        try trap(h, item, "bnez x24, ")
+        try trap(h, item, "bnez x24, ", p)
     elsif subtract then
-        try trap(h, item, "beqz x23, ")
+        try trap(h, item, "beqz x23, ", p)
     else
-        try trap(h, item, "bnez x23, ")
+        try trap(h, item, "bnez x23, ", p)
     end if
 end sum
 
@@ -85,7 +152,7 @@ word_kind: (kind: usize) -> (yes: bool) =
     yes = word_width(kind) < 4 or kind == 8 or kind == 13 or kind == 16 or kind == 17
 end word_kind
 
-instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction, next_id: usize, serial: []mut usize, fused: []mut usize) -> none ! syntax.no_room =
+instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction, next_id: usize, serial: []mut usize, fused: []mut usize, p: panics) -> none ! syntax.no_room =
     h: hosted.context = d.h
     r: lowering.item = h.t.items[item - 1]
     o: hosted.output = h.o
@@ -98,7 +165,9 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
     fail syntax.no_room when v.kind <> 1 and not (v.kind == 3 and op == lowering.call) and not word_kind(v.kind)
     signed: bool = (v.kind >= 11 and v.kind <= 13) or v.kind == 17
     args: []usize = h.t.operands[v.start..<v.start + v.count]
-    if op == lowering.number or op == lowering.truth then
+    if op == lowering.atom_op then
+        try amount(o, "li x5, ", h.names.holders[usize(v.payload) - 1])
+    elsif op == lowering.number or op == lowering.truth then
         try hosted.append(o, "li x5, ")
         --  The logical immediate is the signed spelling of the word,
         --  including the upper half of the unsigned range.
@@ -113,6 +182,10 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         try hosted.append(o, "\n")
     elsif op == lowering.load then
         try word(o, "mv x5, v", r.values + usize(v.payload), "")
+        cell := h.t.slots[r.slot_base + usize(v.payload) - 1]
+        if v.kind == 8 and cell.sealed == 0 and cell.shape <> 0 and h.w.rows[cell.shape].kind == checking.atoms then
+            try validate_atoms(h, item, cell.shape, p)
+        end if
     elsif op == lowering.store then
         try word(o, "mv x5, v", args[0], "")
         try store_word(o, r.values + usize(v.payload), h.t.slots[r.slot_base + usize(v.payload) - 1].kind, ", x5")
@@ -139,34 +212,35 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
             try extend(o, v.kind, "x6", "x6")
         end if
         if op >= 42 and op <= 45 then
-            try sum(h, item, v)
+            try sum(h, item, v, p)
         elsif op == 46 or op == 47 then
-            try shift(h, item, v, signed, serial[0])
+            try shift(h, item, v, signed, serial[0], p)
         elsif op >= 48 then
             names: [3][]u8 = ["and", "xor", "or"]
             try line(o, names[op - 48], " x5, x5, x6", "")
         elsif op == 38 or op == 41 then
             if op == 38 and v.loose == 0 and signed then
                 try hosted.append(o, "mulh x7, x5, x6\nmul x5, x5, x6\nsrai x28, x5, 31\nmv x20, x7\nmv x21, x28\n")
-                try trap(h, item, "bne x20, x21, ")
+                try trap(h, item, "bne x20, x21, ", p)
             elsif op == 38 and v.loose == 0 then
                 try hosted.append(o, "mulhu x7, x5, x6\nmul x5, x5, x6\n")
-                try trap(h, item, "bnez x7, ")
+                try trap(h, item, "bnez x7, ", p)
             else
                 try hosted.append(o, "mul x5, x5, x6\n")
             end if
         elsif op == 39 or op == 40 then
-            try trap(h, item, "beqz x6, ")
+            try trap(h, item, "beqz x6, ", p)
             --  The minimum signed word divided by -1 overflows. Its
             --  remainder is representable and needs no such branch.
             if signed and op == 39 then
                 try hosted.append(o, "li x7, -")
                 try hosted.append(o, if v.kind == 11 then "128" elsif v.kind == 12 then "32768" else "2147483648" end if)
                 try hosted.append(o, "\nmv x20, x5\nmv x21, x7\n")
-                try step(h, "bne x20, x21, ", serial[0], "_divide")
+                divide := serial[0]
+                try step(h, "bne x20, x21, ", divide, "_divide")
                 try hosted.append(o, "mv x20, x6\nli x21, -1\n")
-                try trap(h, item, "beq x20, x21, ")
-                try step(h, "", serial[0], "_divide:")
+                try trap(h, item, "beq x20, x21, ", p)
+                try step(h, "", divide, "_divide:")
             end if
             if signed then
                 try hosted.append(o, "div x7, x5, x6\n")
@@ -184,7 +258,7 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         if word_width(v.kind) < 4 and v.loose == 0 and (op == 38 or op == 42 or op == 43) then
             try extend(o, v.kind, "x30", "x5")
             try hosted.append(o, "mv x20, x30\nmv x21, x5\n")
-            try trap(h, item, "bne x20, x21, ")
+            try trap(h, item, "bne x20, x21, ", p)
         end if
     elsif op == lowering.call then
         fail syntax.no_room when v.extra <> 0 or v.count > lenof registers
@@ -229,7 +303,8 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         try hosted.append(o, "landin.leave\n")
         return
     elsif op == 80 then
-        try hosted.append(o, "unimp\n")
+        if p.handler == 0 then try hosted.append(o, "unimp\n")
+        else try trap(h, item, "j ", p) end if
         return
     else
         fail syntax.no_room
@@ -273,6 +348,13 @@ naked_body: (d: debug.context, item: usize) -> none ! syntax.no_room =
 end naked_body
 
 public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: usize) ! syntax.no_room =
+    frame = try routine_with_handler(d, item, serial, 0, [])
+end routine
+
+public routine_with_handler: (d: debug.context, item: usize, serial: []mut usize, handler: usize, codes: []usize) -> (frame: usize) ! syntax.no_room =
+    mut edges: [8192]panic_edge = zeroed
+    mut used: [2]usize = zeroed
+    p: panics = (handler: handler, serial: serial, edges: edges[0..<lenof edges], used: used[0..<2])
     h: hosted.context = d.h
     o: hosted.output = h.o
     r: lowering.item = h.t.items[item - 1]
@@ -299,6 +381,7 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     end if
     mark: usize = o.used[0]
     try hosted.append(o, "landin.entry\n")
+    if item == handler then try claim(h, item, p) end if
     fail syntax.no_room when r.parameters > lenof registers
     mut i: usize = 0
     while i < r.slots do
@@ -328,11 +411,22 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
             if i + 1 < part.count then
                 next_id = id + 1
             end if
-            try instruction(d, item, id, v, next_id, serial, fused[0..<1])
+            used[1] = id
+            try instruction(d, item, id, v, next_id, serial, fused[0..<1], p)
             try debug.mark(d, o, "after", item, id)
             inc i
         end while
     end while
+    for edge in edges[0..<used[0]] do
+        v := h.t.values[r.value_base + edge.id - 1]
+        reason := trap_sites.reason_for(v)
+        try step(h, "", edge.label, ":")
+        try debug.row(d, o, item, edge.id)
+        try amount(o, "li x10, ", codes[reason])
+        try amount(o, "li x11, ", trap_sites.site_number(h, v.source, v.first, reason))
+        try line(o, "call ", hosted.name(h, handler), ", 2")
+        try hosted.append(o, "unimp\n")
+    end for
     try label(h, item, 1, "_trap:")
     try hosted.append(o, "unimp\n")
     try debug.mark(d, o, "end", item, 0)
@@ -343,4 +437,4 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     end
     frame = selected
     try function_size(o, "", name)
-end routine
+end routine_with_handler

@@ -16,11 +16,11 @@ import core/text/scanning
 --  The reference is a module of the chosen library. Parse it with the
 --  same configuration machinery without adding its declarations to the
 --  application's scopes. Its source snapshots remain protected at link.
-emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
+emit_firmware: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
                 nodes: []mut optimization.node, objective: usize, app: directive_context, d: device)
                -> (status: i32) ! failure =
     if d.named.id <> 0 then
-        status = try firmware_image(host, r, w, t, nodes, objective, app, app, d, "")
+        status = try firmware_image(host, assembly_bytes, r, w, t, nodes, objective, app, app, d, "")
         return
     end if
     mut path: [8192]u8 = zeroed
@@ -97,7 +97,7 @@ emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors <> 0
     description: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
-    status = try firmware_image(host, selected, w, t, nodes, objective, app, description, reference, logical)
+    status = try firmware_image(host, assembly_bytes, selected, w, t, nodes, objective, app, description, reference, logical)
 end emit_firmware
 
 region_index: (regions: []firmware.region, name: []u8) -> (index: usize) ! failure =
