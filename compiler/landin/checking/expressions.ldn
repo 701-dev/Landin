@@ -146,21 +146,21 @@ hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     return when key == 0 or configured_kind(w, key) == integer
     k: usize = w.store.items[key - 1].kind
     if k == syntax.k_negation or k == syntax.k_complement then
-        id = try operator_hint(w, child(w, key, 1), key)
-        if w.rows[child(w, key, 1)].invalid <> 0 then
+        part := child(w, key, 1)
+        id = try operator_hint(w, part, key)
+        if id <> 0 or w.rows[part].invalid <> 0 or (k == syntax.k_complement and literal_family(w, part) == 5) then
             id = try expression(w, key, 0, 0)
         end if
     elsif k >= syntax.k_multiply and k < syntax.k_equal_to then
-        id = try operator_hint(w, child(w, key, 1), key)
-        --  A typed scalar on the left does not settle the shape.
-        --  In n * x - x the product itself can be an array.
-        if w.rows[id].kind <> fixed_array then
-            other: usize = try operator_hint(w, child(w, key, 2), key)
-            if id == 0 or w.rows[other].kind == fixed_array then
-                id = other
-            end if
-        end if
-        if w.rows[child(w, key, 1)].invalid <> 0 or w.rows[child(w, key, 2)].invalid <> 0 then
+        left := child(w, key, 1)
+        right := child(w, key, 2)
+        first := try operator_hint(w, left, key)
+        second := try operator_hint(w, right, key)
+        --  Only legal literal operators can wait for an enclosing
+        --  width. A typed child settles the operation here, including
+        --  the shape when a scalar is combined with an array.
+        if first <> 0 or second <> 0 or w.rows[left].invalid <> 0 or w.rows[right].invalid <> 0
+          or different_families(w, left, right) or (not float_operator(k) and literal_family(w, key) == 5) then
             id = try expression(w, key, 0, 0)
         end if
     elsif k == syntax.k_if_statement or k == syntax.k_match_statement or k == syntax.k_bare_block then
@@ -175,9 +175,14 @@ hint: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupported =
     end if
 end hint
 
---  An operator has no struct construction context.
+--  An operator needs its operand's own result, before it imposes a
+--  requirement. Settle typed and illegal inner operators here. Only
+--  numeric literal trees and contextual values can still need a width.
 operator_hint: (w: table, key: usize, operator: usize) -> (id: usize) ! syntax.no_room | unsupported =
-    if w.store.items[key - 1].kind == syntax.k_labeled_application and w.meanings[key - 1].application == 2 then
+    k := w.store.items[key - 1].kind
+    if w.rows[key].visited <> 0 then
+        id = w.rows[key].typed
+    elsif k == syntax.k_text_literal or k == syntax.k_raw_literal or (k == syntax.k_labeled_application and w.meanings[key - 1].application == 2) then
         id = try expression(w, key, 0, operator)
     else
         id = try hint(w, key)
@@ -437,6 +442,20 @@ address_error: (w: table, part: usize, key: usize) -> (bad: bool) ! syntax.no_ro
     end while
 end address_error
 
+--  Logical operators always produce bool. Check each operand against
+--  it, but an operator cannot supply a representation for zeroed.
+require_boolean: (w: table, part: usize, context: usize, operator: usize) -> none ! syntax.no_room | unsupported =
+    k := w.store.items[part - 1].kind
+    if k == syntax.k_zeroed_literal then
+        _ = try expression(w, part, 0, operator)
+        return
+    end if
+    if k == syntax.k_negation or k == syntax.k_complement or (k >= syntax.k_multiply and k < syntax.k_equal_to) then
+        _ = try operator_hint(w, part, operator)
+    end if
+    _ = try expression(w, part, context, operator)
+end require_boolean
+
 binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! syntax.no_room | unsupported =
     left: usize = child(w, key, 1)
     right: usize = child(w, key, 2)
@@ -446,15 +465,15 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     mut context: usize = 0
     id = 0
     mut site: usize = key
-    --  Only a destination supplies a representation for zeroed.
-    --  Neither an operator nor its other operand can do so.
-    if w.store.items[left - 1].kind == syntax.k_zeroed_literal or w.store.items[right - 1].kind == syntax.k_zeroed_literal then
+    if logical then
+        id = scalar_type(w, key, 20)
+        try require_boolean(w, left, id, key)
+        try require_boolean(w, right, id, key)
+        return
+    elsif w.store.items[left - 1].kind == syntax.k_zeroed_literal or w.store.items[right - 1].kind == syntax.k_zeroed_literal then
         _ = try expression(w, left, 0, key)
         _ = try expression(w, right, 0, key)
         return
-    end if
-    if logical then
-        context = scalar_type(w, key, 20)
     else
         prior: usize = w.count[0]
         first: usize = try operator_hint(w, left, key)
@@ -506,10 +525,6 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
                 try report_types(w, 301, right, left, false, false, second, first)
                 return
             end if
-            --  A hint can see through a bitwise expression without
-            --  having checked the operation itself.
-            _ = try expression(w, left, first, key)
-            _ = try expression(w, right, first, key)
             held: usize = w.rows[distinct_part(w, first)].kind
             equality: bool = k == syntax.k_equal_to or k == syntax.k_not_equal_to
             if (comparison and held >= 6 and held <= 20) or (equality and (held == atoms or held == pointer or held == callable)) then
@@ -535,7 +550,11 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         end if
         if comparison then
             return when try union_read(w, left, first, k) or try union_read(w, right, second, k)
-            if w.rows[first].kind == pointer and w.rows[second].kind == pointer and (k == syntax.k_equal_to or k == syntax.k_not_equal_to) then
+            if w.rows[first].kind == callable and w.rows[second].kind == callable and not agrees(w, first, second) then
+                try report_types(w, 301, right, left, false, false, second, first)
+                return
+            end if
+            if w.rows[first].kind == pointer and w.rows[second].kind == pointer then
                 if not agrees(w, w.rows[first].element, w.rows[second].element) or w.rows[first].view <> w.rows[second].view then
                     try report_types(w, 301, right, left, false, false, second, first)
                 else
@@ -567,17 +586,20 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             id = try lifted(w, key, k, first, second)
             return
         end if
-        if k == syntax.k_bitwise_or and w.store.items[left - 1].kind == syntax.k_size_of and w.rows[second].kind == atoms then
-            measured := try describe(w, child(w, left, 1))
-            if w.rows[measured].kind == atoms then
-                try report(w, 301, key, left, true, false)
-                return
-            end if
+        if w.rows[first].kind == atoms or w.rows[second].kind == atoms then
+            --  The permitted identity and union tests returned above.
+            try report(w, 301, key, left, true, false)
+            return
         end if
         context = first
         if context == 0 then
             context = second
         end if
+        --  [1890] A typed operand decides the result before either
+        --  requirement runs. An uncommitted number is an operand too,
+        --  even when every literal in it will refuse that requirement.
+        decided := context <> 0 and (first <> 0 or literal_family(w, left) <> 0)
+          and (second <> 0 or literal_family(w, right) <> 0)
         --  A failed conversion supplies no context for its sibling.
         return when context == 0 and w.count[0] > prior
         if context == 0 and not comparison and want <> 0 and w.rows[want].kind <> pointer then
@@ -607,6 +629,13 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
             try report_types(w, 301, key, key, true, false, context, 0)
             return
         end if
+        if decided and distinct_part(w, context) == 0 then
+            if comparison then
+                id = scalar_type(w, key, 20)
+            elsif w.rows[context].kind >= 6 and w.rows[context].kind <= 19 then
+                id = context
+            end if
+        end if
     end if
     a: usize = try expression(w, left, context, site)
     if context == 0 then
@@ -617,30 +646,7 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
     end if
     before: usize = w.count[0]
     b: usize = try expression(w, right, context, site)
-    --  Logical operators still have a Boolean result when an operand
-    --  failed. Its enclosing declaration has its own requirement.
-    if a == 0 or b == 0 then
-        if logical and not agrees(w, context, want) then
-            try report_types(w, 301, key, owner, false, false, context, want)
-        elsif not logical and context <> 0 then
-            --  The operator chose its type before checking either
-            --  operand. A refused literal on the left can still have
-            --  a typed sibling on the right. A failed synthesis cannot
-            --  supply an operand at all.
-            lhs: usize = w.rows[left].typed
-            rhs: usize = w.rows[right].typed
-            return when lhs == 0 or rhs == 0 or no_operand(w, left) or no_operand(w, right)
-            return when w.rows[lhs].kind == atoms or w.rows[rhs].kind == atoms
-            return when agrees(w, lhs, rhs)
-            if comparison then
-                return when aggregate_or_slice(w, lhs) or aggregate_or_slice(w, rhs)
-                id = scalar_type(w, key, 20)
-            elsif w.rows[context].kind >= 6 and w.rows[context].kind <= 19 then
-                id = context
-            end if
-        end if
-        return
-    end if
+    return when a == 0 or b == 0
     if (w.rows[a].kind == 18 or w.rows[a].kind == 19) and not comparison and not float_operator(k) then
         if site == owner then
             site = left
@@ -648,9 +654,13 @@ binary: (w: table, key: usize, want: usize, owner: usize) -> (id: usize) ! synta
         try report_types(w, 301, key, site, true, false, a, 0)
         return
     end if
-    id = a
-    if comparison then
-        id = scalar_type(w, key, 20)
+    if id == 0 then
+        --  With no typed operand, the destination or default supplied
+        --  the width while checking the two contextual expressions.
+        id = a
+        if comparison then
+            id = scalar_type(w, key, 20)
+        end if
     end if
     --  The module fold knows whether the dividend failed before
     --  evaluation reached a zero divisor.
@@ -931,7 +941,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         try report(w, 304, owner, 0, false, false)
         return
     end if
-    if k >= syntax.k_negation and k <= syntax.k_logical_not and w.store.items[child(w, key, 1) - 1].kind == syntax.k_zeroed_literal then
+    if (k == syntax.k_negation or k == syntax.k_complement) and w.store.items[child(w, key, 1) - 1].kind == syntax.k_zeroed_literal then
         try report(w, 328, child(w, key, 1), key, false, false)
         return
     end if
@@ -996,7 +1006,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         id = scalar_type(w, key, 20)
     elsif k == syntax.k_logical_not then
         id = scalar_type(w, key, 20)
-        _ = try expression(w, child(w, key, 1), id, key)
+        try require_boolean(w, child(w, key, 1), id, key)
     elsif k == syntax.k_negation or k == syntax.k_complement then
         part: usize = child(w, key, 1)
         mut context: usize = try operator_hint(w, part, key)
