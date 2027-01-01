@@ -13,6 +13,10 @@ import compiler/landin/placement
 import compiler/landin/riscv
 import compiler/landin/syntax
 
+--  Bound per-routine values independently of the unit pool so the
+--  largest debug compaction and allocation grids fit together.
+rv_values: usize = 98304
+
 --  Both RISC-V targets use the same allocator, emitter and compactor.
 --  A firmware description can bound every PC-relative call in the image.
 riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: usize,
@@ -21,41 +25,50 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
     h := d.h
     w := h.w
     t := h.t
+    defer lowering.inst_end(w, t)
     mut compacted: [4194304]u8 = zeroed
     mut serial: [2]usize = zeroed
-    mut spans: [16384]optimization.interval = zeroed
+    --  Placement and selection address the same per-routine value
+    --  numbers as the optimizer. Calls and writes also have entry zero.
+    mut spans: [32768]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
-    mut slots: [16384]placement.slot_use = zeroed
-    mut values: [73728]placement.value_use = zeroed
-    mut sequence: [73728]usize = zeroed
-    mut calls: [73729]usize = zeroed
-    mut cells: [16384]frames.location = zeroed
-    mut defs: [73728]frames.location = zeroed
-    mut spills: [73728]frames.spill_extent = zeroed
+    mut slots: [32768]placement.slot_use = zeroed
+    mut values: [rv_values]placement.value_use = zeroed
+    mut sequence: [rv_values]usize = zeroed
+    mut calls: [rv_values + 1]usize = zeroed
+    mut cells: [32768]frames.location = zeroed
+    mut defs: [rv_values]frames.location = zeroed
+    mut spills: [rv_values]frames.spill_extent = zeroed
     mut saves: [24]usize = zeroed
-    mut starts: [16384]usize = zeroed
+    mut starts: [32768]usize = zeroed
     mut fields: [131072]usize = zeroed
-    frame_work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
+    frame_work: frames.frame_workspace = (spills: spills[0..<rv_values], saves: saves[0..<24], slot_fields: starts[0..<32768], field_offsets: fields[0..<131072])
     mut state: [64]riscv.register_state = zeroed
-    mut locals: [16384]riscv.place = zeroed
-    mut results: [73728]riscv.place = zeroed
-    mut gaps: [16384]riscv.gap = zeroed
-    mut used: [16384]bool = zeroed
-    mut closes: [73728]usize = zeroed
-    mut masks: [73729]u64 = zeroed
+    mut locals: [32768]riscv.place = zeroed
+    mut results: [rv_values]riscv.place = zeroed
+    mut gaps: [32768]riscv.gap = zeroed
+    mut used: [32768]bool = zeroed
+    mut closes: [rv_values]usize = zeroed
+    mut masks: [rv_values + 1]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
     mut args: [1024]riscv.carrier = zeroed
     for i in usize(1)..t.used[0] do
         r := t.items[i - 1]
         continue when r.blocks == 0 or r.datum <> 0 or (lenof reachable > 0 and reachable[i - 1] == 0)
         fail syntax.no_room when r.values > lenof values or r.slots > lenof slots or r.blocks > lenof loops
-        live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
+        live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<lenof mentions])
         s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
         info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, false)
         plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: frame_work, reference: objective == 0)
         c: riscv.context = (plan: plan, s: s, info: info, speed: objective == 2, keep_locals: debug.enabled(d), pairs: w.target.bits == 32, slots: locals[0..<r.slots], values: results[0..<r.values], gaps: gaps[0..<r.slots], regs: state[0..<64], closes: closes[0..<r.values], used: used[0..<r.slots], writes: masks[0..<r.values + 1])
-        fits := riscv.addressable(c, args, parts) else begin fail invalid end
+        --  Frame layout needs the routine's return-list and array
+        --  descriptors in their original syntax positions.
+        fail syntax.no_room when not lowering.origin_view(w, t, r, 0)
+        fits := riscv.addressable(c, args, parts) else (reason)
+            fail syntax.no_room when reason == syntax.no_room
+            fail invalid
+        end
         fail invalid when not fits
         homes := try rvemit.emit(c, d, reports, i == main, near, i, stacks == 2, serial, args, parts, compacted)
         if measure and not rvemit.naked(w, r) then
@@ -64,7 +77,10 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
             for id in usize(1)..r.values do
                 op := t.values[r.value_base + id - 1].op
                 continue when op <> lowering.call and op <> 67
-                move := riscv.transport(c, id, args, parts, u64(riscv.maximum)) else begin fail invalid end
+                move := riscv.transport(c, id, args, parts, u64(riscv.maximum)) else (reason)
+                    fail syntax.no_room when reason == syntax.no_room
+                    fail invalid
+                end
                 if move.area > area then area = move.area end if
             end for
             measured.sizes[i - 1] = frame.size
@@ -73,12 +89,16 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
         if debug.enabled(d) and w.target.bits == 64 and not rvemit.naked(w, r) then
             try rvemit.remember(c, d, i, homes)
         end if
+        lowering.inst_end(w, t)
     end for
 end riscv_routines
 
 machine_data: (h: hosted.context) -> none ! failure =
     mut work: [item_capacity]hosted.datum = zeroed
-    thread := hosted.append_data(h, work) else begin fail invalid end
+    thread := hosted.append_data(h, work) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail invalid
+    end
     try hosted.finish_data(h, thread)
 end machine_data
 

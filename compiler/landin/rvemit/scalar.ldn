@@ -340,34 +340,34 @@ check_product: (c: context, done: []u8, sign: bool) -> none ! syntax.no_room =
         try pair_magnitude(c, 14)
         try pair_magnitude(c, 16)
     end if
-    stop: []u8 = try trap(c)
+    --  Each overflow branch owns a reporting edge and its step number.
     try two(c, "snez", 6, 15)
     try two(c, "snez", 7, 17)
     try arith(c, "and", 6, 6, 7)
-    try branch(c, "bnez", "x6", stop)
+    try branch(c, "bnez", "x6", try trap(c))
     try arith(c, "mulhu", 6, 14, 17)
-    try branch(c, "bnez", "x6", stop)
+    try branch(c, "bnez", "x6", try trap(c))
     try arith(c, "mulhu", 6, 15, 16)
-    try branch(c, "bnez", "x6", stop)
+    try branch(c, "bnez", "x6", try trap(c))
     try arith(c, "mul", 6, 14, 17)
     try arith(c, "mul", 7, 15, 16)
     try arith(c, "add", 6, 6, 7)
     try arith(c, "mulhu", 7, 14, 16)
     try arith(c, "add", 28, 7, 6)
     try arith(c, "sltu", 6, 28, 6)
-    try branch(c, "bnez", "x6", stop)
+    try branch(c, "bnez", "x6", try trap(c))
     return when not sign
     fits_name: []u8 = try cat(c, done, "_fits")
     try arith(c, "xor", 29, 11, 13)
     try binary(c, "bltz", "x29", try cat(c, done, "_negative"))
-    try branch(c, "bltz", "x28", stop)
+    try branch(c, "bltz", "x28", try trap(c))
     try unary(c, "j", fits_name)
     try raw(c, try cat(c, done, "_negative:"))
     try immediate(c, 30, 2147483648)
     try binary(c, "bltu", "x28, x30", fits_name)
-    try branch(c, "bne", "x28, x30", stop)
+    try branch(c, "bne", "x28, x30", try trap(c))
     try arith(c, "mul", 6, 14, 16)
-    try branch(c, "bnez", "x6", stop)
+    try branch(c, "bnez", "x6", try trap(c))
     try raw(c, try cat(c, fits_name, ":"))
 end check_product
 
@@ -516,7 +516,6 @@ end soft_boolean
 --  Decode and truncate a float in integer registers. Preserve the sign
 --  in x14 while the unsigned significand shifts into x10:x11.
 soft_integer: (c: context, single: bool, dest: usize, done: []u8) -> none ! syntax.no_room =
-    stop: []u8 = try trap(c)
     zero: []u8 = try cat(c, done, "_zero")
     if single then
         try two(c, "mv", 14, 10)
@@ -528,7 +527,7 @@ soft_integer: (c: context, single: bool, dest: usize, done: []u8) -> none ! synt
         try immediate(c, 7, 2047)
     end if
     try arith(c, "and", 6, 6, 7)
-    try branch(c, "beq", "x6, x7", stop)
+    try branch(c, "beq", "x6, x7", try trap(c))
     if single then
         try three(c, "addi", 6, 6, "-127")
     else
@@ -536,7 +535,7 @@ soft_integer: (c: context, single: bool, dest: usize, done: []u8) -> none ! synt
     end if
     try binary(c, "bltz", "x6", zero)
     try immediate(c, 7, 64)
-    try branch(c, "bgeu", "x6, x7", stop)
+    try branch(c, "bgeu", "x6, x7", try trap(c))
     if single then
         try immediate(c, 7, 0x7fffff)
         try arith(c, "and", 10, 10, 7)
@@ -562,9 +561,9 @@ soft_integer: (c: context, single: bool, dest: usize, done: []u8) -> none ! synt
     try binary(c, "bgez", "x14", try cat(c, done, "_positive"))
     if signed(dest) then
         try immediate(c, 6, 2147483648)
-        try branch(c, "bltu", "x6, x11", stop)
+        try branch(c, "bltu", "x6, x11", try trap(c))
         try binary(c, "bne", "x11, x6", try cat(c, done, "_negate"))
-        try branch(c, "bnez", "x10", stop)
+        try branch(c, "bnez", "x10", try trap(c))
         try raw(c, try cat(c, done, "_negate:"))
         try two(c, "snez", 6, 10)
         try two(c, "neg", 10, 10)
@@ -572,12 +571,12 @@ soft_integer: (c: context, single: bool, dest: usize, done: []u8) -> none ! synt
         try arith(c, "sub", 11, 11, 6)
     else
         try arith(c, "or", 6, 10, 11)
-        try branch(c, "bnez", "x6", stop)
+        try branch(c, "bnez", "x6", try trap(c))
     end if
     try unary(c, "j", try cat(c, done, "_fit"))
     try raw(c, try cat(c, done, "_positive:"))
     if signed(dest) then
-        try branch(c, "bltz", "x11", stop)
+        try branch(c, "bltz", "x11", try trap(c))
     end if
     try unary(c, "j", try cat(c, done, "_fit"))
     try raw(c, try cat(c, zero, ":"))

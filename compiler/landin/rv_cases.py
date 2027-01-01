@@ -424,3 +424,73 @@ public main: () -> (code: i32) =
     code = i32(room[0] & 1)
 end main
 """
+
+
+def driver_requests():
+    """Exercise complete driver paths that the private IR reader omits."""
+    import driver_cases
+
+    large = "r450-review-backend-large-routine"
+    for target, name, flags in (
+            ("rv32", "generic-scalar-result-origin", []),
+            ("rv32", "bits-every-u16-pairs", []),
+            ("rv32", "checked-products-of-arguments", ["--debug=lines"]),
+            ("rv32", large, ["--debug=lines"]),
+            ("linux-rv64", large, ["--optimize=size"]),
+            ("linux-rv64", "cmp-bytes-ordered", ["--optimize=size"]),
+            ("linux-rv64", "optional-values", ["--optimize=size"]),
+            ("linux-rv64", "r480-generic-provider-entry", ["--debug=full", "--optimize=none"])):
+        args = ["compile", f"--library={driver_cases.ROOT}", f"--target={target}",
+                "--emit=asm", *flags, "main.ldn", "-o", "product"]
+        yield f"{target}-{name}", args, driver_cases.source("runtime/" + name), 0
+    # A pair passed in argument registers from beyond the immediate range.
+    yield "rv32-distant-pair", [
+        "compile", f"--library={driver_cases.ROOT}", "--emit=asm", "main.ldn",
+        "-o", "product", "--target=rv32", "--optimize=none",
+    ], b"""public read: (a: []u8, x: u64) -> (r: i32) =
+    r = i32(a[0]) +% i32(x)
+end read
+public main: () -> (code: i32) =
+    mut room: [2304]u8 = zeroed
+    code = read(room[0..<2304], 42)
+end main
+""", 0
+    yield next(row for row in driver_cases.cases() if row[0] == "rv32-compile-deep")
+
+
+def main():
+    import argparse
+    from pathlib import Path
+    from whole_cases import capture
+
+    parser = argparse.ArgumentParser(description=driver_requests.__doc__)
+    parser.add_argument("ada", type=Path)
+    parser.add_argument("landin", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--collisions", type=Path, help="driver built by whole_cases.changed_hashes")
+    args = parser.parse_args()
+    drivers = {"ada": args.ada, "landin": args.landin}
+    failures = []
+    for key, flags, source, status in driver_requests():
+        folder = args.output.resolve() / key
+        folder.mkdir(parents=True)
+        pair = {side: capture(folder, side, exe.resolve(), flags, source)
+                for side, exe in drivers.items()}
+        ok = pair["ada"] == pair["landin"] and pair["ada"]["status"] == status
+        if status:
+            error = (folder / "ada/stderr").read_bytes()
+            ok = ok and b"L0508" in error and b"1312" in error
+        else:
+            ok = ok and "product" in pair["ada"]["files"]
+        if args.collisions and key.endswith(("checked-products-of-arguments", "cmp-bytes-ordered")):
+            crowded = capture(folder, "collisions", args.collisions.resolve(), flags, source)
+            ok = ok and crowded == pair["landin"]
+        print(key, "PASS" if ok else "FAIL", flush=True)
+        if not ok:
+            failures.append(key)
+    if failures:
+        raise SystemExit(f"RISC-V driver differences: {failures}")
+
+
+if __name__ == "__main__":
+    main()
