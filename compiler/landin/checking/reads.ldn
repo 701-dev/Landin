@@ -131,6 +131,16 @@ flow_detail: (w: table, code: usize, part: usize, other: usize, brief: bool, act
                 w.contexts[i].secondary = other
                 w.contexts[i].actual = u64(actual)
                 w.contexts[i].expected = u64(expected)
+            elsif code == 315 and actual <> 0 and prior == other and other <> 0
+              and w.contexts[i].actual == u64(actual) and expected <> 0
+              and path_parent(w, expected) == 0 then
+                --  D1371: a view is confined to fields only if every
+                --  origin reaching that binding is confined to fields.
+                --  Shared fact tails can expose either origin first.
+                viewed := usize(w.contexts[i].expected)
+                if path_parent(w, viewed) <> 0 and covers_path(w, expected, viewed) then
+                    w.contexts[i].expected = u64(expected)
+                end if
             end if
             return
         end if
