@@ -24,6 +24,43 @@ reach: (w: table, key: usize) -> none =
     end while
 end reach
 
+--  Assembly words are collected from the syntax forest before
+--  configuration selects declarations. A placeholder can name a
+--  routine even in an alternative implementation of the block.
+assembly_names: (w: table) -> none =
+    mut data: [32769]u8 = zeroed
+    for key in usize(1)..text_nodes(w) do
+        n := w.store.items[key - 1]
+        continue when n.kind <> syntax.k_call or n.slots < 2
+        continue when not modules.same(target_member(w, child(w, key, 1), "assembler"), "block")
+        count := asm_decode(w, child(w, key, 2), data[0..<lenof data])
+        continue when count > lenof data
+        mut i: usize = 0
+        while i < count do
+            if asm_comment(data[0..<count], i, w.target) then
+                while i < count and data[i] <> 10 do inc i end while
+                continue
+            end if
+            start := i
+            while i < count and (asm_word(data[i]) or data[i] == 46 or data[i] == 36) do inc i end while
+            if start == i then
+                inc i
+                continue
+            end if
+            for j in usize(1)..lenof w.declarations do
+                sort := w.declarations[j - 1].sort
+                continue when sort <> 0 and sort <> 4
+                decl := declared(w, j)
+                name := word(w, decl)
+                if modules.same(name, data[start..<i]) or (data[start] == 95 and modules.same(name, data[start + 1..<i])) then
+                    w.rows[decl].assembly_named = true
+                    reach(w, decl)
+                end if
+            end for
+        end while
+    end for
+end assembly_names
+
 roots: (w: table, owners: []modules.file) -> none =
     mut rooted: bool = false
     mut i: usize = 1
@@ -143,6 +180,24 @@ image_operand: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsuppor
     end if
 end image_operand
 
+--  A call in a scalar operator tree prevents the whole module image
+--  from being known. Conversions themselves do not run a routine.
+image_calls_routine: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when configured_kind(w, key) <> 0
+    k := w.store.items[key - 1].kind
+    if k == syntax.k_call or k == syntax.k_labeled_application then
+        index := w.meanings[child(w, key, 1) - 1].bound
+        if index <> 0 and w.declarations[index - 1].sort == 0 then
+            yes = true
+        elsif k == syntax.k_call and w.store.items[key - 1].slots == 2 and (index == 0 or w.declarations[index - 1].sort == 2) then
+            yes = image_calls_routine(w, child(w, key, 2))
+        end if
+    elsif k >= syntax.k_negation and k <= syntax.k_logical_or then
+        yes = image_calls_routine(w, child(w, key, 1)) or (k >= syntax.k_multiply and image_calls_routine(w, child(w, key, 2)))
+    end if
+end image_calls_routine
+
 check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     id: usize = try binding_type(w, key)
     init: usize = child(w, key, 2)
@@ -151,6 +206,11 @@ check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
         if w.rows[id].kind == pointer and w.declarations[w.meanings[key - 1].declared - 1].sort == 4 then
             try report(w, 328, key, child(w, key, 1), false, false)
         end if
+    elsif w.rows[init].initializer <> 0 and w.rows[id].kind >= 6 and w.rows[id].kind <= 20 and image_calls_routine(w, init) then
+        --  Inference already needed the call's signature. A written
+        --  type needs no argument checks once the image is refused.
+        try report(w, 305, init, 0, false, false)
+        w.rows[key].invalid = 1
     elsif child(w, key, 1) <> 0 then
         kind: usize = w.rows[id].kind
         scalar: bool = w.rows[init].initializer <> 0 and kind >= 6 and kind <= pointer
@@ -167,39 +227,44 @@ check_binding: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
 end check_binding
 
 place: (w: table, key: usize, statement: usize) -> (id: usize) ! syntax.no_room | unsupported =
-    id = try expression(w, key, 0, 0)
+    id = try expression(w, key, 0, statement)
     kind: usize = w.store.items[key - 1].kind
     if kind == syntax.k_inclusive_slice or kind == syntax.k_half_open_slice then
         try report(w, 303, key, statement, false, false)
         id = 0
         return
     end if
+    if not try writable_target(w, key, 0) then id = 0 end if
+end place
+
+writable_target: (w: table, key: usize, param: usize) -> (ok: bool) ! syntax.no_room =
+    ok = true
     mut root: usize = key
     while w.meanings[root - 1].bound == 0 do
         if through_view(w, root) then
             base: usize = child(w, root, 1)
             if w.rows[w.rows[base].typed].writable == 0 then
                 try report(w, 303, key, base, false, false)
-                id = 0
+                ok = false
             end if
             return
         end if
-        fail unsupported when w.store.items[root - 1].slots == 0
+        return when path_parent(w, root) == 0
         root = child(w, root, 1)
     end while
     index: usize = w.meanings[root - 1].bound
     binding: usize = declared(w, index)
-    return when id == 0 and w.rows[binding].progress == 3
+    return when w.rows[key].typed == 0 and w.rows[binding].progress == 3
     if writable_place(w, root) == 0 then
         mut r: row = w.rows[binding]
         if r.refused_write <> w.count[active_view] then
-            try report(w, 303, key, binding, false, true)
+            try report_values(w, 303, key, binding, false, true, u64(binding), u64(param))
             r.refused_write = w.count[active_view]
             w.rows[binding] = r
         end if
-        id = 0
+        ok = false
     end if
-end place
+end writable_target
 
 condition: (w: table, key: usize, owner: usize) -> none ! syntax.no_room | unsupported =
     return when key == 0
@@ -241,6 +306,30 @@ valueless_local: (w: table, key: usize) -> (yes: bool) =
     yes = index <> 0 and w.declarations[index - 1].sort == 10 and w.rows[declared(w, index)].kind == 3
 end valueless_local
 
+--  Synthesis asks for the first answer alone, before checking
+--  conditions and arm statements. A selected result does not name
+--  storage for inferring a whole aggregate, though a supplied
+--  context can take the same result in any arm.
+infer_answer: (w: table, first: usize, requirement: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    kind := w.store.items[first - 1].kind
+    if kind == syntax.k_name_reference and w.meanings[first - 1].bound <> 0 then
+        decl := declared(w, w.meanings[first - 1].bound)
+        if w.store.items[decl - 1].kind == syntax.k_destructured_name and aggregate(w, try binding_type(w, decl)) then
+            try report(w, 334, first, decl, false, false)
+            refuse_expression(w, first)
+            id = 0
+            return
+        end if
+    end if
+    --  The enclosing control owns the absence of a value.
+    if kind == syntax.k_call or kind == syntax.k_labeled_application
+      or kind == syntax.k_try_expression or valueless_local(w, first) then
+        id = try expression(w, first, 0, 0)
+    else
+        id = try expression(w, first, 0, requirement)
+    end if
+end infer_answer
+
 --  Slot one is the else block. Each arm can have its own declarations.
 --  A value context flows into each final expression. In its absence
 --  the first arm supplies the requirement for subsequent arms.
@@ -260,16 +349,6 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     matching: bool = kind == syntax.k_match_statement
     mut requirement: usize = owner
     if not as_statement and want == 0 and kind == syntax.k_if_statement then
-        --  Declaration inference stops at the first returning arm
-        --  when that arm supplies no value. A reached body still
-        --  checks the condition and follows both arms for flow.
-        if w.count[inferring_binding] == declaration_only then
-            first := first_answer(w, key)
-            if valueless_local(w, first) then
-                id = try expression(w, first, 0, 0)
-                return
-            end if
-        end if
         requirement = key
         family: usize = literal_family(w, key)
         if family <> 0 then
@@ -305,6 +384,21 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     else
         inc last
     end if
+    if not as_statement and id == 0 then
+        first := first_answer(w, key)
+        if first <> 0 then
+            id = try infer_answer(w, first, requirement)
+            --  Neither an ill-typed answer nor a call returning
+            --  none lets a later arm supply the missing descriptor.
+            if id == 0 and w.rows[first].invalid <> 0 then
+                refuse_expression(w, key)
+                return
+            elsif w.rows[id].kind == 3 then
+                id = 0
+                return
+            end if
+        end if
+    end if
     mut i: usize = 2
     while i <= last do
         mut body: usize = 0
@@ -336,11 +430,8 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                         return when (id == 0 or owner == key) and w.rows[tail].invalid <> 0
                     end if
                     if w.rows[actual].kind <> 3 and (w.rows[tail].diverges == 0 or w.store.items[tail - 1].recovery <> 0) then
-                        actual = try expression(w, tail, id, requirement)
+                        _ = try expression(w, tail, id, requirement)
                         answer = answer or w.rows[tail].typed <> 0
-                        if id == 0 then
-                            id = actual
-                        end if
                     end if
                 end if
             end if
@@ -807,6 +898,11 @@ data_name: (name: []u8, hosted: bool) -> (valid: bool) =
     valid = not modules.among(name, "__addsf3 __subsf3 __mulsf3 __divsf3 __adddf3 __subdf3 __muldf3 __divdf3 __eqsf2 __nesf2 __ltsf2 __lesf2 __gtsf2 __gesf2 __eqdf2 __nedf2 __ltdf2 __ledf2 __gtdf2 __gedf2 __extendsfdf2 __truncdfsf2 __floatsisf __floatunsisf __floatdisf __floatundisf __floatsidf __floatunsidf __floatdidf __floatundidf __divdi3 __udivdi3 __moddi3 __umoddi3")
 end data_name
 
+--  A provider can reach an ordinary declaration after the initial
+--  scheduling pass. Its locals still need declaration inference even
+--  when the body itself has no worklist entry.
+template_node: usize = 2
+
 --  Match and recovery names wait for their owner's view. A later
 --  inferred local can depend on one through an earlier binding, or
 --  lack its input because that binding already failed inference.
@@ -836,8 +932,8 @@ infer_unreached: (w: table) -> none ! syntax.no_room | unsupported =
     for i in usize(1)..lenof w.declarations do
         continue when w.declarations[i - 1].sort <> 10
         key := declared(w, i)
-        continue when w.rows[key].reached <> 0 or w.store.items[key - 1].kind <> syntax.k_binding
-        continue when child(w, key, 1) <> 0
+        continue when w.rows[key].reached == template_node or w.store.items[key - 1].kind <> syntax.k_binding
+        continue when w.rows[key].inferring <> 0 or w.rows[key].identity <> 0 or child(w, key, 1) <> 0
         owner := traversal_owner(w, key)
         if owner <> 0 then
             continue when awaits_context(w, child(w, owner, 1)) or awaits_context(w, child(w, owner, 2))
@@ -852,9 +948,18 @@ end infer_unreached
 public program: (w: table, files: usize, owners: []modules.file, layout_assertions: bool) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
+    if lenof owners <> 0 then assembly_names(w) end if
     try routine_contracts(w)
     try validate_families(w)
     try collect(w, 0, 0)
+    --  A used concept reaches conformances whose type is built in:
+    --  no module type has to become reachable to activate them.
+    for j in usize(1)..w.count[tables] do
+        c := w.evidence[j]
+        if c.site <> 0 and w.rows[declared(w, c.concept_id)].reached <> 0 and w.rows[c.represented].kind <= 20 then
+            reach(w, c.site)
+        end if
+    end for
     w.count[registered] = 1
     mut cursor: usize = w.count[nodes] + 1
     while cursor <= w.count[high] do
@@ -888,7 +993,7 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
                 while j < routine do
                     try literal_operand(w, j)
                     mut r: row = w.rows[j]
-                    r.reached = 1
+                    r.reached = template_node
                     w.rows[j] = r
                     inc j
                 end while

@@ -417,6 +417,7 @@ inst_provider: (w: checking.table, t: table, source: usize, which: usize) -> (ta
         row.first = at.first
         row.limit = at.limit
         row.via = source
+        row.erased_receiver = p.target <> 0
     end if
     row.declaration = 0
     row.foreign = 0
@@ -606,6 +607,10 @@ inst_tail: (b: builder, key: usize, body: usize, scope: usize, target: usize, ar
     if target == 0 then
         op = 67
     end if
+    if failure <> 0 then
+        b.code.slots[row.slot_base + failure - 1].sealed = 1
+        b.code.slots[row.slot_base + failure - 1].faults = row.faults
+    end if
     made: usize = try emit(b, at, op, kind, u128(target), failure, args)
     if row.result <> 0 and not inst_stored(row.kind) then
         _ = try put(b, key, store, no_type, row.result, [made])
@@ -750,7 +755,11 @@ inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
                 shape = c.represented
             end if
         end if
-        _ = try inst_slot(b, key, shape, w.store.items[param - 1].convention == 1)
+        --  Projecting the receiver leaves the other parameters' sink
+        --  and inout conventions intact for scalar transport.
+        convention := w.store.items[param - 1].convention
+        slot_id := try inst_slot(b, key, shape, convention == 1)
+        b.code.slots[row.slot_base + slot_id - 1].convention = convention
         inc i
         inc j
     end while

@@ -127,9 +127,12 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
     binder: usize = checking.child(w, key, 3)
     index: usize = checking.child(w, key, 4)
     state = zeroed
+    --  Source bindings take their slots in declaration order. An
+    --  iterable's item, like a scalar of text, precedes its index.
+    input := w.rows[w.rows[low].typed]
     if high <> 0 then
         state.counter = try named(b, binder)
-    elsif w.rows[w.rows[low].typed].view <> 0 then
+    elsif input.view <> 0 or input.kind == checking.nominal or input.kind == checking.erased_type then
         state.item = try named(b, binder)
     end if
     if index <> 0 then
@@ -178,7 +181,7 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
     id: usize = try sh_id(b, low)
     try sh_guard(b, id)
     source: checking.row = w.rows[id]
-    if state.item <> 0 then
+    if source.view <> 0 then
         state.view = source.view
         state.shape = try sh_element(b, id)
         state = try text_loop_start(b, key, scope, low, state)
@@ -189,7 +192,6 @@ loop_start: (b: builder, key: usize, scope: usize) -> (state: traversal) ! synta
         state.evidence = edge.evidence
         fail unsupported when state.evidence == 0
         c := w.evidence[state.evidence]
-        state.item = try named(b, binder)
         state.base = try sh_slot(b, key, 0, id, false)
         into := sh_root(sh_frame, state.base)
         form := w.store.items[low - 1].kind

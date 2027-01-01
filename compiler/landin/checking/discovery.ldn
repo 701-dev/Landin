@@ -233,6 +233,11 @@ discover_calls: (w: table, job: usize, key: usize, mode: usize, prior: usize) ->
     end if
     if item.kind == syntax.k_for_statement then
         return when waits_for_error(w, job, child(w, key, 1), false) or waits_for_error(w, job, child(w, key, 2), false)
+        --  A traversal in a generic body has no declaration pass.
+        --  Its header demands the iterator table before its body.
+        last = discover_calls(w, job, child(w, key, 1), infer_local, last)
+        last = discover_calls(w, job, child(w, key, 2), infer_local, last)
+        last = discover_construction(w, job, key, last)
     elsif item.kind == syntax.k_any_construction then
         return when mode == deduce_actual
         if mode == infer_local or mode == check_context then
@@ -252,7 +257,7 @@ discover_calls: (w: table, job: usize, key: usize, mode: usize, prior: usize) ->
     end if
     mut i: usize = 1
     if item.kind == syntax.k_call or item.kind == syntax.k_labeled_application then
-        if job == 0 and w.rows[key].discovery_job <> 0 then
+        if w.rows[key].discovery_job <> 0 then
             last = discover_slots(w, job, key, deduce_actual, last)
             last = discover_instance(w, w.rows[key].discovery_job, 0, last)
             return when mode == deduce_actual
@@ -280,6 +285,9 @@ end discover_calls
 discover_slots: (w: table, job: usize, key: usize, mode: usize, prior: usize) -> (last: usize) =
     last = prior
     tail: bool = (mode == check_context and w.store.items[key - 1].kind == syntax.k_block) or ((mode == infer_local or mode == deduce_actual) and w.store.items[key - 1].kind == syntax.k_if_statement)
+    if tail and w.store.items[key - 1].kind == syntax.k_if_statement then
+        last = discover_calls(w, job, first_answer(w, key), mode, last)
+    end if
     mut i: usize = 1
     if tail then
         i = 2
@@ -327,8 +335,13 @@ discover_initializers: (w: table) -> (last: usize) =
                     end if
                     inc job
                 end while
-                if job > w.count[jobs] and w.rows[key].reached == 0 then
-                    last = discover_local(w, 0, key, last)
+                if job > w.count[jobs] and w.rows[key].reached <> template_node then
+                    if owner_key == 0 then
+                        last = discover_local(w, 0, key, last)
+                    else
+                        last = discover_calls(w, 0, value, infer_local, last)
+                        last = discover_calls(w, 0, child(w, owner_key, 2), infer_local, last)
+                    end if
                 end if
             end if
         end if
@@ -352,7 +365,7 @@ discover_contexts: (w: table, first: usize, limit: usize, prior: usize) -> (last
     end while
 end discover_contexts
 
-discover_order: (w: table) -> none =
+discover_order: (w: table, body_frontier: usize) -> none =
     return when w.count[calls] == 0
     mut first: usize = 1
     while first <= w.count[jobs] and w.work[first].arity == 0 do
@@ -375,8 +388,16 @@ discover_order: (w: table) -> none =
             continue when w.declarations[declaration - 1].sort <> 0
             routine := declared(w, declaration)
             job = w.rows[routine].discovery_job
-            if job <> 0 then
+            if job <> 0 and job <= body_frontier then
                 last = discover_calls(w, job, child(w, routine, 3), search_calls, last)
+            end if
+        end for
+        --  A declaration-only demand can introduce more providers.
+        --  These bodies follow the original walk of the closed graph.
+        for late in body_frontier + 1..<w.count[jobs] + 1 do
+            task := w.work[late]
+            if task.arity == 0 and task.routine <> 0 and w.store.items[task.routine - 1].kind == syntax.k_function_declaration then
+                last = discover_calls(w, late, child(w, task.routine, 3), search_calls, last)
             end if
         end for
         --  Deferred arms of specialized bodies follow instance order.

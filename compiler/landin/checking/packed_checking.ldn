@@ -62,7 +62,15 @@ end packed_address_error
 storage_uses: (w: table, key: usize) -> none ! syntax.no_room =
     return when key == 0
     n := node(w, key)
-    if n.kind == syntax.k_struct_literal then
+    if n.kind == syntax.k_divide or n.kind == syntax.k_remainder then
+        --  A lifted operation can still be refused by its use, for
+        --  example as a comparison operand. Only a settled integer
+        --  array operation has a divisor contract of its own.
+        shape := w.rows[w.rows[key].typed]
+        if shape.kind == fixed_array and w.rows[shape.element].kind <= 17 and w.rows[key].invalid == 0 then
+            try literal_operand(w, key)
+        end if
+    elsif n.kind == syntax.k_struct_literal then
         fill := child(w, key, 1)
         id := w.rows[key].typed
         if fill <> 0 and w.store.items[fill - 1].kind == syntax.k_zeroed_literal and w.rows[id].kind == nominal then

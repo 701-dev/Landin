@@ -89,7 +89,10 @@ image_report: (w: checking.table, issue: modules.issue, context: checking.issue_
         try hosted.append(out, if k == syntax.k_element_index then "an array index" else "a field selection" end if)
         try hosted.append(out, " reads storage, which a module value cannot: nothing runs before the entry point to read it")
         try type_note(w, issue, out, "", "[1940]: a module value folds literals, known names, another module's values named through it and [1820]'s operators on them, never a field or an element")
-    elsif (k == syntax.k_call or k == syntax.k_labeled_application) and w.rows[key].destination <> 0 then
+    elsif k >= syntax.k_negation and k <= syntax.k_logical_or and w.rows[key].initializer <> 0 then
+        try hosted.append(out, "a module value has to be one the compiler knows when it reads it, and this is not one it knows")
+        try type_note(w, issue, out, "", "[1940]: nothing runs before the entry point [1460], and there is no compile-time execution")
+    elsif (k == syntax.k_call or k == syntax.k_labeled_application) and (w.rows[key].destination <> 0 or w.rows[key].initializer <> 0) then
         array := usize(context.expected)
         if shape == checking.variant_kind or shape == checking.nominal then
             if shape == checking.variant_kind then

@@ -21,7 +21,10 @@ public instance: type = struct
     first: usize
     saved: usize
     errors: usize
+    signature_faults: usize
     inferred: usize
+    incomplete: bool
+    deducing: bool
     first_call: usize
     discovery: usize
     settled: usize

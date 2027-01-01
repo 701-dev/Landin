@@ -174,6 +174,10 @@ propagate: (w: table) -> none ! syntax.no_room =
                     changed = true
                 end if
                 if s.propagate <> 0 then
+                    if w.work[s.target].incomplete and not task.incomplete then
+                        w.work[s.caller].incomplete = true
+                        changed = true
+                    end if
                     prior: usize = w.count[cells_used]
                     mut at: usize = w.work[s.target].errors
                     while at <> 0 do
@@ -208,7 +212,9 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
     tail: usize = child(w, body, 1)
     if tail <> 0 then
         if w.rows[w.rows[s.site].typed].kind == 3 or w.rows[s.site].diverges <> 0 then
-            if w.store.items[tail - 1].kind >= syntax.k_name_reference then
+            if w.store.items[tail - 1].kind <> syntax.k_bare_block and no_carrier(w, tail) then
+                try report(w, 301, tail, s.site, true, false)
+            elsif w.store.items[tail - 1].kind >= syntax.k_name_reference then
                 try report(w, 331, tail, w.work[s.target].routine, false, false)
             else
                 try statement(w, tail)
@@ -228,6 +234,7 @@ resume_arm: (w: table, s: selection) -> none ! syntax.no_room | unsupported =
             end if
         end if
     end if
+    try storage_uses(w, body)
     try exchange(w, s.caller)
     w.count[active_view] = 0
 end resume_arm
@@ -298,6 +305,8 @@ end indirect_call
 signature_call: (w: table, key: usize, routine: usize, faults: usize) -> none ! syntax.no_room | unsupported =
     mut task: instance = zeroed
     task.routine = routine
+    task.signature_faults = faults
+    task.parent = w.count[active_view]
     task.done = 1
     job: usize = w.count[jobs] + 1
     fail syntax.no_room when job >= lenof w.work
@@ -357,6 +366,7 @@ end earlier_arm
 close: (w: table) -> none ! syntax.no_room | unsupported =
     mut next: usize = 1
     mut inferred: bool = false
+    mut body_frontier: usize = 0
     while true do
         while next <= w.count[jobs] do
             if w.work[next].done == 0 then
@@ -417,6 +427,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             --  A remaining declaration can itself demand an instance.
             if not inferred then
                 inferred = true
+                body_frontier = w.count[jobs]
                 try infer_unreached(w)
                 continue when next <= w.count[jobs]
             end if
@@ -447,7 +458,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         dec i
     end while
     if w.count[0] == 0 then
-        discover_order(w)
+        discover_order(w, body_frontier)
         --  Dynamic selections use the first concrete witness of the
         --  concept, which can differ from the first one checked.
         i = 1
@@ -477,6 +488,7 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
 end close
 
 check_effect: (w: table, s: selection) -> none ! syntax.no_room =
+    return when w.work[s.target].incomplete and w.work[s.target].errors == 0
     if s.propagate <> 0 and w.work[s.target].errors == 0 then
         try report(w, 329, s.propagate, w.work[s.target].routine, false, false)
     elsif s.propagate <> 0 and s.caller <> 0 and w.work[s.caller].inferred == 0 then

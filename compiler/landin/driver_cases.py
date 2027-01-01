@@ -151,6 +151,335 @@ end main
 """).encode()
 
 
+def parity_cases(library):
+    """Compare the complete reports, including the related source spans."""
+    check = ['check', library, 'main.ldn']
+    result_arm = """box: type = struct
+    value: u32
+end box
+split: () -> (x: box, y: box) =
+    x = (value: 1)
+    y = (value: 2)
+end split
+stop_here: () -> none = return end stop_here
+one: atom
+two: atom
+kind: type = one | two
+pick: (which: bool, k: kind, r: u32) -> (n: u32) =
+    (x: x, y: y) := split()
+    first := {value}
+    n = first.value
+end pick
+"""
+    nested = 'if which then x else y end if'
+    bad_field = 'if which then r.value else x end if'
+    for name, value in (
+        ('result-arm', nested),
+        ('result-arm-if-if', f'if which then {nested} else y end if'),
+        ('result-arm-if-match', 'if which then match k one: x two: y end match else y end if'),
+        ('result-arm-elsif', f'if which then {nested} elsif which then x else y end if'),
+        ('result-arm-match-if', f'match k one: {nested} two: y end match'),
+        ('result-arm-both', f'if which then {nested} else if which then y else x end if end if'),
+        # A failed first answer ends inference before a later result name.
+        ('result-arm-bad-match', 'match k one: n.value two: x end match'),
+        ('result-arm-bad-if', bad_field),
+        ('result-arm-bad-nested', f'if which then {bad_field} else y end if'),
+        ('result-arm-bad-operator', 'if which then 1 + true else x end if'),
+        ('result-arm-none', 'if which then stop_here() else x end if'),
+        # A refused descriptor also precedes contextual checks and flow.
+        ('result-arm-condition', 'if 3 then x else y end if'),
+        ('result-arm-statement', 'if which then\n        z: bool = 3\n        x\n    else y end if'),
+        ('result-arm-return', 'if which then return else x end if'),
+        ('result-arm-read', f'if which then {nested} else n.value end if'),
+    ):
+        yield name, check, result_arm.format(value=value).encode(), 1
+    # Operand mismatches preserve the inferred type and its flow effects.
+    # A failed field selection leaves no type, so the sink stays available.
+    for name, value in (
+        ('inferred-left-read', '1.5 + n'),
+        ('inferred-left-comparison', '1.5 == n'),
+        ('inferred-left-bool', '1 == flag(n)'),
+        ('inferred-left-consumption', '1.5 + eat(s)'),
+        ('inferred-left-comparison-consumption', '1.5 == eat(s)'),
+        # A refused numeric tree still had a family before the operator
+        # required a width. Check both operand orders and nested results.
+        ('inferred-negated-left', '-(1.5) + n'),
+        ('inferred-negated-right', 'n + -1.5'),
+        ('inferred-complement-left', '~1 == flag(n)'),
+        ('inferred-complement-right', 'flag(n) == ~1'),
+        ('inferred-compound-left', '((1 + 2) * 3) == flag(n)'),
+        ('inferred-compound-right', 'flag(n) == (1 << 2)'),
+        ('inferred-nested-negation', '-(n + -1.5)'),
+        ('inferred-compound-consumption-left', '-(1.5 + 2.5) == eat(s)'),
+        ('inferred-compound-consumption-right', 'eat(s) + (-(1.5 + 2.5))'),
+        ('inferred-logical-left', '(1 + 2) and flag(n)'),
+        ('inferred-logical-right', 'flag(eat(s)) or ~1'),
+        ('inferred-logical-zeroed', 'zeroed and flag(n)'),
+        ('inferred-nonnumeric-left', '"x" + n'),
+        ('inferred-invalid-shift', 'n + (1.5 << 2.5)'),
+        ('inferred-read', 'n + true'),
+        ('inferred-comparison', 'n == true'),
+        ('inferred-consumption', 'eat(s) + true'),
+        ('inferred-arm-consumption', 'if which then eat(s) + true else 4 end if'),
+        ('inferred-bad-selection', 'if which then n.value else eat(s) end if'),
+    ):
+        yield name, check, f"""box: type = struct
+    value: u32
+end box
+eat: (sink b: box) -> (n: u32) = n = b.value end eat
+flag: (x: u32) -> (b: bool) = b = x == 0 end flag
+pick: (which: bool, sink s: box) -> (n: u32) =
+    t := {value}
+    n = eat(s)
+end pick
+""".encode(), 1
+    # Argument conventions and recovery are checked even when an
+    # inferred initializer has no type and therefore no flow facts.
+    for name, value in (
+        ('sink-right', 'true + eat(make())'),
+        ('sink-left', 'eat(make()) == q'),
+        ('sink-distinct', 'tg + eat(make())'),
+        ('sink-nested', '-nothing(eat(make()))'),
+        ('sink-array', '[tg + eat(make()), n]'),
+        ('sink-typed', 'eat(make()) + 1'),
+        ('inout-temporary', 'true + bump(1)'),
+        ('inout-immutable', 'true + bump(r)'),
+        ('inout-read-only', 'true + bump(p.val)'),
+        ('inout-duplicate', 'true + both(right: n, left: n)'),
+        ('recovery-none', 'true + (attempt() else none)'),
+    ):
+        yield 'argument-' + name, check, f"""box: type = struct
+    value: u32
+end box
+tag: type = distinct u32
+make: () -> (b: box) = b = (value: 4) end make
+eat: (sink b: box) -> (n: u32) = n = b.value end eat
+nothing: (x: u32) -> none = _ = x end nothing
+bump: (inout x: u32) -> (n: u32) = n = x end bump
+both: (inout left: u32, inout right: u32) -> (n: u32) = n = left + right end both
+refused: atom
+attempt: () -> (n: u32) ! refused = fail refused end attempt
+pick: (tg: tag, q: box, r: u32, p: ptr u32) -> (n: u32) =
+    n = 0
+    t := {value}
+end pick
+""".encode(), 1
+    for name, value in (('refused', '(ar / 0) == which'), ('accepted', 'ar / 0'),
+                        ('index', 'ar[ar / 0]')):
+        yield 'lifted-divisor-' + name, check, f"""pick: (ar: [4]u32, which: bool) -> none =
+    t := {value}
+end pick
+""".encode(), 1
+    for name, binding in (('typed', 'm: u32 = '), ('inferred', 'm := ')):
+        yield 'argument-module-' + name, check, f"""make: () -> (x: u32) = x = 1 end make
+eat: (sink x: u32) -> (n: u32) = n = x end eat
+{binding}eat(make()) + 1
+""".encode(), 1
+    for name, body in (
+        ('sink-typed', 't: bool = gulp(make())'),
+        ('sink-operand', 't := true + gulp(make())'),
+        ('sink-flow', 't := gulp(make()) + eat(s) + eat(s)'),
+        ('sink-context', 't := identity(make())\n    u: bool = t'),
+        ('nested-call', 't: bool = mix(make(), eat(make()))'),
+        ('nested-sink', 't := identity(identity(make()))\n    u: bool = t'),
+        ('refused-sink', '_ = eat(identity(identity(make())))'),
+        ('nested-flow', 't := mix(make(), mix(make(), 1)) + eat(s) + eat(s)'),
+        ('nested-inout', 't: bool = identity(t: u32, x: bump(x: r))'),
+        ('nested-duplicate', 't: bool = identity(identity(both(m, m)))'),
+        ('nested-conflict', 't: bool = mix(t: bool, x: eat(make()), n: 1)'),
+        ('sink-result', 't := identity(make())\n    u := t.zz'),
+        ('inout-typed', 't: bool = bump(r)'),
+        ('inout-inferred', 't := bump(x: r)\n    u: bool = t'),
+        ('duplicate-typed', 't: bool = both(m, m)'),
+        ('duplicate-inferred', 't := both(y: m, x: m)\n    u: bool = t'),
+    ):
+        yield 'generic-place-' + name, check, f"""box: type = struct
+    value: u32
+end box
+make: () -> (b: box) = b = (value: 4) end make
+eat: (sink b: box) -> (n: u32) = n = b.value end eat
+mix: (t: type, sink x: t, n: u32) -> (y: u32) = y = n end mix
+gulp: (t: type, sink x: t) -> (n: u32) = n = 1 end gulp
+identity: (t: type, sink x: t) -> (y: t) = y = x end identity
+bump: (t: type, inout x: t) -> (n: u32) = n = 1 end bump
+both: (t: type, inout x: t, inout y: t) -> (n: u32) = n = 1 end both
+pick: (r: u32, sink s: box) -> none =
+    mut m: u32 = 0
+    {body}
+end pick
+""".encode(), 1
+    for name, body in (
+        ('typed', 't: bool = gd(s, 256)'),
+        ('parentheses', 't: bool = gd(s, (256))'),
+        ('aggregate', 't: box = gd(s, 256)'),
+        ('return', 'return gd(s, 256)'),
+        ('argument', 'take(gd(s, 256))'),
+        ('float', 't: bool = gd(f, 1.0e60)'),
+        ('inferred', 't := gd(s, 256)\n    u: bool = t'),
+        ('negative', 't: bool = gd(s, -1)'),
+        ('operator', 't: bool = gd(s, s + 256)'),
+        ('nested', 't: bool = gd(s, gd(s, 256))'),
+    ):
+        yield 'generic-range-' + name, check, f"""box: type = struct
+    value: u32
+end box
+gd: (t: type, x: t, y: t) -> (k: t) = k = x end gd
+take: (b: bool) -> none = end take
+pick: (s: u8, f: f32) -> none =
+    {body}
+end pick
+""".encode(), 1
+    yield 'module-float-overflow', check, b'a: u8 = u8(1.0e400) + 300\n', 1
+    for name, body in (
+        ('inferred', 'u := gd(x, 256)\n    v: bool = u'),
+        ('nested', 'u: bool = gd(x, gd(x, 256))'),
+        ('negative', 'u: bool = gd(x, -1)'),
+        ('negative-inferred', 'u := gd(x, -1)\n    v: bool = u'),
+    ):
+        for suffix, extra in (('', ''), ('-twice', '    h(r, s)\n')):
+            yield 'instance-range-' + name + suffix, check, f"""gd: (t: type, x: t, y: t) -> (k: t) = k = x end gd
+h: (t: type, x: t, s: u8) -> none =
+    {body}
+end h
+pick: (s: u8, r: u16) -> none =
+    h(s, s)
+{extra}end pick
+""".encode(), 1
+    for name, call in (
+        ('negative', 'g4(t: u32, x: -1.5, y: r, n: 1)'),
+        ('wrapped', 'g4(t: u32, x: (-1.5), y: r, n: 1)'),
+        ('repeated', 'g4(t: bool, x: r, y: r, n: 1)'),
+        ('aggregate', 'g4(t: bool, x: r, y: q, n: 1)'),
+        ('reordered', 'g4(t: bool, y: r, x: r, n: 1)'),
+        ('literal', 'gp(t: bool, x: r, p: 1)'),
+        ('negative-literals', 'gp(t: u32, x: -1.5, p: -1)'),
+        ('member', 'g4(t: bool, x: r, y: bg.inner, n: 1)'),
+        ('construction', 'g4(t: bool, x: r, y: (value: 1), n: 1)'),
+        ('array', 'g4(t: bool, x: r, y: [1, 2], n: 1)'),
+        ('text', 'g4(t: bool, x: r, y: "a", n: 1)'),
+        ('control', 'g4(t: bool, x: r, y: if true then r else r end if, n: 1)'),
+        ('referent', 'gpt(t: bool, x: addr m, y: addr m)'),
+        ('element', 'ga(t: bool, x: ar, y: r)'),
+    ):
+        yield 'generic-conflict-' + name, check, f"""box: type = struct
+    value: u32
+end box
+big: type = struct
+    inner: box
+end big
+g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
+gp: (t: type, x: t, p: ptr u32) -> (n: u32) = n = 1 end gp
+gpt: (t: type, x: ptr t, y: ptr t) -> (n: u32) = n = 1 end gpt
+ga: (t: type, x: [2]t, y: t) -> (n: u32) = n = 1 end ga
+pick: (r: u32, q: box, bg: big) -> none =
+    mut m: u32 = 0
+    mut ar: [2]u8 = [1, 2]
+    t: bool = {call}
+end pick
+""".encode(), 1
+    for actual, status in (('bool', 1), ('a', 0)):
+        yield 'generic-twice-' + actual, check, f"""g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
+wrap: (a: type, v: a) -> none =
+    _ = g4(t: {actual}, x: v, y: v, n: 1)
+end wrap
+pick: (r: u32, s: u8) -> none =
+    wrap(r)
+    wrap(s)
+end pick
+""".encode(), status
+    for size, args, status in ((4, 'pair, base', 0),
+                               (5, 'count: 2, pair: pair, base: base', 1)):
+        yield f'generic-alias-bound-{size}', check, f"""twice: type (fixed n: u32) = [n * 2]u8
+take: (fixed count: u32, pair: twice(count), base: [count]u8) -> none =
+end take
+pick: (pair: [{size}]u8, base: [2]u8) -> none =
+    take({args})
+end pick
+""".encode(), status
+    yield 'generic-place-imported', ['check', library, '--root=.', 'main.ldn'], b"""import helpers
+one: () -> (v: u32) = v = 1 end one
+pick: () -> none =
+    t: bool = helpers.read(t: u32, x: helpers.take(one()))
+end pick
+""", 1
+    for name, value in (('call', 'attempt() else none'),
+                        ('operand', 'true + (attempt() else none)'),
+                        ('array', '[attempt() else none, 1]')):
+        yield 'module-recovery-' + name, check, f"""refused: atom
+attempt: () -> (n: u32) ! refused = fail refused end attempt
+m := {value}
+""".encode(), 1
+    yield 'array-alias-operand', check, b"""choice: type = struct
+    kind: variant
+        leaf |
+        row: (values: [2]u8)
+    end kind
+end choice
+size: (x: []u8) -> (n: u8) = n = x[0] end size
+pick: (state: choice) -> none =
+    match state.kind
+        leaf: return
+        row(values): if true then
+            for value in values do _ = value end for
+            t := true + size(values)
+        end if
+    end match
+end pick
+""", 1
+    yield 'first-consumption', check, b"""eat: (sink r: u32) -> none = _ = r end eat
+twice: (r: u32) -> (n: u32) =
+    eat(r)
+    eat(r)
+    n = r
+end twice
+""", 1
+    yield 'loop-loan', check, b"""pair: type = struct
+    a: u32
+    b: u32
+end pair
+field: (inout value: u32) -> (p: ptr mut u32 from value) =
+    p = addr value
+end field
+both: (inout value: pair) -> (p: ptr mut u32 from value) =
+    p = addr value.b
+end both
+use: (inout state: pair, which: bool) -> (n: u32) =
+    mut first := field(state.a)
+    n = 0
+    while which do
+        if which then first = field(state.b) end if
+        second := both(state)
+        n = first.val + second.val
+    end while
+end use
+""", 1
+
+    # A missing platform conformance leaves both the inferred result
+    # and the recovery's atom set unknown.
+    for name in ('run-shell', 'windows-run-programs', 'network-multicast'):
+        yield 'wasi-' + name, ['compile', library, '--target=wasm32-wasi',
+                               'main.ldn', '-o', 'product'], source('runtime/' + name), 1
+
+    # Compare the emitted bytes, including names, frame slots and debug
+    # identities which an execution-only test could not distinguish.
+    for name, target, options in (
+            ('for-iterable-evidence-traversal', 'wasm32', ['--optimize=none']),
+            ('statistics-chi-squared', 'rv32', []),
+            ('multiple-named-returns', 'linux-rv64', ['--debug=full']),
+            ('events-close-wakes-waiter', 'linux-rv64', ['--debug=full']),
+            # A named callback and repeated erased calls share their
+            # original signatures outside a generic instantiation.
+            ('r490-generic-static-selection-descriptors', 'linux-rv64', ['--debug=full']),
+            ('r480-generic-provider-entry', 'linux-rv64', ['--debug=full']),
+            ('library-shared-log', 'linux-rv64', ['--debug=full']),
+            ('benchmark-game-regex-redux', 'windows-x86-64', ['--optimize=speed', '--debug=full']),
+            ('codec-cross', 'windows-arm64', ['--optimize=none', '--specialize=off'])):
+        args = ['compile', library, '--target=' + target, *options, 'main.ldn', '-o', 'product']
+        if target != 'wasm32':
+            args.append('--emit=asm')
+        yield 'emission-' + name, args, source('runtime/' + name), 0
+
+
 def cases(library_root=ROOT):
     simple = source(CONSTANT)
     trap_status = 128 + (signal.SIGTRAP if platform.machine() in ('aarch64', 'arm64') else signal.SIGILL)
@@ -308,6 +637,7 @@ end main
     yield 'unwritten', ['run', *base, 'main.ldn'], warning, trap_status
     yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, trap_status
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
+    yield from parity_cases(library)
     for name, data in loan_cases():
         yield 'loan-' + name, ['check', library, 'main.ldn'], data, 1
     for name in ('r491-match-extra-paren', 'r491-public-import'):
@@ -520,6 +850,16 @@ def prepare(work, name, data):
     work.mkdir()
     (work / 'tmp').mkdir()
     (work / 'main.ldn').write_bytes(data)
+    if name == 'generic-place-imported':
+        (work / 'helpers').mkdir()
+        (work / 'helpers/value.ldn').write_text("""public measure: type = concept (t: type)
+    size: (v: t) -> (n: u32)
+end measure
+public size32: (v: u32) -> (n: u32) = n = v end size32
+u32 is measure (size: size32)
+public read: (t: type is measure, sink x: t) -> (n: u32) = n = t.size(x) end read
+public take: (sink x: u32) -> (n: u32) = n = x end take
+""")
     if name == 'live-callers':
         shutil.copyfile(FIXTURES / 'runtime/caller-parameters/other.ldn', work / 'other.ldn')
     if name == 'lossy-path':
@@ -576,6 +916,101 @@ def run(exe, work, name, args, data):
     return result.returncode
 
 
+def generic_pattern_cases(refine, driver, out, library_root):
+    """The renderers describe closed patterns differently. Pin both labels."""
+    cases = (
+        ('negative-pointer', 'gp(r, -1)', [('-1', 'ptr u32')]),
+        ('complement-pointer', 'gp(r, ~1)', [('~1', 'ptr u32')]),
+        # Parentheses are transparent. The operand span ends at the last digit.
+        ('binary-pointer', 'gp(r, ~(1 + 2))', [('~(1 + 2', 'ptr u32')]),
+        ('typed-pointer', 'gp(t: bool, x: r, p: r)', [('r', 't: bool'), ('r', 'ptr u32')]),
+        ('closed-after-conflict', 'g4(t: bool, x: r, y: r, n: true)',
+         [('r', 't: bool'), ('true', 'u32')]),
+    )
+    for name, call, labels in cases:
+        folder = out / ('generic-pattern-' + name)
+        folder.mkdir()
+        source = f"""g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
+gp: (t: type, x: t, p: ptr u32) -> (n: u32) = n = 1 end gp
+pick: (r: u32) -> none =
+    t: bool = {call}
+end pick
+""".encode()
+        args = ['check', f'--library={library_root}', '--diagnostics=json', 'main.ldn']
+        expected = []
+        cursor = source.index(call.encode())
+        for value, related in labels:
+            start = source.index(value.encode(), cursor)
+            cursor = start + len(value)
+            other = source.rindex(related.encode()) if related == 't: bool' else source.index(related.encode())
+            expected.append(('L0340', [(True, start, start + len(value)),
+                                       (False, other, other + len(related))]))
+        for label, exe in (('ada', refine), ('landin', driver)):
+            work = folder / label
+            status = run(exe, work, name, args, source)
+            reports = map(json.loads, (work / 'stderr').read_bytes().splitlines())
+            actual = [(item['code'], [(span['primary'], span['first_byte'], span['last_byte'])
+                                      for span in item['labels']]) for item in reports]
+            if status != 1 or actual != expected:
+                raise AssertionError((name, label, status, actual, expected))
+    print(f'{len(cases)} paired generic pattern codes and spans matched', flush=True)
+
+
+def array_member_cases(refine, driver, out, library_root):
+    """Pin the diagnostic and both spans. The two renderers differ on lenof advice."""
+    for field in ('len', 'zz'):
+        name = 'array-alias-' + field
+        folder = out / name
+        folder.mkdir()
+        source = f"""choice: type = struct
+    kind: variant
+        leaf |
+        row: (values: [2]u8)
+    end kind
+end choice
+pick: (state: choice) -> none =
+    match state.kind
+        leaf: return
+        row(values): _ = values.{field}
+    end match
+end pick
+""".encode()
+        args = ['check', f'--library={library_root}', '--diagnostics=json', 'main.ldn']
+        for label, exe in (('ada', refine), ('landin', driver)):
+            work = folder / label
+            status = run(exe, work, name, args, source)
+            report = json.loads((work / 'stderr').read_bytes())
+            spans = [(item['primary'], item['first_byte'], item['last_byte'])
+                     for item in report['labels']]
+            use = source.index(b'values.')
+            binding = source.index(b'values)')
+            if (status != 1 or report['code'] != 'L0301' or report['severity'] != 'error'
+                    or spans != [(True, use, use + 6), (False, binding, binding + 6)]):
+                raise AssertionError((name, label, status, report))
+    print('2 paired array member codes and spans matched', flush=True)
+
+
+def pointer_float_cases(refine, driver, out, library_root):
+    """An untyped float needs only the address mismatch. Wording differs."""
+    for name, source in (
+        ('module', b'p: ptr u8 = ptr(1.0e60)\n'),
+        ('local', b'pick: () -> none =\n    p: ptr u8 = ptr(1.0e60)\nend pick\n'),
+    ):
+        folder = out / ('pointer-float-' + name)
+        folder.mkdir()
+        args = ['check', f'--library={library_root}', '--diagnostics=json', 'main.ldn']
+        for label, exe in (('ada', refine), ('landin', driver)):
+            work = folder / label
+            status = run(exe, work, name, args, source)
+            report = json.loads((work / 'stderr').read_bytes())
+            spans = [(item['primary'], source[item['first_byte']:item['last_byte']])
+                     for item in report['labels']]
+            if (status != 1 or report['code'] != 'L0301' or report['severity'] != 'error'
+                    or spans != [(True, b'1.0e60'), (False, b'ptr u8')]):
+                raise AssertionError((name, label, status, report))
+    print('2 paired pointer conversion codes and spans matched', flush=True)
+
+
 def compare(refine, driver, out, library_root=ROOT):
     failures = []
     count = 0
@@ -627,6 +1062,9 @@ def compare(refine, driver, out, library_root=ROOT):
         except (AssertionError, OSError, subprocess.SubprocessError) as problem:
             print(name, problem, flush=True)
             failures.append(name)
+    generic_pattern_cases(refine, driver, out, library_root)
+    array_member_cases(refine, driver, out, library_root)
+    pointer_float_cases(refine, driver, out, library_root)
     print(f'{count} paired driver cases matched', flush=True)
     if failures:
         raise SystemExit('mismatches: ' + ', '.join(failures))

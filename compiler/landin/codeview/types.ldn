@@ -60,36 +60,108 @@ simple: (kind: usize) -> (index: usize) =
     end if
 end simple
 
---  Count declarations, not references to them. Instantiations occupy
---  their own descriptor rows after the ordinary declarations.
-position: (w: checking.table, shape: usize) -> (n: usize) =
-    n = 0
-    mut i: usize = 0
-    while i < lenof w.declarations and w.declarations[i].source <> 0 do
-        inc i
-        key: usize = checking.declared(w, i)
+nominal_key: usize = 8
+layout_key: usize = 9
+
+--  A reference needs the identity of its target. A value also
+--  needs the layout, which can introduce further applications.
+demand: (e: encoder, job: usize, shape: usize, layout: bool, inout last: usize) -> none ! syntax.no_room =
+    w := e.c.h.w
+    return when shape == 0
+    id := lowering.inst_view_key(w, e.c.h.t, job, shape)
+    r := w.rows[id]
+    if r.kind == checking.pointer or r.kind == checking.slice or r.kind == checking.fixed_array then
+        try demand(e, job, r.element, layout and r.kind == checking.fixed_array, last)
+        return
+    end if
+    return when r.kind <> checking.nominal or r.owner == 0 or r.element == 0
+    if r.arity <> 0 and lookup(e, nominal_key, id) == 0 then
+        for j in usize(0)..<r.arity do
+            try demand(e, job, w.cells[r.actuals + j].id, false, last)
+        end for
+        inc last
+        try remember(e, nominal_key, id, last)
+    end if
+    return when not layout or lookup(e, layout_key, id) <> 0
+    try remember(e, layout_key, id, 1)
+    for j in usize(1)..checking.target_result_count(w, r) do
+        field := checking.target_result_part(w, r, j)
+        try demand(e, job, checking.field_type(w, id, field), true, last)
+    end for
+end demand
+
+signature_demand: (e: encoder, job: usize, key: usize, inout last: usize) -> none ! syntax.no_room =
+    w := e.c.h.w
+    return when key == 0
+    n := w.store.items[key - 1]
+    if n.kind == syntax.k_function_declaration then
+        for i in usize(4)..<n.slots + 1 do
+            try signature_demand(e, job, checking.child(w, key, i), last)
+        end for
+        try signature_demand(e, job, checking.child(w, key, 1), last)
+    elsif n.kind == syntax.k_return_list then
+        for i in usize(1)..n.slots do
+            try signature_demand(e, job, checking.child(w, key, i), last)
+        end for
+    else
+        id := w.rows[lowering.inst_view_key(w, e.c.h.t, job, key)].identity
+        --  Signatures refer to named records by identity. The record's
+        --  declaration or a storage binding demands its fields.
+        formal := n.kind == syntax.k_parameter or n.kind == syntax.k_named_return
+        layout := not formal or (n.convention <> 1 and w.rows[id].arity <> 0)
+        try demand(e, job, id, layout, last)
+    end if
+end signature_demand
+
+nominals: (e: encoder) -> none ! syntax.no_room =
+    w := e.c.h.w
+    mut last: usize = 0
+    for i in usize(1)..lenof w.declarations do
+        key := checking.declared(w, i)
         if w.store.items[key - 1].kind == syntax.k_type_declaration and w.store.items[key - 1].slots == 1 then
-            body: usize = checking.child(w, key, 1)
+            body := checking.child(w, key, 1)
             if body <> 0 and (w.store.items[body - 1].kind == syntax.k_struct_body or w.store.items[body - 1].kind == syntax.k_distinct_body) then
-                inc n
-                return when key == shape
+                inc last
+                try remember(e, nominal_key, key, last)
             end if
         end if
-    end while
-    i = 1
-    while i <= shape do
-        if w.rows[i].kind == checking.nominal and w.rows[i].arity <> 0 then
-            inc n
+    end for
+    for i in usize(1)..lenof w.declarations do
+        key := checking.declared(w, i)
+        if w.declarations[i - 1].sort <= 4 then
+            try signature_demand(e, 0, key, last)
         end if
-        inc i
-    end while
-end position
+    end for
+    for i in usize(1)..lenof w.declarations do
+        key := checking.declared(w, i)
+        if w.store.items[key - 1].kind == syntax.k_binding then
+            try signature_demand(e, 0, key, last)
+        end if
+    end for
+    for pos in usize(1)..w.count[checking.jobs] do
+        for i in usize(1)..w.count[checking.jobs] do
+            if w.work[i].discovery == pos then
+                task := w.work[i]
+                try signature_demand(e, i, task.routine, last)
+                for k in task.first..<task.routine do
+                    if w.store.items[k - 1].kind == syntax.k_binding and checking.child(w, k, 1) <> 0 then
+                        try signature_demand(e, i, k, last)
+                    end if
+                end for
+                break
+            end if
+        end for
+    end for
+    for id in checking.text_nodes(w) + 1..<w.count[checking.high] + 1 do
+        if w.rows[id].kind == checking.nominal and w.rows[id].arity <> 0 then try demand(e, 0, id, true, last) end if
+    end for
+end nominals
 
-unique: (o: hosted.output, w: checking.table, shape: usize, serial: usize) -> none ! syntax.no_room =
+unique: (o: hosted.output, e: encoder, shape: usize, serial: usize) -> none ! syntax.no_room =
     if shape == 0 then
         try number(o, "landin.anonymous.", serial)
     else
-        try number(o, "landin.type.", position(w, shape))
+        try number(o, "landin.type.", lookup(e, nominal_key, shape))
     end if
     try octet(o, 0)
 end unique
@@ -126,7 +198,7 @@ forward_of: (e: encoder, shape: usize) -> (index: usize) ! syntax.no_room =
     h: hosted.context = e.c.h
     start: usize = try header(e, lf_structure, 0, 0, 0, true)
     try z(e.raw, decl_name(h, h.w.rows[shape].owner))
-    try unique(e.raw, h.w, shape, 0)
+    try unique(e.raw, e, shape, 0)
     index = try end_type(e, start)
     try remember(e, forward_key, shape, index)
     if h.w.rows[shape].element <> 0 then
@@ -208,7 +280,7 @@ define: (e: encoder, kind: usize, segment: usize, count: usize, size: u64, text:
     start: usize = try header(e, kind, count, fields, size, false)
     first: usize = e.raw.used[0]
     try z(e.raw, text)
-    try unique(e.raw, e.c.h.w, shape, serial)
+    try unique(e.raw, e, shape, serial)
     limit: usize = e.raw.used[0]
     index = try end_type(e, start)
     i: usize = e.state[definitions]
@@ -242,7 +314,7 @@ atom_type: (e: encoder, id: usize) -> (index: usize) ! syntax.no_room =
     try word(e.raw, simple(8))
     try word(e.raw, fields)
     try z(e.raw, "atoms")
-    try unique(e.raw, h.w, 0, serial)
+    try unique(e.raw, e, 0, serial)
     index = try end_type(e, start)
 end atom_type
 

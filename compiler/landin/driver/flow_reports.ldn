@@ -465,7 +465,9 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
                 decl := checking.declared(w, w.meanings[key - 1].bound)
                 if w.store.items[decl - 1].kind == syntax.k_match_binding then
                     matched = true
-                    try hosted.append(errors, "; a `ptr` arm that consumes the matched place binds it as `ptr (sink l)` (D433)")
+                    try hosted.append(errors, "; a `ptr` arm that consumes the matched place binds it as `ptr (sink ")
+                    try hosted.append(errors, flow_name(w, key))
+                    try hosted.append(errors, ")` (D433)")
                 end if
             end if
             if not matched then try hosted.append(errors, "; copy the value into a local binding first and pass that") end if
@@ -476,6 +478,9 @@ place_report: (w: checking.table, issue: modules.issue, errors: hosted.output, k
             try hosted.append(errors, "this place is already passed as an `inout` argument")
             try flow_labels(w, issue, errors, "the first `inout` use", "[0900]: a provably identical place is not exclusive")
         end if
+    elsif formal <> 0 and formal == other then
+        try hosted.append(errors, "an `inout` argument is a writable place, not a temporary value")
+        try flow_labels(w, issue, errors, "this `inout` parameter", "[0900]: `inout` may replace the caller's place exclusively")
     elsif k == syntax.k_match_binding then
         try hosted.append(errors, "this `inout` binding would write the matched value, which may not be written")
         try flow_labels(w, issue, errors, "the matched value, which is read-only here", "[1900]/D1085: an `inout` payload binding needs what an assignment to the payload needs: a mutable binding, a named return, an `inout` parameter or a `mut` reference; bind it without `inout` to read it")

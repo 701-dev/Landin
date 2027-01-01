@@ -52,7 +52,9 @@ expression_type: (kind: usize) -> (name: []u8) =
 end expression_type
 
 expression_name: (errors: hosted.output, kind: usize) -> none ! failure =
-    if kind >= 6 and kind <= 20 then
+    if kind == 3 then
+        try hosted.append(errors, "nothing")
+    elsif kind >= 6 and kind <= 20 then
         try hosted.append(errors, "`")
         try hosted.append(errors, expression_type(kind))
         try hosted.append(errors, "`")
@@ -691,14 +693,16 @@ expressions_report: (w: checking.table, index: usize, errors: hosted.output) -> 
                 message = "this line begins with `(`, which continues the line above as a call of a value that is no function"
                 note = "[1750]: a line end ends no statement; to begin a value with a struct, name its type, `size(rows: 0, ...)`, or assign a parenthesised value to its place"
             end if
-        elsif role == syntax.k_binding and actual == 0 and want == 0 and checking.child(w, other, 1) == 0 and checking.child(w, other, 2) == key and
+        elsif actual == 0 and want == 0 and
+              ((role == syntax.k_binding and checking.child(w, other, 1) == 0 and checking.child(w, other, 2) == key) or
+               ((role == syntax.k_call or role == syntax.k_labeled_application) and w.store.items[other - 1].recovery <> 0)) and
               (k == syntax.k_bare_block or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
             first = w.store.items[key - 1].first
             limit = w.store.items[key - 1].limit
             message = "this expression has no answer from which to infer a value type"
-            label = "the declaration it is written in"
+            label = if role == syntax.k_binding then "the declaration it is written in" else "the call it is written in" end if
             note = "[1880]/D124: an answerless value needs a sibling or enclosing type context"
-        elsif actual == checking.fixed_array and want == 0 and (k == syntax.k_assignment or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
+        elsif actual == checking.fixed_array and want == 0 and (role < syntax.k_equal_to or role > syntax.k_greater_or_equal) and (k == syntax.k_assignment or (k >= syntax.k_negation and k < syntax.k_equal_to)) then
             if k == syntax.k_negation or k == syntax.k_complement then
                 message = "only plain numeric array negation is enabled"
                 label = "this array operand"

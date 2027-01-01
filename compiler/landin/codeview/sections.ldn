@@ -170,7 +170,7 @@ named_types: (e: encoder) -> none ! syntax.no_room =
     while i < e.state[definitions] do
         id: usize = e.records[i].shape
         if id <> 0 then
-            rank: usize = position(h.w, id)
+            rank: usize = lookup(e, nominal_key, id)
             fail syntax.no_room when count >= lenof e.groups or count >= lenof e.wanted
             mut j: usize = count
             while j > 0 and e.wanted[j - 1] > rank do
@@ -236,6 +236,7 @@ encode: (e: encoder) -> none ! syntax.no_room =
     start: usize = o.used[0]
     h.names.scratch.used[0] = 0
     try hosted.append(o, "\t.section .debug$S,\"dr\"\n\t.p2align 2, 0x0\n\t.long 4\n")
+    try nominals(e)
     try object_records(e)
     mut i: usize = 0
     while i < h.t.used[0] do

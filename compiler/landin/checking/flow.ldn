@@ -535,7 +535,11 @@ flow_operation: (w: table, before: edge, key: usize, discarded: bool) -> (e: edg
     if k == syntax.k_binding then
         init: usize = child(w, key, 2)
         if init <> 0 then
-            e = try flow_node(w, e, init)
+            --  Only an ill-typed declaration suppresses initializer
+            --  flow. An operand diagnostic can leave its type intact.
+            if w.meanings[key - 1].declared == 0 or w.rows[key].identity <> 0 then
+                e = try flow_node(w, e, init)
+            end if
             e.state = try write_place(w, e.state, key, e.value, init, false)
         end if
     elsif k == syntax.k_destructuring_binding then
@@ -634,14 +638,6 @@ flow_operation: (w: table, before: edge, key: usize, discarded: bool) -> (e: edg
             e.state = 0
         end if
     elsif k == syntax.k_name_reference or k == syntax.k_member_selection or k == syntax.k_element_index then
-        --  Reading a whole fixed-array alias would make a copy.
-        --  Indexing and lending locate its storage directly.
-        if k == syntax.k_name_reference and not w.rows[key].discarded and w.rows[w.rows[key].typed].kind == fixed_array and e.quiet == 0 then
-            binding := place_root(w, key)
-            if binding <> 0 and w.store.items[binding - 1].kind == syntax.k_match_binding then
-                try flow_report(w, 304, key, binding, false)
-            end if
-        end if
         e = try locate(w, e, key)
         e = try flow_read(w, e, key)
     elsif k == syntax.k_address_of or k == syntax.k_half_open_slice or k == syntax.k_inclusive_slice then

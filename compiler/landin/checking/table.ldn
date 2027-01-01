@@ -36,6 +36,7 @@ public row: type = struct
     lent: usize
     readonly_view: usize
     reached: usize
+    assembly_named: bool
     initializer: usize
     target_reason: u64
     target_order_id: usize
@@ -371,6 +372,17 @@ coalesce: (w: table) -> none =
     w.count[0] = kept
 end coalesce
 
+--  At the same digits the first differing text in two instance
+--  range reports is the spelling of the required integer type.
+tie_text: (code: usize, context: issue_context) -> (text: []u8) =
+    if code == 300 and context.job <> 0 and context.actual == 0 and context.expected >= 6 and context.expected <= 17 then
+        names: [12][]u8 = ["u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "usize", "isize"]
+        text = names[usize(context.expected) - 6]
+    else
+        text = literal_context_text(context.literal_context)
+    end if
+end tie_text
+
 --  Resolve tied primary sites only at publication. The passes can
 --  still inspect or replace tentative reports by their original order.
 order_ties: (w: table) -> none =
@@ -389,8 +401,8 @@ order_ties: (w: table) -> none =
                 break
             end if
             if prior.code == issue.code then
-                first: []u8 = literal_context_text(context.literal_context)
-                second: []u8 = literal_context_text(w.contexts[j - 1].literal_context)
+                first: []u8 = tie_text(issue.code, context)
+                second: []u8 = tie_text(prior.code, w.contexts[j - 1])
                 if lenof first == 0 or lenof second == 0 or not modules.before(first, second) then
                     break
                 end if

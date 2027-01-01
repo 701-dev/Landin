@@ -113,7 +113,11 @@ prepare_errors: (b: builder, key: usize, faults: usize, discarded: bool) -> (pai
     pair = zeroed
     return when faults == 0
     pair.failure = try allocate(b, key, 0, 8)
-    b.code.slots[b.code.items[b.id - 1].slot_base + pair.failure - 1].sealed = 1
+    --  Evidence dispatch has no callable type in the instruction.
+    --  Keep the checked operation's error set with its status slot.
+    cell := b.code.items[b.id - 1].slot_base + pair.failure - 1
+    b.code.slots[cell].sealed = 1
+    b.code.slots[cell].faults = faults
     --  A discarded handler may fall through without supplying a value.
     return when discarded
     mut kind: usize = type_at(b.w, key)
