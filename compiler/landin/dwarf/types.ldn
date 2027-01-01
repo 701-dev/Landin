@@ -35,9 +35,9 @@ error_signature: (w: checking.table, fields: usize) -> (routine: usize) =
     while i <= w.count[checking.jobs] do
         job: checking.instance = w.work[i]
         if job.errors == fields and job.first == 0 then
-            --  Each instantiated concept selection owns the set
-            --  obtained by substituting its receiver.
-            return when w.work[job.parent].arity <> 0 or w.store.items[job.routine - 1].kind == syntax.k_concept_entry
+            --  A generic body substitutes the receiver for each
+            --  instance. Ordinary calls share the declared signature.
+            return when w.work[job.parent].arity <> 0
             routine = job.routine
             return
         end if
@@ -156,11 +156,7 @@ describe: (d: state, item: usize, id: usize, kind: usize, slot: usize, node: usi
             end if
             desc.shape = 0
             desc.node = node
-        elsif row.kind == checking.callable and node <> 0 then
-            --  A callback field belongs to its instantiated signature,
-            --  even when no parameter mentions the record's formals.
-            desc.node = node
-        elsif row.kind == checking.callable and kind == 16 then
+        elsif row.kind == checking.callable and node == 0 and kind == 16 then
             desc.kind = 16
             desc.shape = 0
         elsif row.kind <= 20 then

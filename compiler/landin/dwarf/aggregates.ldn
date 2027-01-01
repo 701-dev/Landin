@@ -91,9 +91,14 @@ aggregate_type: (d: state, desc: description) -> none ! syntax.no_room =
             try field_name(d.c, node, "field_", i)
         end if
         if r.arity <> 0 and d.c.h.w.rows[child].kind == checking.callable then
-            node = desc.shape
+            --  Instantiating a record substitutes its callback signatures
+            --  even when the field does not mention a type parameter.
+            callback: description = (item: desc.item, shape: child,
+                                     kind: checking.callable, node: desc.shape, slot: 0)
+            try type_ref(d.c, try intern(d, callback))
+        else
+            try type_ref(d.c, try describe(d, desc.item, child, 0, 0, node))
         end if
-        try type_ref(d.c, try describe(d, desc.item, child, 0, 0, node))
         try extent(o, try field_offset(d.c.h.w, desc.shape, i))
         inc i
     end while

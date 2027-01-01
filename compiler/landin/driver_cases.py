@@ -188,9 +188,9 @@ use: (inout state: pair, which: bool) -> (n: u32) =
     mut first := field(state.a)
     n = 0
     while which do
+        if which then first = field(state.b) end if
         second := both(state)
         n = first.val + second.val
-        first = field(state.b)
     end while
 end use
 """, 1
@@ -208,6 +208,11 @@ end use
             ('statistics-chi-squared', 'rv32', []),
             ('multiple-named-returns', 'linux-rv64', ['--debug=full']),
             ('events-close-wakes-waiter', 'linux-rv64', ['--debug=full']),
+            # A named callback and repeated erased calls share their
+            # original signatures outside a generic instantiation.
+            ('r490-generic-static-selection-descriptors', 'linux-rv64', ['--debug=full']),
+            ('r480-generic-provider-entry', 'linux-rv64', ['--debug=full']),
+            ('library-shared-log', 'linux-rv64', ['--debug=full']),
             ('benchmark-game-regex-redux', 'windows-x86-64', ['--optimize=speed', '--debug=full']),
             ('codec-cross', 'windows-arm64', ['--optimize=none', '--specialize=off'])):
         args = ['compile', library, '--target=' + target, *options, 'main.ldn', '-o', 'product']
