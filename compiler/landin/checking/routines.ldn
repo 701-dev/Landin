@@ -234,6 +234,13 @@ statements: (w: table, key: usize) -> none ! syntax.no_room | unsupported =
     end while
 end statements
 
+valueless_local: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0 or w.store.items[key - 1].kind <> syntax.k_name_reference
+    index := w.meanings[key - 1].bound
+    yes = index <> 0 and w.declarations[index - 1].sort == 10 and w.rows[declared(w, index)].kind == 3
+end valueless_local
+
 --  Slot one is the else block. Each arm can have its own declarations.
 --  A value context flows into each final expression. In its absence
 --  the first arm supplies the requirement for subsequent arms.
@@ -253,6 +260,16 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     matching: bool = kind == syntax.k_match_statement
     mut requirement: usize = owner
     if not as_statement and want == 0 and kind == syntax.k_if_statement then
+        --  Declaration inference stops at the first returning arm
+        --  when that arm supplies no value. A reached body still
+        --  checks the condition and follows both arms for flow.
+        if w.count[inferring_binding] == declaration_only then
+            first := first_answer(w, key)
+            if valueless_local(w, first) then
+                id = try expression(w, first, 0, 0)
+                return
+            end if
+        end if
         requirement = key
         family: usize = literal_family(w, key)
         if family <> 0 then
@@ -313,7 +330,8 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                 else
                     mut actual: usize = 0
                     kind: usize = w.store.items[tail - 1].kind
-                    if kind == syntax.k_call or kind == syntax.k_labeled_application or kind == syntax.k_try_expression then
+                    if kind == syntax.k_call or kind == syntax.k_labeled_application
+                      or kind == syntax.k_try_expression or valueless_local(w, tail) then
                         actual = try expression(w, tail, 0, 0)
                         return when (id == 0 or owner == key) and w.rows[tail].invalid <> 0
                     end if

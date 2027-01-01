@@ -6,6 +6,7 @@ import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/lowering
 
 public span: type = struct
     first: usize
@@ -177,3 +178,27 @@ public call: (d: debug.context, r: table, o: hosted.output, source: usize, first
     end if
     b.used[0] = start
 end call
+
+--  Classify the check at the instruction that gave rise to the edge.
+public reason_for: (v: lowering.instruction) -> (reason: usize) =
+    op: usize = v.op
+    reason = 2
+    if op == 13 and (v.payload == 12 or v.payload == 13) then
+        reason = 4
+    elsif op == 33 or (op >= 38 and op <= 40) or op == 42 or op == 43 then
+        reason = 1
+    elsif op == 7 or (op == 11 and v.extra == 0 and v.shape == 0) or op == 20 or op == 21 or op == 46 or op == 47 or op == 5 then
+        reason = 0
+    elsif op == 80 then
+        reason = 3
+    end if
+end reason_for
+
+public site_number: (h: hosted.context, source: usize, first: usize, reason: usize) -> (site: usize) =
+    site = 0
+    return when source == 0
+    site = 1 + 5 * first + reason
+    for i in usize(0)..<source - 1 do
+        site += 5 * (h.w.slots[i].text_end - h.w.slots[i].text_at + 1)
+    end for
+end site_number

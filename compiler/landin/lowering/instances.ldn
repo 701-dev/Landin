@@ -279,7 +279,7 @@ inst_walk: (w: checking.table, t: table, job: usize) -> none ! unsupported =
     end while
 end inst_walk
 
-inst_prepare: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_room | unsupported =
+inst_prepare: (w: checking.table, t: table, rooted: bool, entry: []u8) -> none ! syntax.no_room | unsupported =
     fail syntax.no_room when lenof t.witnesses <= w.count[checking.tables] or lenof t.live_jobs <= w.count[checking.jobs] or lenof t.providers < lenof w.cells
     blank: witness = zeroed
     mut i: usize = 0
@@ -313,7 +313,7 @@ inst_prepare: (w: checking.table, t: table, rooted: bool) -> none ! syntax.no_ro
             inc i
         end while
     end if
-    try root_declarations(w, t, rooted)
+    try root_declarations(w, t, rooted, entry)
     try inst_walk(w, t, 0)
     mut changed: bool = true
     while changed do

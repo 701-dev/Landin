@@ -115,14 +115,14 @@ prepares_stack: (t: lowering.table) -> (yes: bool) =
     yes = false
 end prepares_stack
 
---  A check with a prepared stack uses the selected frames to validate
---  the panic handler. It can write check reports but never a program.
+--  Both check and compile validate the panic handler with the
+--  selected frames before publishing any reports or products.
 handler_frames: type = struct
     sizes: [item_capacity]usize
     depths: [item_capacity]usize
 end handler_frames
 
-check_frames: (host: context, r: request, h: hosted.context, measured: handler_frames) -> (status: i32) ! failure =
+check_frames: (host: context, r: request, h: hosted.context, measured: handler_frames) -> none ! failure =
     temp := h.names.scratch
     temp.used[0] = 0
     fit := try stack_projection.fit_handler(h, h.w.units, r.plan, r.optimize, r.specialize,
@@ -134,7 +134,6 @@ check_frames: (host: context, r: request, h: hosted.context, measured: handler_f
         try driver_label(h.w, host.errors, fit.origin.source, fit.origin.first, fit.origin.limit)
         fail refused
     end if
-    status = try check_report(host, r, h.w, h.w.units, h.t)
 end check_frames
 
 --  Checking also visits every imported type, including the default

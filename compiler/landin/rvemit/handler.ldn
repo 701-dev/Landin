@@ -1,3 +1,4 @@
+import compiler/landin/trap_sites
 import compiler/landin/checking
 import compiler/landin/hosted
 import compiler/landin/lowering
@@ -50,14 +51,22 @@ claim_handler: (c: context) -> none ! syntax.no_room =
     claimed: []u8 = try fresh(c)
     write_reg(c, 18)
     write_reg(c, 19)
-    write_reg(c, 9)
     try binary(c, "la", "x18", try stack_label(c.h, "landin_panic_active"))
-    try raw(c, try cat(c, retry, ":"))
-    try ins(c, "lr.w.aq x19, (x18)")
-    try binary(c, "bnez", "x19", busy)
-    try ins(c, "li x19, 1")
-    try ins(c, "sc.w.rl x9, x19, (x18)")
-    try binary(c, "bnez", "x9", retry)
+    if c.level == 6 then
+        --  RV32IMC has no atomic extension. Claim the single-hart latch.
+        try ins(c, "lw x19, 0(x18)")
+        try binary(c, "bnez", "x19", busy)
+        try ins(c, "li x19, 1")
+        try ins(c, "sw x19, 0(x18)")
+    else
+        write_reg(c, 9)
+        try raw(c, try cat(c, retry, ":"))
+        try ins(c, "lr.w.aq x19, (x18)")
+        try binary(c, "bnez", "x19", busy)
+        try ins(c, "li x19, 1")
+        try ins(c, "sc.w.rl x9, x19, (x18)")
+        try binary(c, "bnez", "x9", retry)
+    end if
     try jump(c, claimed)
     try raw(c, try cat(c, busy, ":"))
     try jump(c, try hard(c))
@@ -67,15 +76,7 @@ end claim_handler
 --  Reserve five sites per byte and one more group at each end of file.
 --  A missing origin always has site zero.
 call_handler: (h: hosted.context, r: report_table, source: usize, first: usize, reason: usize) -> none ! syntax.no_room =
-    mut site: usize = 0
-    if source <> 0 then
-        site = 1 + 5 * first + reason
-        mut i: usize = 0
-        while i < source - 1 do
-            site = site + 5 * (h.w.slots[i].text_end - h.w.slots[i].text_at + 1)
-            inc i
-        end while
-    end if
+    site := trap_sites.site_number(h, source, first, reason)
     try stack_amount(h.o, "\tli x10, ", r.codes[reason])
     try stack_amount(h.o, "\tli x11, ", site)
     try hosted.append(h.o, "\tcall ")

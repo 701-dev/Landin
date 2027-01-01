@@ -238,6 +238,13 @@ n: usize = offsetof q.g
                 f"import lib\npublic main: () -> (r: i32) = {call}r = 2 end main\n",
                 {"root/lib/util.ldn": f"{helper}\npublic use: () -> none = {binding} end use\n"})
 
+    for reach, call in (("unreached", ""), ("reached", "lib.use(true) ")):
+        yield f"{reach}-local-none-arms", host(
+            f"import lib\npublic main: () -> (r: i32) = {call}r = 2 end main\n",
+            {"root/lib/util.ldn": """g: () -> none = return end g
+public use: (c: bool) -> none = x := g() y := if c then x else x end if end use
+"""})
+
     yield "reached-local-recovery", host(
         "import lib\npublic main: () -> (r: i32) = r = lib.use() end main\n",
         {"root/lib/util.ldn": """bad: atom

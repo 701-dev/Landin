@@ -20,8 +20,9 @@ import compiler/landin/driver_outputs
 import compiler/landin/stack_projection
 import core/text/scanning
 
---  Emission overwrites the used prefix before publication.
-mut assembly_bytes: [16777216]u8 = zeroed
+--  Full debug assembly can exceed 16 MiB. A unit's output belongs
+--  to the request, off the stack and outside the static image.
+output_capacity: usize = 67108864
 
 symbol_storage: type = struct
     scratch: [131072]u8
@@ -47,7 +48,7 @@ end symbols_for
 --  and link identities as emission, without running any backend passes.
 check_link: (host: context, r: request, w: checking.table, t: lowering.table) -> none ! failure =
     mut storage: symbol_storage = zeroed
-    c := try symbols_for(w, t, storage, assembly_bytes)
+    c := try symbols_for(w, t, storage, [])
     _ = try verify_entry(c, r, host.errors)
     try static_imports(c, r, host.errors)
 end check_link
@@ -72,7 +73,7 @@ verify_entry: (c: hosted.context, r: request, errors: hosted.output) -> (roots: 
     end for
 end verify_entry
 
-emit: (host: context, r: request, w: checking.table, t: lowering.table,
+emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
        units: []modules.unit, nodes: []mut optimization.node, scopes: []resolution.scope,
        options: optimization.pipeline_options, instances: []optimization.specialization,
        copies: optimization.copy_work) -> (status: i32) ! failure =
@@ -88,7 +89,7 @@ emit: (host: context, r: request, w: checking.table, t: lowering.table,
     roots := try verify_entry(c, r, host.errors)
     if not modules.same(r.mode, "check") then try static_imports(c, r, host.errors) end if
     mut stack: bool = false
-    mut homes: [32768]frames.location = zeroed
+    mut homes: [unit_slots]frames.location = zeroed
     mut layouts: [item_capacity]frames.frame = zeroed
     mut trapped: [unit_values]bool = zeroed
     mut pooled: [unit_values]bool = zeroed

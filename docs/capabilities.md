@@ -2658,16 +2658,17 @@ comparison covers aliases, malformed input, cancellation and write
 failures. The independent driver holds up to 8 MiB of source names
 and original bytes for repairs.
 
-Of the 296 assemblies, 295 are identical. The independent driver has
-fixed workspaces. Its `--identify` and `targets` outputs describe the
+The independent driver's `--identify` and `targets` outputs describe the
 bootstrap toolchain. The [installed comparison](../roadmap/inputs/backends.md#whole-toolchain-comparison-and-rollback)
-finds that the independent driver rejects all three Wasm targets and
-refuses emission for Linux RV64, RV32 and Xtensa. It can assemble and
-link the Cortex-M serial example. It requires an explicit firmware entry
-even for assembly and cannot produce Cortex-M debug information or a
-stack report. Its stack check uses the Cortex-M frame layout. Xtensa
-still checks a lower bound. On FreeBSD x86-64 the independent driver
-omits the startup CPU check above the baseline level. On Linux x86-64
+matched Ada on 469 requests per Linux host, covering all advertised
+emission levels and source debug modes.
+The driver emits assembly for Linux RV64, RV32, Cortex-M and Xtensa,
+as well as freestanding, WASI and browser Wasm modules. Firmware
+assembly accepts an optional entry. The driver has fixed workspaces.
+Programs outside the comparison still encounter refusals, including
+Xtensa code that combines a prepared stack with a panic handler.
+
+On Linux x86-64
 both drivers pass [all 1,616 runtime fixtures](../roadmap/inputs/backends.md#independent-runtime-execution)
 across 6,972 profile and CPU level combinations. That includes prepared
 stack traps, the selected panic handler and frame clearing on return.
@@ -2675,14 +2676,10 @@ Both drivers also pass [all 57 native ABI fixtures](../roadmap/inputs/backends.m
 in 246 executions with C peers. These Linux x86-64 runs cover all
 four shared fixture groups.
 
-On both Linux hosts [whole_cases.py](../compiler/landin/whole_cases.py)
-rejected the independent installation. After rollback, the rebuilt Ada
-`refine compile` reproduced the saved results for all 320 of the 469
-requests that differed. The runner packaged the four rebuilt split
-commands and verified their digests. The installed command comparisons
-on x86-64 and the language server sessions on arm64 had passed and
-did not run again. Ada remains the default. Driver parity,
-the full host and target matrix, physical boards, performance comparisons
+The [installation runner](../compiler/landin/whole_cases.py)
+checks the driver and four split commands together. It can restore a
+clean Ada build and replay a rejected request. Ada remains the default.
+The full host and target matrix, physical boards, performance comparisons
 and a gate after rollback are still required.
 
 The [command dispatcher](../roadmap/inputs/backends.md#built-in-commands-and-diagnostics)

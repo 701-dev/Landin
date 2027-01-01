@@ -8,7 +8,7 @@ import compiler/landin/optimization
 import compiler/landin/syntax
 import compiler/landin/wasm_ir
 
-emit_wasm: (host: context, r: request, w: checking.table, t: lowering.table,
+emit_wasm: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
             options: optimization.pipeline_options, instances: []optimization.specialization,
             copies: optimization.copy_work) -> (status: i32) ! failure =
     if lenof r.stack <> 0 or lenof r.build <> 0 then

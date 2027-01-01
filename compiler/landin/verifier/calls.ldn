@@ -151,6 +151,34 @@ calls_failure_test: (t: lowering.table, r: lowering.item, v: lowering.instructio
     ok = producer.inside == v.inside and (producer.op == 66 or producer.op == 67) and u128(producer.extra) == code.payload
 end calls_failure_test
 
+--  A hidden result survives the block. Only discard its success edge
+--  when the address names a whole private temporary, occurs once and
+--  no instruction can read or alias that temporary afterwards.
+public discarded_destination: (t: lowering.table, r: lowering.item, site: usize) -> (yes: bool) =
+    yes = false
+    call := t.values[r.value_base + site - 1]
+    first: usize = if call.op == 67 then 1 else 0 end if
+    return when first >= call.count or call.start > lenof t.operands or call.count > lenof t.operands - call.start
+    address := t.operands[call.start + first]
+    return when address == 0 or address > r.values
+    dest := t.values[r.value_base + address - 1]
+    return when dest.op <> 5 or dest.mode <> 1 or dest.count <> 0 or dest.base <> 0 or dest.path <> 0
+    local := dest.root
+    return when local <= parameter_slots(r) or local > r.slots or local == r.result
+    return when t.slots[r.slot_base + local - 1].declaration <> 0
+    for i in usize(1)..r.values do
+        v := t.values[r.value_base + i - 1]
+        return when i <> address and v.mode <> 0 and v.root == local
+        return when v.from_mode <> 0 and v.from_root == local
+        return when (v.op == lowering.load or v.op == lowering.store or v.op == 14 or v.op == 15) and v.payload == u128(local)
+        return when v.start > lenof t.operands or v.count > lenof t.operands - v.start
+        for j in v.start..<v.start + v.count do
+            return when (i <> site or j <> call.start + first) and t.operands[j] == address
+        end for
+    end for
+    yes = true
+end discarded_destination
+
 calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: usize, kind: usize, fails: bool, diverges: bool) -> (ok: bool) =
     ok = false
     part: lowering.block = t.blocks[r.block_base + v.inside - 1]
@@ -186,10 +214,10 @@ calls_join: (t: lowering.table, r: lowering.item, v: lowering.instruction, id: u
     return when test.count <> 1 or t.operands[test.start] <> next + 1
     branch: lowering.instruction = t.values[r.value_base + stop - 1]
     if branch.op == lowering.jump and not diverges then
-        --  No selection is needed for none or a discarded scalar.
-        --  Exactly load, test, jump proves the result has no users
-        --  (operands are block-local). Exclude hidden destinations.
-        if not calls_stored(kind) and at == id + 1 and stop == at + 2 and branch.extra == 0 then
+        --  Exactly load, test, jump leaves no use of a scalar result.
+        --  A hidden destination needs the separate whole-routine proof.
+        if at == id + 1 and stop == at + 2 and branch.extra == 0
+          and (not calls_stored(kind) or discarded_destination(t, r, id)) then
             ok = true
             return
         end if

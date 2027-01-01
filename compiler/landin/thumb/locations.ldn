@@ -231,9 +231,12 @@ local_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.
     cell: frames.location = c.plan.slots[key - 1]
     s: lowering.slot = slot(c, key)
     if not write and s.kind == 8 and s.sealed == 0 and ((s.shape <> 0 and c.plan.w.rows[s.shape].kind == checking.atoms) or hosted.saved_faults(c.h.t, c.plan.r, id) <> 0) then
-        try load_slot(c, key, val.reg)
-        try validate_atoms(c, id, s.shape, val.reg)
-        try deliver(c, id, val.reg, true)
+        --  The range checks materialize both bounds in r4. Keep the
+        --  incoming atom in r0 until it is safe to write its assigned home.
+        incoming := if val.reg == 4 then 0 else val.reg end if
+        try load_slot(c, key, incoming)
+        try validate_atoms(c, id, s.shape, incoming)
+        try deliver(c, id, incoming, true)
     elsif cell.reg >= 16 or val.reg >= 16 then
         if write then
             try vfp_move(c, s.kind, val.reg, val.offset, cell.reg, cell.offset)

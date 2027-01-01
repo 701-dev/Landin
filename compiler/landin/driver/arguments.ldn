@@ -316,8 +316,8 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             elsif identity and modules.same(key, "--target") then p.target = value
             elsif identity and modules.same(key, "--library") then r.library = value
             elsif identity then continue
-            elsif modules.same(key, "--firmware-layout") and (project or lenof tests_of > 0) then r.ram = modules.same(value, "ram")
-            elsif modules.among(key, "--keep-asm --depfile --firmware-layout")
+            elsif modules.same(key, "--firmware-layout") then r.ram = modules.same(value, "ram")
+            elsif modules.among(key, "--keep-asm --depfile")
               or modules.among(key, other_flags) or modules.among(key, other_values) then
                 continue
             elsif modules.same(key, "--check") then format_check = true
@@ -478,8 +478,8 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         return
     end if
     for key in seen[0..<count] do
-        continue when (project or lenof tests_of > 0) and modules.same(key, "--firmware-layout")
-        if modules.among(key, "--keep-asm --depfile --firmware-layout") or modules.among(key, other_flags) or modules.among(key, other_values) then
+        continue when modules.same(key, "--firmware-layout")
+        if modules.among(key, "--keep-asm --depfile") or modules.among(key, other_flags) or modules.among(key, other_values) then
             try usage(errors, "unsupported option: ", key)
         end if
     end for
@@ -544,7 +544,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             else "\n  = note: use --debug=full or --debug=none\n" end if)
         fail refused
     end if
-    if (project or lenof tests_of > 0) and not firmware_target then
+    if not firmware_target then
         for key in seen[0..<count] do
             if modules.same(key, "--firmware-layout") then
                 try usage(errors, "--firmware-layout requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
