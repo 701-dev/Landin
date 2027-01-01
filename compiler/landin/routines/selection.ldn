@@ -3,6 +3,7 @@ import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/syntax
+import compiler/landin/x86
 
 --  Allocation numbers the preserved bank first. Assembly operands use
 --  the checker's numbering and start with the argument registers.
@@ -150,7 +151,28 @@ extend: (c: context, n: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
     end if
 end extend
 
+--  Across a reload or store, keep the low word only if neither
+--  factor nor the accumulator can be overwritten.
+keeps_product: (c: context, id: usize) -> (yes: bool) =
+    yes = false
+    v := inst(c, id)
+    mut reg: usize = 0
+    if v.op == lowering.load and gp(c, id) and width(c, id) == 8 then
+        reg = c.plan.values[id - 1].reg
+    elsif v.op == lowering.store and gp(c, operand(c, id, 1)) then
+        reg = c.plan.slots[usize(v.payload) - 1].reg
+    elsif v.op == 19 and v.mode == 1 and v.path == 0 and gp(c, operand(c, id, 1)) then
+        yes = not x86.packed_part(c.allocation, id)
+        return
+    else
+        return
+    end if
+    high := c.state[13]
+    yes = reg <> c.plan.values[operand(c, high, 1) - 1].reg and reg <> c.plan.values[operand(c, high, 2) - 1].reg
+end keeps_product
+
 integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> none ! syntax.no_room =
+    return when fold_index(c, id)
     b: usize = operand(c, id, 2)
     n: usize = width(c, id)
     left: []u8 = try val(c, a)
@@ -158,15 +180,14 @@ integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> no
     dst: []u8 = try val(c, id)
     if v.op == 44 or v.op == 45 then
         c.state[10] = flag_reader(c, id, v)
-    elsif v.op == 41 and id > 1 and n == 8 and gp(c, a) and gp(c, b) then
-        prior: lowering.instruction = inst(c, id - 1)
-        if prior.op == 52 and prior.inside == v.inside then
-            x: usize = operand(c, id - 1, 1)
-            y: usize = operand(c, id - 1, 2)
-            if (a == x and b == y) or (a == y and b == x) then
-                try save(c, id, "%rax")
-                return
-            end if
+    elsif v.op == 41 and c.state[13] <> 0 and n == 8 and gp(c, a) and gp(c, b) then
+        high := c.state[13]
+        x := try val(c, operand(c, high, 1))
+        y := try val(c, operand(c, high, 2))
+        if (modules.same(left, x) and modules.same(right, y)) or (modules.same(left, y) and modules.same(right, x)) then
+            c.state[13] = 0
+            try save(c, id, "%rax")
+            return
         end if
     end if
     mut op: []u8 = mnemonic(v.op)
@@ -206,7 +227,7 @@ integer_binary: (c: context, id: usize, v: lowering.instruction, a: usize) -> no
             end if
         end if
         try binary(c, name, right, try join(c, left, ", ", target))
-    elsif direct and clear and modules.same(op, "add") and c.state[10] == 0 and not checked and n >= 4 and not modules.same(left, dst) and gp(c, a) and not forwarded and (right[0] == 36 or gp(c, b)) then
+    elsif direct and clear and modules.same(op, "add") and c.state[10] <= id and not checked and n >= 4 and not modules.same(left, dst) and gp(c, a) and not forwarded and (right[0] == 36 or gp(c, b)) then
         base: []u8 = try held(c, a, 8)
         mut address: []u8 = ""
         if right[0] == 36 then

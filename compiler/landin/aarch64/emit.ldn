@@ -71,14 +71,33 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
     end if
 end instruction
 
+panic_call: (c: context, source: usize, first: usize, reason: usize) -> none ! syntax.no_room =
+    r := c.reports
+    if r.handler <> 0 then
+        mut site: usize = 0
+        if source <> 0 then site = r.bases[source - 1] + 5 * first + reason end if
+        try immediate(c, "x0", r.codes[reason])
+        try immediate(c, "x1", site)
+        try unary(c, "bl", try call_target(c, r.handler))
+        try ins(c, "brk #1")
+    else
+        try trap_sites.call(c.d, r, c.h.o, source, first, reason, false)
+        --  Branch relaxation counts the call and both inline words.
+        c.state[1] = c.state[1] + 12
+    end if
+end panic_call
+
 --  Entry and exit both use the same laid-out frame. The reference
 --  profile gives every scalar definition a distinct home.
-public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize, speed: bool, depth: []mut usize, loops: []placement.loop_entry, reports: trap_sites.table) -> none ! syntax.no_room =
+public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize, speed: bool, depth: []mut usize, loops: []placement.loop_entry, reports: trap_sites.table, reaches: []mut reached) -> none ! syntax.no_room =
     h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
     early: bool = modules.same(hosted.word(h, h.w.target.system), "linux") and lenof name >= 13 and modules.same(name[0..<13], "_landin_start")
-    mut reaches: [73728]reached = zeroed
+    fail syntax.no_room when plan.r.values > lenof reaches
+    for k in usize(0)..<plan.r.values do
+        reaches[k] = zeroed
+    end for
     mut folded: [64]u8 = zeroed
     mut edges: [65536]trap_edge = zeroed
     mut state: [11]usize = zeroed
@@ -182,9 +201,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         v: lowering.instruction = inst(c, edge.id)
         try raw(c, try cat(c, try step_name(c, edge.serial), ":"))
         try debug.row(d, h.o, item, edge.id)
-        try trap_sites.call(d, reports, h.o, v.source, v.first, edge.reason, false)
-        --  Branch relaxation counts the call and both inline words.
-        state[1] = state[1] + 12
+        try panic_call(c, v.source, v.first, edge.reason)
         inc i
     end while
     h.names.scratch.used[0] = 0
@@ -193,8 +210,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         try debug.row(d, h.o, item, 0)
         try ins(c, "mov sp, x29")
         if reports.enabled then
-            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4, false)
-            state[1] = state[1] + 12
+            try panic_call(c, plan.r.source, plan.r.first, 4)
         else
             try ins(c, "brk #1")
         end if
@@ -211,5 +227,6 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
 end emit_reporting
 
 public emit: (d: debug.context, plan: frames.context, frame: frames.frame, regs: []arm64.register_state, args: []mut abi.location, item: usize, level: usize, prepares_stack: bool, serial: []mut usize, speed: bool, depth: []mut usize, loops: []placement.loop_entry) -> none ! syntax.no_room =
-    try emit_reporting(d, plan, frame, regs, args, item, level, prepares_stack, serial, speed, depth, loops, trap_sites.disabled())
+    mut reaches: [73728]reached = zeroed
+    try emit_reporting(d, plan, frame, regs, args, item, level, prepares_stack, serial, speed, depth, loops, trap_sites.disabled(), reaches)
 end emit

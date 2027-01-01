@@ -92,18 +92,34 @@ end rank_atoms
 --  failure can name a narrower set than the routine that returns it.
 public atom_codes: (c: context, routine: lowering.item, id: usize, shape: usize, codes: []mut usize)
                    -> (count: usize) ! syntax.no_room =
+    count = try checked_codes(c, routine, id, shape, codes, true)
+end atom_codes
+
+public checked_codes: (c: context, routine: lowering.item, id: usize, declared: usize, codes: []mut usize, returning: bool)
+                      -> (count: usize) ! syntax.no_room =
     w: checking.table = c.w
+    mut shape: usize = declared
     count = 0
     mut faults: usize = 0
     if shape == 0 then
-        faults = saved_faults(c.t, routine, id)
-        if faults == 0 then
-            return when id == routine.values
+        origin := saved_origin(c.t, routine, id)
+        faults = origin.faults
+        --  An indirect call records its prototype in the instruction.
+        --  Validate against that contract before propagating the code.
+        if origin.signature <> 0 then
+            key := checking.signature_node(w, origin.signature)
+            shape = checking.signature_part(w, origin.signature, checking.child(w, key, 2))
+            if shape <> 0 then faults = 0 end if
+        end if
+        if shape == 0 and faults == 0 then
+            return when not returning or id == routine.values
             after: lowering.instruction = c.t.values[routine.value_base + id]
             return when after.op <> 79 or c.t.operands[after.start] <> id
             faults = routine.faults
             return when faults == 0
         end if
+    end if
+    if faults <> 0 then
         mut cursor: usize = faults
         while cursor <> 0 do
             inc count
@@ -132,4 +148,46 @@ public atom_codes: (c: context, routine: lowering.item, id: usize, shape: usize,
         codes[j] = code
         inc i
     end while
-end atom_codes
+end checked_codes
+
+--  A recovery uses a sorted set for membership. Debug information
+--  presents a concrete signature's errors in their written order.
+--  Read a generic callee's saved rows without changing the caller view.
+public enumeration: type = struct
+    job: usize
+    written: usize
+    shape: usize
+end enumeration
+
+public enumerators: (h: context, shape: usize) -> (order: enumeration) =
+    w := h.w
+    order = (job: 0, written: shape, shape: shape)
+    row := w.rows[shape]
+    return when row.fields == 0 or row.members < 2
+    for i in usize(1)..w.count[checking.jobs] do
+        job := w.work[i]
+        continue when job.errors <> row.fields or job.inferred <> 0 or job.routine == 0
+        part := checking.child(w, job.routine, 2)
+        written := w.rows[lowering.inst_view_key(w, h.t, i, part)].identity
+        key := lowering.inst_view_key(w, h.t, i, written)
+        if w.rows[key].kind == checking.atoms and w.rows[key].members == row.members then
+            order = (job: i, written: written, shape: key)
+        end if
+        return
+    end for
+end enumerators
+
+public enumerator: (h: context, order: enumeration, n: usize) -> (decl: usize) =
+    w := h.w
+    if order.written == order.shape or w.rows[order.shape].fields <> 0 then
+        decl = checking.atom_at(w, order.shape, n)
+    else
+        mut position := n
+        if w.store.items[order.written - 1].encoded <> 0 then
+            position = 2 * n - 1
+        end if
+        part := checking.child(w, order.written, position)
+        id := w.rows[lowering.inst_view_key(w, h.t, order.job, part)].identity
+        decl = w.rows[lowering.inst_view_key(w, h.t, order.job, id)].owner
+    end if
+end enumerator

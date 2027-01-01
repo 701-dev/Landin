@@ -3,7 +3,8 @@ import compiler/landin/lowering
 --  A checked call writes zero or an error code. A separate copy saved
 --  across cleanup needs a check on reload against the original callee's
 --  error set, which may be narrower than the caller's.
-public saved_faults: (t: lowering.table, r: lowering.item, id: usize) -> (faults: usize) =
+saved_origin: (t: lowering.table, r: lowering.item, id: usize) -> (faults: usize, signature: usize) =
+    signature = 0
     faults = 0
     return when id == r.values
     after: lowering.instruction = t.values[r.value_base + id]
@@ -42,9 +43,15 @@ public saved_faults: (t: lowering.table, r: lowering.item, id: usize) -> (faults
                 faults = t.items[usize(v.payload) - 1].faults
                 return
             elsif v.op == 67 then
+                signature = usize(v.payload)
                 faults = r.faults
                 return
             end if
         end if
     end while
+end saved_origin
+
+public saved_faults: (t: lowering.table, r: lowering.item, id: usize) -> (faults: usize) =
+    origin := saved_origin(t, r, id)
+    faults = origin.faults
 end saved_faults

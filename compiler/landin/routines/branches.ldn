@@ -140,6 +140,34 @@ comparison: (c: context, id: usize, v: lowering.instruction, a: usize) -> none !
     end if
 end comparison
 
+--  Consume the comparison carry directly when its only use is
+--  adding a zero or one, or subtracting a borrow. A move keeps CF.
+increment: (c: context, id: usize, flags: []u8) -> (used: bool) ! syntax.no_room =
+    used = false
+    clear := modules.same(flags, "ae")
+    return when not clear and not modules.same(flags, "b")
+    return when id == c.plan.r.values or c.uses[id - 1] <> 1
+    sum := inst(c, id + 1)
+    here := inst(c, id)
+    return when sum.inside <> here.inside or sum.count <> 2
+    left := operand(c, id + 1, 1)
+    right := operand(c, id + 1, 2)
+    return when (left == id) == (right == id)
+    return when sum.op <> 44 and not (sum.op == 42 and sum.loose <> 0) and not (sum.op == 45 and not clear and right == id)
+    n := width(c, id + 1)
+    return when (n <> 4 and n <> 8) or not gp(c, id + 1)
+    other := if left == id then right else left end if
+    input := inst(c, other)
+    loc := c.plan.values[other - 1]
+    return when input.op == lowering.number or (loc.kind <> 1 and loc.kind <> 2)
+    dst := try val(c, id + 1)
+    try carry(c, n, try source_operand(c, other), dst)
+    op: []u8 = if clear or sum.op == 45 then "sbb" else "adc" end if
+    try binary(c, try cat(c, op, suffix(n)), if clear then "$-1" else "$0" end if, dst)
+    c.state[6] = id + 1
+    used = true
+end increment
+
 choice: (c: context, id: usize, test: usize, kind: usize) -> none ! syntax.no_room =
     n: usize = width(c, id)
     a: usize = operand(c, id, 2)
@@ -171,6 +199,7 @@ choice: (c: context, id: usize, test: usize, kind: usize) -> none ! syntax.no_ro
             if gp(c, id) then into = try held(c, id, 4) end if
             if fused then
                 if down then flags = inverse(flags) end if
+                return when try increment(c, id, flags)
                 try unary(c, try cat(c, "set", flags), "%al")
                 try binary(c, "movzbl", "%al", into)
             else

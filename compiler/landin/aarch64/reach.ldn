@@ -3,7 +3,7 @@ import compiler/landin/syntax
 
 --  An address kept in registers can survive unrelated instructions
 --  before its accesses. Scratch addresses use only the adjacent fold.
-reached: type = struct
+public reached: type = struct
     base: usize
     index: usize
     offset: usize

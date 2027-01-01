@@ -58,28 +58,27 @@ end range_check
 --  Bit casts cross register banks directly. Binary16 uses the low
 --  half of s17, which fcvt writes with the remaining bits clear.
 bit_transfer: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
-    if floating(v.kind) then
-        try load(c, a, "x9")
-        if v.op == 37 then
+    if v.op == 37 then
+        if floating(v.kind) then
+            try load(c, a, "x9")
             try ins(c, "fmov s17, w9")
             try binary(c, "fcvt", fp16(v.kind), "h17")
-        elsif v.kind == 18 then
-            try ins(c, "fmov s16, w9")
+            try fp_save(c, id, v.kind)
         else
-            try ins(c, "fmov d16, x9")
-        end if
-        try fp_save(c, id, v.kind)
-    else
-        try fp_load(c, a, fp16(source))
-        if v.op == 37 then
+            try fp_load(c, a, fp16(source))
             try binary(c, "fcvt", "h17", fp16(source))
             try ins(c, "fmov w9, s17")
-        elsif source == 18 then
-            try ins(c, "fmov w9, s16")
-        else
-            try ins(c, "fmov x9, d16")
+            try save(c, id, "x9")
         end if
-        try save(c, id, "x9")
+    elsif floating(v.kind) then
+        reg := try read(c, a, "x9", false)
+        try binary(c, "fmov", try fp_target(c, id, v.kind), try reg_view(c, reg, v.kind == 19))
+        try fp_finish(c, id, v.kind)
+    else
+        reg := try fp_operand(c, a, fp16(source))
+        dest := try target(c, id, "x9")
+        try binary(c, "fmov", try reg_view(c, dest, source == 19), reg)
+        try deliver(c, id, dest, true)
     end if
 end bit_transfer
 

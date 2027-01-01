@@ -69,6 +69,7 @@ end same_atoms
 same_shape: (c: debug.context, a: usize, left: usize, b: usize, right: usize) -> (yes: bool) =
     x: usize = lowering.inst_view_key(c.h.w, c.h.t, c.h.t.items[a - 1].job, left)
     y: usize = lowering.inst_view_key(c.h.w, c.h.t, c.h.t.items[b - 1].job, right)
+    --  Callable types keep the identity of the declared signature.
     yes = x == y
     return when yes or x == 0 or y == 0
     kind: usize = c.h.w.rows[x].kind
@@ -83,10 +84,6 @@ same_shape: (c: debug.context, a: usize, left: usize, b: usize, right: usize) ->
     elsif kind == checking.atoms then
         --  Equal member sets can come from different declarations.
         yes = same_atoms(c.h.w, x, y)
-    elsif kind == checking.callable then
-        if x == left and y == right then
-            yes = checking.agrees(c.h.w, x, y)
-        end if
     end if
 end same_shape
 
@@ -135,7 +132,12 @@ describe: (d: state, item: usize, id: usize, kind: usize, slot: usize, node: usi
         elsif row.kind == checking.fixed_array or row.kind == checking.variant_kind then
             desc.node = node
             if debug.owns_run(d.c.h.w, id) then
+                --  Module arrays own their element runs just as local
+                --  arrays do, but have no slot to distinguish them.
                 desc.slot = slot
+                if d.c.h.t.items[item - 1].datum <> 0 then
+                    desc.node = d.c.h.t.items[item - 1].declaration
+                end if
             end if
         elsif row.kind == 10 or row.kind == 15 or row.kind == checking.erased_type then
             --  Both wide integers are two u64 limbs. An erased value
@@ -183,11 +185,12 @@ end base_type
 
 atom_type: (d: state, desc: description) -> none ! syntax.no_room =
     o: hosted.output = d.c.h.o
+    order := hosted.enumerators(d.c.h, desc.shape)
     --  A type reached only through a pointer can lack program ranks.
     --  Expose the carrier in that case, never invented enumerator codes.
     mut i: usize = 1
     while i <= d.c.h.w.rows[desc.shape].members do
-        decl: usize = checking.atom_at(d.c.h.w, desc.shape, i)
+        decl: usize = hosted.enumerator(d.c.h, order, i)
         if d.c.h.names.holders[decl - 1] == 0 then
             try base_type(d.c, 8)
             return
@@ -199,7 +202,7 @@ atom_type: (d: state, desc: description) -> none ! syntax.no_room =
     try type_ref(d.c, try scalar(d, desc.item, 8))
     i = 1
     while i <= d.c.h.w.rows[desc.shape].members do
-        decl: usize = checking.atom_at(d.c.h.w, desc.shape, i)
+        decl: usize = hosted.enumerator(d.c.h, order, i)
         try u(o, 24)
         try string(o, declared(d.c, decl))
         try u(o, d.c.h.names.holders[decl - 1])
