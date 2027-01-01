@@ -52,7 +52,9 @@ expression_type: (kind: usize) -> (name: []u8) =
 end expression_type
 
 expression_name: (errors: hosted.output, kind: usize) -> none ! failure =
-    if kind >= 6 and kind <= 20 then
+    if kind == 3 then
+        try hosted.append(errors, "nothing")
+    elsif kind >= 6 and kind <= 20 then
         try hosted.append(errors, "`")
         try hosted.append(errors, expression_type(kind))
         try hosted.append(errors, "`")

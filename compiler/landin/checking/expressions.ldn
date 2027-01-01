@@ -1165,7 +1165,10 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
             return
         end if
         container: usize = child(w, key, 1)
-        base: usize = try expression(w, container, 0, key)
+        --  Selection diagnoses the base's type, even when the
+        --  inferred local it names was found to hold nothing.
+        site := if k == syntax.k_member_selection and valueless_local(w, container) then usize(0) else key end if
+        base: usize = try expression(w, container, 0, site)
         if base == 0 then
             if w.rows[container].invalid <> 0 then
                 refuse_expression(w, key)

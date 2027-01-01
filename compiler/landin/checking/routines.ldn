@@ -278,6 +278,30 @@ valueless_local: (w: table, key: usize) -> (yes: bool) =
     yes = index <> 0 and w.declarations[index - 1].sort == 10 and w.rows[declared(w, index)].kind == 3
 end valueless_local
 
+--  Synthesis asks for the first answer alone, before checking
+--  conditions and arm statements. A selected result does not name
+--  storage for inferring a whole aggregate, though a supplied
+--  context can take the same result in any arm.
+infer_answer: (w: table, first: usize, requirement: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    kind := w.store.items[first - 1].kind
+    if kind == syntax.k_name_reference and w.meanings[first - 1].bound <> 0 then
+        decl := declared(w, w.meanings[first - 1].bound)
+        if w.store.items[decl - 1].kind == syntax.k_destructured_name and aggregate(w, try binding_type(w, decl)) then
+            try report(w, 334, first, decl, false, false)
+            refuse_expression(w, first)
+            id = 0
+            return
+        end if
+    end if
+    --  The enclosing control owns the absence of a value.
+    if kind == syntax.k_call or kind == syntax.k_labeled_application
+      or kind == syntax.k_try_expression or valueless_local(w, first) then
+        id = try expression(w, first, 0, 0)
+    else
+        id = try expression(w, first, 0, requirement)
+    end if
+end infer_answer
+
 --  Slot one is the else block. Each arm can have its own declarations.
 --  A value context flows into each final expression. In its absence
 --  the first arm supplies the requirement for subsequent arms.
@@ -297,16 +321,6 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     matching: bool = kind == syntax.k_match_statement
     mut requirement: usize = owner
     if not as_statement and want == 0 and kind == syntax.k_if_statement then
-        --  Declaration inference stops at the first returning arm
-        --  when that arm supplies no value. A reached body still
-        --  checks the condition and follows both arms for flow.
-        if w.count[inferring_binding] == declaration_only then
-            first := first_answer(w, key)
-            if valueless_local(w, first) then
-                id = try expression(w, first, 0, 0)
-                return
-            end if
-        end if
         requirement = key
         family: usize = literal_family(w, key)
         if family <> 0 then
@@ -342,6 +356,21 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
     else
         inc last
     end if
+    if not as_statement and id == 0 then
+        first := first_answer(w, key)
+        if first <> 0 then
+            id = try infer_answer(w, first, requirement)
+            --  Neither an ill-typed answer nor a call returning
+            --  none lets a later arm supply the missing descriptor.
+            if id == 0 and w.rows[first].invalid <> 0 then
+                refuse_expression(w, key)
+                return
+            elsif w.rows[id].kind == 3 then
+                id = 0
+                return
+            end if
+        end if
+    end if
     mut i: usize = 2
     while i <= last do
         mut body: usize = 0
@@ -372,30 +401,9 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                         actual = try expression(w, tail, 0, 0)
                         return when (id == 0 or owner == key) and w.rows[tail].invalid <> 0
                     end if
-                    --  An inferred control takes its descriptor from the
-                    --  first value arm. A selected result is not a storage
-                    --  root for synthesizing a whole aggregate in that arm.
-                    if id == 0 and kind == syntax.k_name_reference and w.meanings[tail - 1].bound <> 0 then
-                        decl := declared(w, w.meanings[tail - 1].bound)
-                        if w.store.items[decl - 1].kind == syntax.k_destructured_name and aggregate(w, try binding_type(w, decl)) then
-                            try report(w, 334, tail, decl, false, false)
-                            refuse_expression(w, key)
-                            return
-                        end if
-                    end if
                     if w.rows[actual].kind <> 3 and (w.rows[tail].diverges == 0 or w.store.items[tail - 1].recovery <> 0) then
-                        actual = try expression(w, tail, id, requirement)
+                        _ = try expression(w, tail, id, requirement)
                         answer = answer or w.rows[tail].typed <> 0
-                        if id == 0 then
-                            --  A refused nested control ends inference here.
-                            --  No later arm can supply its missing descriptor.
-                            if actual == 0 and w.rows[tail].invalid <> 0
-                              and (kind == syntax.k_if_statement or kind == syntax.k_match_statement) then
-                                refuse_expression(w, key)
-                                return
-                            end if
-                            id = actual
-                        end if
                     end if
                 end if
             end if

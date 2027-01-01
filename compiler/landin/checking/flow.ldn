@@ -535,7 +535,11 @@ flow_operation: (w: table, before: edge, key: usize, discarded: bool) -> (e: edg
     if k == syntax.k_binding then
         init: usize = child(w, key, 2)
         if init <> 0 then
-            e = try flow_node(w, e, init)
+            --  Reset the binding even when inference failed. Its
+            --  refused initializer contributes no reads or transfers.
+            if w.rows[key].identity <> 0 or w.rows[init].invalid == 0 then
+                e = try flow_node(w, e, init)
+            end if
             e.state = try write_place(w, e.state, key, e.value, init, false)
         end if
     elsif k == syntax.k_destructuring_binding then

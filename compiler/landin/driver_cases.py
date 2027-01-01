@@ -161,16 +161,18 @@ split: () -> (x: box, y: box) =
     x = (value: 1)
     y = (value: 2)
 end split
+stop_here: () -> none = return end stop_here
 one: atom
 two: atom
 kind: type = one | two
-pick: (which: bool, k: kind) -> (n: u32) =
+pick: (which: bool, k: kind, r: u32) -> (n: u32) =
     (x: x, y: y) := split()
     first := {value}
     n = first.value
 end pick
 """
     nested = 'if which then x else y end if'
+    bad_field = 'if which then r.value else x end if'
     for name, value in (
         ('result-arm', nested),
         ('result-arm-if-if', f'if which then {nested} else y end if'),
@@ -178,6 +180,17 @@ end pick
         ('result-arm-elsif', f'if which then {nested} elsif which then x else y end if'),
         ('result-arm-match-if', f'match k one: {nested} two: y end match'),
         ('result-arm-both', f'if which then {nested} else if which then y else x end if end if'),
+        # A failed first answer ends inference before a later result name.
+        ('result-arm-bad-match', 'match k one: n.value two: x end match'),
+        ('result-arm-bad-if', bad_field),
+        ('result-arm-bad-nested', f'if which then {bad_field} else y end if'),
+        ('result-arm-bad-operator', 'if which then 1 + true else x end if'),
+        ('result-arm-none', 'if which then stop_here() else x end if'),
+        # A refused descriptor also precedes contextual checks and flow.
+        ('result-arm-condition', 'if 3 then x else y end if'),
+        ('result-arm-statement', 'if which then\n        z: bool = 3\n        x\n    else y end if'),
+        ('result-arm-return', 'if which then return else x end if'),
+        ('result-arm-read', f'if which then {nested} else n.value end if'),
     ):
         yield name, check, result_arm.format(value=value).encode(), 1
     yield 'first-consumption', check, b"""eat: (sink r: u32) -> none = _ = r end eat
