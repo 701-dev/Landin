@@ -58,6 +58,24 @@ push_field: (w: table, set: usize, tag: usize, place: usize, source: usize, site
     w.facts[at] = f
 end push_field
 
+--  Pushing a run of facts reverses their traversal order. Restore it
+--  before publishing the new prefix. Exchange only the contents so
+--  links still run to older slots and the shared tail stays untouched.
+restore_order: (w: table, first: usize) -> none =
+    mut low := first
+    mut high := w.facts[0].next
+    while low < high do
+        left := w.facts[low]
+        right := w.facts[high]
+        w.facts[low] = right
+        w.facts[low].next = left.next
+        w.facts[high] = left
+        w.facts[high].next = right.next
+        inc low
+        dec high
+    end while
+end restore_order
+
 through_view: (w: table, key: usize) -> (yes: bool) =
     k: usize = w.store.items[key - 1].kind
     yes = false
@@ -191,6 +209,7 @@ merge_facts: (w: table, a: usize, b: usize) -> (set: usize) ! syntax.no_room =
         end if
     end while
     set = common
+    first := w.facts[0].next + 1
     mut side: usize = 0
     while side < 2 do
         mut i: usize = a
@@ -208,6 +227,8 @@ merge_facts: (w: table, a: usize, b: usize) -> (set: usize) ! syntax.no_room =
         end while
         inc side
     end while
+    --  The first overlapping loan in branch order explains the lock.
+    restore_order(w, first)
 end merge_facts
 
 join_edges: (w: table, a: edge, b: edge) -> (outcome: edge) ! syntax.no_room =
@@ -221,7 +242,7 @@ end join_edges
 
 --  Loans split at ordinary fields only. An element borrows the
 --  array and a dereference borrows through its descriptor.
-loan_path: (w: table, key: usize) -> (path: usize) =
+public loan_path: (w: table, key: usize) -> (path: usize) =
     path = key
     mut i: usize = key
     while path_parent(w, i) <> 0 do

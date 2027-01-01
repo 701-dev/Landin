@@ -97,6 +97,60 @@ def source(fixture):
     return (FIXTURES / fixture / 'main.ldn').read_bytes()
 
 
+def loan_cases():
+    """Compare the complete L0315 note, including which part the live view holds."""
+    declarations = """pair: type = struct
+    a: u32
+    b: u32
+end pair
+space: type = struct
+    nested: pair
+end space
+via: type = struct
+    shared: ptr mut pair
+end via
+field: (inout value: u32) -> (p: ptr mut u32 from value) =
+    p = addr value
+end field
+both: (inout value: pair) -> (p: ptr mut u32 from value) =
+    p = addr value.b
+end both
+"""
+    for name, binding, argument in (
+            ('a-first', 'first := if which then field(state.nested.a) else field(state.nested.b) end if',
+             'both(state.nested)'),
+            ('b-first', 'first := if which then field(state.nested.b) else field(state.nested.a) end if',
+             'both(state.nested)'),
+            ('copied', 'choice := if which then field(state.nested.a) else field(state.nested.b) end if\n'
+             '    first := choice', 'both(state.nested)'),
+            # Replacing an older local forces the loan prefix to be copied.
+            ('retained', 'mut older: u32 = 0\n'
+             '    first := if which then field(state.nested.a) else field(state.nested.b) end if\n'
+             '    older += 1', 'both(state.nested)'),
+            ('enclosing', 'mut first := both(state.nested)\n'
+             '    if which then first = field(state.nested.b) end if', 'field(state.nested.b)')):
+        yield name, (declarations + f"""
+use: (inout state: space, which: bool) -> (n: u32) =
+    {binding}
+    second := {argument}
+    n = first.val + second.val
+end use
+public main: () -> (code: i32) =
+    mut state: space = zeroed
+    code = i32(use(state, true))
+end main
+""").encode()
+    yield 'descriptor', (declarations + """
+mut spare: pair = zeroed
+public main: () -> (code: i32) =
+    mut local: via = (shared: addr spare)
+    first := field(local.shared.val.a)
+    second := field(local.shared.val.b)
+    code = i32(first.val + second.val)
+end main
+""").encode()
+
+
 def cases(library_root=ROOT):
     simple = source(CONSTANT)
     trap_status = 128 + (signal.SIGTRAP if platform.machine() in ('aarch64', 'arm64') else signal.SIGILL)
@@ -254,6 +308,8 @@ end main
     yield 'unwritten', ['run', *base, 'main.ldn'], warning, trap_status
     yield 'unwritten-color', ['run', *base, '--color=always', 'main.ldn'], warning, trap_status
     yield 'positive', ['check', *base, 'main.ldn'], source('positive/r491-loop-assignment'), 0
+    for name, data in loan_cases():
+        yield 'loan-' + name, ['check', library, 'main.ldn'], data, 1
     for name in ('r491-match-extra-paren', 'r491-public-import'):
         yield name, ['check', *base, '--stage-report=stage.json', 'main.ldn'], source('negative/' + name), 1
     yield 'option', ['check', '--unknown', 'main.ldn'], simple, 2

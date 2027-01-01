@@ -88,6 +88,7 @@ reference_site: (f: fact) -> (site: usize) =
 end reference_site
 
 origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room =
+    first := w.facts[0].next + 1
     set = 0
     mut i: usize = state
     while i > 1 do
@@ -97,12 +98,14 @@ origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room 
         end if
         i = f.next
     end while
+    restore_order(w, first)
     if module_place(w, root) and carries(w, w.rows[root].identity, false, 0) then
         set = try push_fact(w, set, external_ref, 0, root, 0)
     end if
 end origins
 
 result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no_room =
+    first := w.facts[0].next + 1
     mut i: usize = refs
     set = 0
     while i > 1 do
@@ -112,6 +115,7 @@ result_origins: (w: table, refs: usize, name: usize) -> (set: usize) ! syntax.no
         end if
         i = f.next
     end while
+    restore_order(w, first)
 end result_origins
 
 held_origins: (w: table, refs: usize, state: usize, aggregate: bool) -> (set: usize) ! syntax.no_room =
@@ -197,6 +201,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
     return when state == 0 or (root == 0 and alias)
     whole: bool = not alias and path_parent(w, part) == 0
     first := w.facts[0].next + 1
+    mut prefix: usize = 1
     --  Keep the immutable suffix after the last removal or changed
     --  result field. A new local usually leaves the entire set intact.
     mut i: usize = state
@@ -220,26 +225,26 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
             mut cursor := set
             while cursor <> i do
                 prior := w.facts[cursor]
-                _ = try push_field(w, 1, prior.tag, prior.place, prior.source, prior.site, prior.field)
+                prefix = try push_field(w, prefix, prior.tag, prior.place, prior.source, prior.site, prior.field)
                 cursor = prior.next
             end while
             if keep then
-                _ = try push_field(w, 1, f.tag, f.place, f.source, f.site, 0)
+                prefix = try push_field(w, prefix, f.tag, f.place, f.source, f.site, 0)
             end if
             set = f.next
         end if
         i = f.next
     end while
-    mut k := first
-    while k <= w.facts[0].next do
-        w.facts[k].next = set
-        set = k
-        inc k
-    end while
+    if prefix > 1 then
+        w.facts[first].next = set
+        restore_order(w, first)
+        set = prefix
+    end if
     return when root == 0
     if not alias then
         set = try note_assignment(w, set, part)
     end if
+    written_first := w.facts[0].next + 1
     i = refs
     while i > 1 do
         f: fact = w.facts[i]
@@ -254,6 +259,7 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
         set = try push_field(w, set, f.tag, root, f.source, written, field)
         i = f.next
     end while
+    restore_order(w, written_first)
 end write_place
 
 --  A lent literal has no declaration. Relate its escape to the
@@ -540,6 +546,7 @@ return_origins: (w: table, e: edge, routine: usize, result: usize, site: usize) 
 end return_origins
 
 projected: (w: table, refs: usize) -> (set: usize) ! syntax.no_room =
+    first := w.facts[0].next + 1
     set = 0
     mut i: usize = refs
     while i > 1 do
@@ -549,4 +556,5 @@ projected: (w: table, refs: usize) -> (set: usize) ! syntax.no_room =
         end if
         i = f.next
     end while
+    restore_order(w, first)
 end projected

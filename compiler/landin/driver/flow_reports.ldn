@@ -277,8 +277,7 @@ explain_path: (w: checking.table, errors: hosted.output, path: usize, key: usize
             end if
         end if
     end if
-    mut actual := key
-    while w.store.items[actual - 1].kind == syntax.k_element_index do actual = checking.child(w, actual, 1) end while
+    actual := checking.loan_path(w, key)
     b := w.store.items[view - 1]
     return when w.rows[view].source == 0 or w.rows[actual].source <> w.rows[view].source
     mut fields: usize = 0
