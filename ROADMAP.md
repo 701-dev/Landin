@@ -7072,6 +7072,9 @@ including clocks and read completions. Refuse sensitive inputs by default
 and use synthetic entropy in tests. Replay with a versioned trace tied to
 build identity. Define payload controls, limits and failure diagnostics for
 incomplete recordings, divergence and unsupported external effects.
+Evaluate a fault-injecting crash-sweep I/O provider that replays power loss
+before and after mutating filesystem operations against the same provider
+boundary.
 
 Exit evidence: Replay reproduces output and a failure after the original
 inputs change. Wrong-build, truncated and divergent recordings fail at a
@@ -7137,7 +7140,9 @@ Status: planned
 Depends on: R40.10
 
 Measure clean and edited builds at several project sizes. Reuse verified
-work at the existing compiler boundaries where it pays, with invalidation
+work at the existing compiler boundaries where it pays, including
+evaluating body-only edits that reuse caller type-checking and rerun only
+affected tests, with invalidation
 for source, dependency, option, target and native tool changes. Evaluate
 mixed-tier shared-ABI builds (precompiled `speed` standard-library objects
 linked with fast-tier or fuel-bounded user code under the same
@@ -7174,7 +7179,12 @@ Depends on: R40.40
 
 Extend `refine test` with seeded generation and bounded shrinking. Report
 the seed and minimized input so a project can replay a failure and retain it
-as an ordinary test case.
+as an ordinary test case. Evaluate a shared choice-tape and replay-token
+codec with identity-locked shrinking, explicit verdict distinctions
+(separating exhaustive proofs from bounded, sampled and inconclusive runs),
+reachability checks that catch vacuous passes, fail-first mutation gates,
+and whether a small zero-allocation BFS state-space explorer over
+caller-owned buffers belongs in the same verification library.
 
 Exit evidence: A seeded run finds and shrinks a planted defect, reproduces
 it through the documented command and handles a generator that exhausts its
@@ -7187,7 +7197,9 @@ Depends on: R40.50
 
 Connect marked examples in `refine doc` and project guides to the same test
 and playground paths. Declare the profile, inputs and expected result,
-including expected diagnostics, beside the snippet.
+including expected diagnostics, beside the snippet. Evaluate lightweight
+CLI signature and guide lookup alongside `refine explain` so both humans
+and tools can query library contracts without leaving the terminal.
 
 Exit evidence: A clean build executes the examples, links them to the
 playground and rejects an example whose promised result has drifted.
