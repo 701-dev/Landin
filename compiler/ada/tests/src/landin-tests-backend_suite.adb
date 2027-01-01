@@ -38,6 +38,7 @@ with Landin.IR.Simplification;
 with Landin.IR.Testing_Support;
 with Landin.IR.Verifier;
 with Landin.Optimization;
+with Landin.Panics;
 with Landin.Provenance;
 with Landin.Resolution;
 with Landin.Source;
@@ -1526,6 +1527,8 @@ package body Landin.Tests.Backend_Suite is
          Bytes : String)
       is
          Work : Landin.Stages.Compilation := Landin.Stages.Create (Facts);
+         Panic : aliased Landin.Panics.Plan;
+         Problem : Ada.Strings.Unbounded.Unbounded_String;
          Ran : Natural;
          Assembly : Ada.Strings.Unbounded.Unbounded_String;
          Report : Landin.Build_Reports.Report;
@@ -1547,11 +1550,17 @@ package body Landin.Tests.Backend_Suite is
                   Landin.Stages.Identities (Work).all,
                   Landin.Stages.Target (Work), Options, Assembly, Report);
             when Arm64 =>
+               --  Include the hosted reporter's own emergency stack.
+               Landin.Panics.Prepare (Work, Panic, Problem);
+               Landin.Testing.Check
+                 (Item, Ada.Strings.Unbounded.Length (Problem) = 0,
+                  Ada.Strings.Unbounded.To_String (Problem));
                Landin.Backend.Arm64.Emit
                  (Landin.Stages.Code (Work).all,
                   Landin.Stages.Meanings (Work).all,
                   Landin.Stages.Identities (Work).all,
-                  Landin.Stages.Target (Work), Options, Assembly, Report);
+                  Landin.Stages.Target (Work), Options, Assembly, Report,
+                  Panic => Panic'Access);
             when RV64 =>
                Landin.Backend.RiscV.Emit
                  (Landin.Stages.Code (Work).all,
