@@ -307,6 +307,21 @@ pick: (r: u32, sink s: box) -> none =
     {body}
 end pick
 """.encode(), 1
+    for name, args in (
+        ('negative', 't: u32, x: -1.5, y: r, n: 1'),
+        ('wrapped', 't: u32, x: (-1.5), y: r, n: 1'),
+        ('repeated', 't: bool, x: r, y: r, n: 1'),
+        ('aggregate', 't: bool, x: r, y: q, n: 1'),
+        ('reordered', 't: bool, y: r, x: r, n: 1'),
+    ):
+        yield 'generic-conflict-' + name, check, f"""box: type = struct
+    value: u32
+end box
+g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
+pick: (r: u32, q: box) -> none =
+    t: bool = g4({args})
+end pick
+""".encode(), 1
     yield 'generic-place-imported', ['check', library, '--root=.', 'main.ldn'], b"""import helpers
 one: () -> (v: u32) = v = 1 end one
 pick: () -> none =
@@ -827,6 +842,39 @@ def run(exe, work, name, args, data):
     return result.returncode
 
 
+def generic_pattern_cases(refine, driver, out, library_root):
+    """The renderers describe closed patterns differently. Pin both labels."""
+    for name, call, labels in (
+        ('negative-pointer', 'gp(r, -1)', [('-1', 'ptr u32')]),
+        ('closed-after-conflict', 'g4(t: bool, x: r, y: r, n: true)',
+         [('r', 't: bool'), ('true', 'u32')]),
+    ):
+        folder = out / ('generic-pattern-' + name)
+        folder.mkdir()
+        source = f"""g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
+gp: (t: type, x: t, p: ptr u32) -> (n: u32) = n = 1 end gp
+pick: (r: u32) -> none =
+    t: bool = {call}
+end pick
+""".encode()
+        args = ['check', f'--library={library_root}', '--diagnostics=json', 'main.ldn']
+        expected = []
+        for value, related in labels:
+            start = source.index(value.encode(), source.index(call.encode()))
+            other = source.rindex(related.encode()) if related == 't: bool' else source.index(related.encode())
+            expected.append(('L0340', [(True, start, start + len(value)),
+                                       (False, other, other + len(related))]))
+        for label, exe in (('ada', refine), ('landin', driver)):
+            work = folder / label
+            status = run(exe, work, name, args, source)
+            reports = map(json.loads, (work / 'stderr').read_bytes().splitlines())
+            actual = [(item['code'], [(span['primary'], span['first_byte'], span['last_byte'])
+                                      for span in item['labels']]) for item in reports]
+            if status != 1 or actual != expected:
+                raise AssertionError((name, label, status, actual, expected))
+    print('2 paired generic pattern codes and spans matched', flush=True)
+
+
 def array_member_cases(refine, driver, out, library_root):
     """Pin the diagnostic and both spans. The two renderers differ on lenof advice."""
     for field in ('len', 'zz'):
@@ -912,6 +960,7 @@ def compare(refine, driver, out, library_root=ROOT):
         except (AssertionError, OSError, subprocess.SubprocessError) as problem:
             print(name, problem, flush=True)
             failures.append(name)
+    generic_pattern_cases(refine, driver, out, library_root)
     array_member_cases(refine, driver, out, library_root)
     print(f'{count} paired driver cases matched', flush=True)
     if failures:

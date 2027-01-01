@@ -276,11 +276,26 @@ pattern_failure: (w: table, env: instance, part: usize, p: usize, want: usize, e
     return when kind == syntax.k_text_literal or kind == syntax.k_raw_literal
     --  Lending an array to a slice uses ordinary argument diagnostics.
     return when w.rows[want].kind == slice and (w.rows[part].lent <> 0 or w.rows[w.rows[part].typed].kind == fixed_array or kind == syntax.k_array_literal)
+    pattern := child(w, p, 1)
+    at := lookup(w, env, pattern)
+    conflict := at <> 0 and explicit <> 0
+    --  contextual points at the operand of a negated literal.
+    mut primary := part
+    if kind == syntax.k_negation and (literal(w, part) or w.store.items[child(w, part, 1) - 1].kind == syntax.k_float_literal) then
+        primary = child(w, part, 1)
+    end if
     mut i := w.count[0]
     while i > 0 do
         dec i
         context := w.contexts[i]
-        continue when w.issues[i].code <> 301 or context.primary <> part or context.secondary <> p
+        mut actual := context.actual
+        if w.issues[i].code == 334 and conflict and kind == syntax.k_name_reference then
+            --  A struct used as a scalar points back to its declaration.
+            continue when context.primary <> part or context.secondary <> declared(w, w.meanings[part - 1].bound)
+            actual = u64(w.rows[w.rows[part].typed].kind)
+        else
+            continue when w.issues[i].code <> 301 or context.primary <> primary or context.secondary <> p
+        end if
         continue when context.job <> 0 and context.job <> w.count[active_view]
         dec w.count[0]
         while i < w.count[0] do
@@ -288,10 +303,13 @@ pattern_failure: (w: table, env: instance, part: usize, p: usize, want: usize, e
             w.contexts[i] = w.contexts[i + 1]
             inc i
         end while
-        pattern := child(w, p, 1)
-        at := lookup(w, env, pattern)
-        if at <> 0 and explicit <> 0 then
-            try report_values(w, 340, part, w.cells[at].site, false, false, context.actual, u64(at))
+        if conflict then
+            --  Each explicit formal has one deciding cell per call. Keep
+            --  its first conflict, even when later arguments also fail.
+            for j in usize(0)..<w.count[0] do
+                return when w.issues[j].code == 340 and w.contexts[j].expected == u64(at) and w.contexts[j].secondary == w.cells[at].site
+            end for
+            try report_values(w, 340, part, w.cells[at].site, false, false, actual, u64(at))
         else
             mut related := pattern
             if w.store.items[pattern - 1].kind == syntax.k_array_type then
@@ -302,6 +320,14 @@ pattern_failure: (w: table, env: instance, part: usize, p: usize, want: usize, e
         return
     end while
 end pattern_failure
+
+labeled_argument: (w: table, key: usize, pos: usize) -> (arg: usize) =
+    for j in usize(2)..w.store.items[key - 1].slots do
+        arg = child(w, key, j)
+        return when w.meanings[arg - 1].role == 1 and w.meanings[arg - 1].position == pos
+    end for
+    arg = 0
+end labeled_argument
 
 generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
@@ -352,8 +378,15 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
     while phase < 4 do
         i = 2
         mut n: usize = 0
-        while i <= w.store.items[key - 1].slots do
-            arg: usize = child(w, key, i)
+        --  Validate explicit bindings in parameter order, regardless
+        --  of label order. An omitted caller parameter has no argument.
+        ordered := phase == 2 and explicit <> 0
+        while (ordered and runtime_part(w, routine, i - 1) <> 0) or (not ordered and i <= w.store.items[key - 1].slots) do
+            arg := if ordered then labeled_argument(w, key, i - 1) else child(w, key, i) end if
+            if arg == 0 then
+                inc i
+                continue
+            end if
             mut part: usize = arg
             mut pos: usize = written_position(w, routine, i - 1, 1)
             if labeled then
@@ -454,15 +487,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
     mut param: usize = runtime_part(w, routine, pos)
     while param <> 0 do
         if w.store.items[param - 1].site <> 0 then
-            mut j: usize = 2
-            while labeled and j <= w.store.items[key - 1].slots do
-                raw: usize = child(w, key, j)
-                if w.meanings[raw - 1].role == 1 and w.meanings[raw - 1].position == pos then
-                    break
-                end if
-                inc j
-            end while
-            if not labeled or j > w.store.items[key - 1].slots then
+            if not labeled or labeled_argument(w, key, pos) == 0 then
                 shape: usize = try substitute(w, env, child(w, param, 1))
                 try note_caller_fill(w, key, param, shape)
             end if
@@ -520,16 +545,8 @@ check_labels_at_call: (w: table, env: instance, key: usize) -> (explicit: usize)
     end while
     i = 1
     while runtime_part(w, env.routine, i) <> 0 do
-        mut j: usize = 2
-        while j <= w.store.items[key - 1].slots do
-            arg: usize = child(w, key, j)
-            if w.meanings[arg - 1].role == 1 and w.meanings[arg - 1].position == i then
-                break
-            end if
-            inc j
-        end while
         formal: usize = runtime_part(w, env.routine, i)
-        if j > w.store.items[key - 1].slots and w.store.items[formal - 1].site == 0 then
+        if labeled_argument(w, key, i) == 0 and w.store.items[formal - 1].site == 0 then
             try report(w, 327, key, formal, false, false)
             return
         end if
