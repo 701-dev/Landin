@@ -190,10 +190,63 @@ n: usize = offsetof q.g
             f"import lib\n{public}main: () -> (r: i32) = r = {call} end main\n",
             {"root/lib/util.ldn": lib + extra})
     for name, binding in (("typed", "x: i32 = true"), ("inferred", "x := 1"),
-                          ("invalid", "x := true + 1"), ("bound", "x: [1/0]i32")):
+                          ("invalid", "x := true + 1"), ("bound", "x: [1/0]i32"),
+                          ("chain", "x := 1 y := x + 2")):
         yield "unreached-local-" + name, host(
             "import lib\npublic main: () -> (r: i32) = r = 2 end main\n",
             {"root/lib/util.ldn": f"public unused: () -> none = {binding} end unused\n"})
+
+    for name, binding, helper in (
+        ("divide", "x := 1 / 0", ""),
+        ("remainder", "x := 1 % 0", ""),
+        ("typed-divide", "x: i32 = 1 / 0", ""),
+        ("conversion", "x := u8(300)", ""),
+        ("conversion-chain", "x := u8(3) y := x + true", ""),
+        ("bad-conversion-chain", "x := u8(300) y := x + true", ""),
+        ("call-argument", "x := g(true)", "g: (a: i32) -> (r: i32) = r = a end g"),
+        ("call-chain", "x := g(true) y := x + true", "g: (a: i32) -> (r: i32) = r = a end g"),
+        ("call-result", "x := g(1)", "g: (a: i32) -> (r: i32) = r = true end g"),
+        ("generic-call", "x := identity(3)",
+         "identity: (t: type, x: t) -> (r: t) = r = x end identity"),
+        ("generic-body", "x := identity(3)",
+         "identity: (t: type, x: t) -> (r: t) = r = true end identity"),
+        ("generic-deduction", "x := f()", "f: (t: type) -> (r: t) = r = zeroed end f"),
+        ("traversal", "for i in usize(0)..<3 do y := i + true end for", ""),
+        ("traversal-result", "for i in usize(0)..<3 do y := i + 1 end for", ""),
+        ("recovery", "x := get() else 3",
+         "bad: atom\nget: () -> (r: i32) ! bad = fail bad end get"),
+    ):
+        yield "unreached-local-" + name, host(
+            "import lib\npublic main: () -> (r: i32) = r = 2 end main\n",
+            {"root/lib/util.ldn": f"{helper}\npublic unused: () -> none = {binding} end unused\n"})
+    for name, binding in (("divide", "x := 1 / 0"), ("remainder", "x := 1 % 0"),
+                          ("typed-divide", "x: i32 = 1 / 0")):
+        yield "reached-local-" + name, host(
+            "import lib\npublic main: () -> (r: i32) = lib.use() r = 2 end main\n",
+            {"root/lib/util.ldn": f"public use: () -> none = {binding} end use\n"})
+
+    for name, binding, helper in (
+        ("none", "x := g()", "g: () -> none = return end g"),
+        ("none-chain", "x := g() y := x", "g: () -> none = return end g"),
+        ("array-none", "x := [g()]", "g: () -> none = return end g"),
+        ("array-none-chain", "x := g() y := [x]", "g: () -> none = return end g"),
+        ("none-argument", "x := g(1)", "g: (a: i32) -> none = return end g"),
+        ("none-generic", "x := g(3)", "g: (t: type, v: t) -> none = return end g"),
+    ):
+        for reach, call in (("unreached", ""), ("reached", "lib.use() ")):
+            yield f"{reach}-local-{name}", host(
+                f"import lib\npublic main: () -> (r: i32) = {call}r = 2 end main\n",
+                {"root/lib/util.ldn": f"{helper}\npublic use: () -> none = {binding} end use\n"})
+
+    yield "reached-local-recovery", host(
+        "import lib\npublic main: () -> (r: i32) = r = lib.use() end main\n",
+        {"root/lib/util.ldn": """bad: atom
+get: () -> (n: i32) ! bad = fail bad end get
+public use: () -> (r: i32) =
+    x := get() else 3
+    r = x
+end use
+"""})
 
     # An unused routine can be skipped. An unused module value cannot.
     main = "public main: () -> (r: i32) = r = 2 end main\n"

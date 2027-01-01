@@ -222,22 +222,24 @@ select_entry: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupport
         --  this concrete witness as the receiver's full dispatch table.
         try erasable(w, w.evidence[selected], 0, 0, 0, 0)
     end if
-    try record_call(w, head, 0, selected, slot, position, forward)
-    mut dispatch: selection = w.selections[w.count[calls]]
-    dispatch.dynamic = dynamic
-    --  Even an infallible entry has a signature for flow checking.
-    --  Its result sources belong to the concept, before flattening
-    --  inherited entries into the receiver's dispatch table.
-    dispatch.related = operation
-    w.selections[w.count[calls]] = dispatch
-    faults: usize = child(w, operation, 2)
-    if faults <> 0 then
-        try signature_call(w, key, operation, try substitute(w, env, faults))
-        --  Keep the operation for substitution. A constrained or
-        --  erased call diagnoses the selected provider's signature.
-        mut edge: selection = w.selections[w.count[calls]]
-        edge.related = blame
-        w.selections[w.count[calls]] = edge
+    if w.count[inferring_binding] <> declaration_only then
+        try record_call(w, head, 0, selected, slot, position, forward)
+        mut dispatch: selection = w.selections[w.count[calls]]
+        dispatch.dynamic = dynamic
+        --  Even an infallible entry has a signature for flow checking.
+        --  Its result sources belong to the concept, before flattening
+        --  inherited entries into the receiver's dispatch table.
+        dispatch.related = operation
+        w.selections[w.count[calls]] = dispatch
+        faults: usize = child(w, operation, 2)
+        if faults <> 0 then
+            try signature_call(w, key, operation, try substitute(w, env, faults))
+            --  Keep the operation for substitution. A constrained or
+            --  erased call diagnoses the selected provider's signature.
+            mut edge: selection = w.selections[w.count[calls]]
+            edge.related = blame
+            w.selections[w.count[calls]] = edge
+        end if
     end if
     mut unknown: bool = false
     item: syntax.node = node(w, key)
@@ -370,7 +372,9 @@ erase: (w: table, key: usize, want: usize) -> (id: usize) ! syntax.no_room | uns
     end if
     c: conformance = w.evidence[found]
     try erasable(w, c, key, written, p, 0)
-    try record_call(w, key, 0, found, 0, 0, 0)
+    if w.count[inferring_binding] <> declaration_only then
+        try record_call(w, key, 0, found, 0, 0, 0)
+    end if
     mut r: row = w.rows[key]
     r.kind = erased_type
     r.inferred_erasure = want == 0

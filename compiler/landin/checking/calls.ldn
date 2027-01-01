@@ -590,16 +590,20 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             return
         end if
         matched: bool = try arguments(w, key, target)
-        if w.store.items[signature_node(w, target) - 1].kind == syntax.k_function_declaration then
-            mut env: instance = zeroed
-            env.routine = target
-            --  A provider can first become live while the worklist is
-            --  running, after the initial walk over entry declarations.
-            reach(w, target)
-            job: usize = try enqueue(w, env, key)
-            try record_call(w, key, job, 0, 0, 0, 0)
-        else
-            try indirect_call(w, key, target)
+        --  An unreached declaration needs only the argument checks and
+        --  written result. It has no caller for a call or recovery edge.
+        if w.count[inferring_binding] <> declaration_only then
+            if w.store.items[signature_node(w, target) - 1].kind == syntax.k_function_declaration then
+                mut env: instance = zeroed
+                env.routine = target
+                --  A provider can first become live while the worklist is
+                --  running, after the initial walk over entry declarations.
+                reach(w, target)
+                job: usize = try enqueue(w, env, key)
+                try record_call(w, key, job, 0, 0, 0, 0)
+            else
+                try indirect_call(w, key, target)
+            end if
         end if
         --  Error propagation still depends on the called signature.
         results: usize = child(w, signature_node(w, target), 1)
@@ -610,7 +614,9 @@ application: (w: table, key: usize) -> (id: usize) ! syntax.no_room | unsupporte
             r.diverges = 1
         end if
         w.rows[key] = r
-        return when not matched or r.diverges <> 0
+        --  A bad argument does not erase the declared result type
+        --  needed by subsequent declarations.
+        return when (not matched and w.count[inferring_binding] <> declaration_only) or r.diverges <> 0
         if results == 0 then
             id = scalar_type(w, key, 3)
         elsif w.store.items[results - 1].slots == 1 then

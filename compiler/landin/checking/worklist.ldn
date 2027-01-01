@@ -356,6 +356,7 @@ end earlier_arm
 
 close: (w: table) -> none ! syntax.no_room | unsupported =
     mut next: usize = 1
+    mut inferred: bool = false
     while true do
         while next <= w.count[jobs] do
             if w.work[next].done == 0 then
@@ -412,6 +413,13 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             edge.pending = 0
             w.selections[recursive] = edge
         else
+            --  Wait for providers and recoveries to settle reachability.
+            --  A remaining declaration can itself demand an instance.
+            if not inferred then
+                inferred = true
+                try infer_unreached(w)
+                continue when next <= w.count[jobs]
+            end if
             if pending <> 0 then
                 site: usize = blocked_call(w, pending, pending)
                 fail unsupported when site == 0
@@ -500,7 +508,7 @@ check_effect: (w: table, s: selection) -> none ! syntax.no_room =
 end check_effect
 
 schedule: (w: table, routine: usize) -> none ! syntax.no_room | unsupported =
-    return when template(w, routine)
+    return when w.count[inferring_binding] == declaration_only or template(w, routine)
     faults := child(w, routine, 2)
     return when faults <> 0 and w.rows[w.rows[faults].identity].kind == pointer
     reach(w, routine)

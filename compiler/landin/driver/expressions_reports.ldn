@@ -301,13 +301,7 @@ end expression_shape
 expression_instance: (w: checking.table, job: usize, errors: hosted.output) -> none ! failure =
     return when job == 0
     task := w.work[job]
-    mut site: usize = 0
-    for i in usize(1)..w.count[checking.calls] do
-        if w.selections[i].target == job then
-            site = w.selections[i].site
-            break
-        end if
-    end for
+    site := task.call_site
     return when site == 0
     snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, w.rows[site].source)
     loc := try sources.position(snap, w.store.items[site - 1].first)

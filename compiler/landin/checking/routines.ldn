@@ -789,6 +789,48 @@ data_name: (name: []u8, hosted: bool) -> (valid: bool) =
     valid = not modules.among(name, "__addsf3 __subsf3 __mulsf3 __divsf3 __adddf3 __subdf3 __muldf3 __divdf3 __eqsf2 __nesf2 __ltsf2 __lesf2 __gtsf2 __gesf2 __eqdf2 __nedf2 __ltdf2 __ledf2 __gtdf2 __gedf2 __extendsfdf2 __truncdfsf2 __floatsisf __floatunsisf __floatdisf __floatundisf __floatsidf __floatunsidf __floatdidf __floatundidf __divdi3 __udivdi3 __moddi3 __umoddi3")
 end data_name
 
+--  Match and recovery names wait for their owner's view. A later
+--  inferred local can depend on one through an earlier binding, or
+--  lack its input because that binding already failed inference.
+awaits_context: (w: table, key: usize) -> (yes: bool) =
+    yes = false
+    return when key == 0
+    index := w.meanings[key - 1].bound
+    if index <> 0 then
+        sort := w.declarations[index - 1].sort
+        if sort == 10 or sort == 11 or sort == 13 then
+            binding := w.rows[declared(w, index)]
+            yes = binding.identity == 0
+            return when yes
+        end if
+    end if
+    for i in usize(0)..<w.store.items[key - 1].slots do
+        yes = awaits_context(w, child(w, key, i + 1))
+        return when yes
+    end for
+end awaits_context
+
+--  Infer declarations still outside the closed call graph. Their
+--  initializers need types, but no operand walk or new executable
+--  edges. A traversal header supplies both its element and its index.
+infer_unreached: (w: table) -> none ! syntax.no_room | unsupported =
+    w.count[inferring_binding] = declaration_only
+    for i in usize(1)..lenof w.declarations do
+        continue when w.declarations[i - 1].sort <> 10
+        key := declared(w, i)
+        continue when w.rows[key].reached <> 0 or w.store.items[key - 1].kind <> syntax.k_binding
+        continue when child(w, key, 1) <> 0
+        owner := traversal_owner(w, key)
+        if owner <> 0 then
+            continue when awaits_context(w, child(w, owner, 1)) or awaits_context(w, child(w, owner, 2))
+        else
+            continue when awaits_context(w, child(w, key, 2))
+        end if
+        _ = try binding_type(w, key)
+    end for
+    w.count[inferring_binding] = 0
+end infer_unreached
+
 public program: (w: table, files: usize, owners: []modules.file, layout_assertions: bool) -> none ! syntax.no_room | unsupported =
     try declarations(w, files)
     roots(w, owners)
@@ -841,14 +883,14 @@ public program: (w: table, files: usize, owners: []modules.file, layout_assertio
         order_ties(w)
         return
     end if
-    --  Visit written local types even in an unchecked body. Inferring
-    --  a local from its initializer belongs to the enclosing routine:
-    --  calls and recovery arms need that routine's active view.
+    --  Leave reached locals to the routine's active view. The template
+    --  walk above also marks locals that exist only in an instance.
     while i <= lenof w.declarations do
         sort: usize = w.declarations[i - 1].sort
         if sort == 4 or sort == 10 then
             key: usize = declared(w, i)
-            if w.declarations[i - 1].traversal == 0 and w.store.items[key - 1].kind == syntax.k_binding and (sort == 4 or (w.rows[key].reached == 0 and child(w, key, 1) <> 0)) then
+            if w.declarations[i - 1].traversal == 0 and w.store.items[key - 1].kind == syntax.k_binding
+              and (sort == 4 or (w.rows[key].reached == 0 and child(w, key, 1) <> 0)) then
                 _ = try binding_type(w, key)
             end if
         end if

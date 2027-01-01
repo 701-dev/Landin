@@ -3842,3 +3842,218 @@ private representation checks, resource limits and harness failures.
 The comparison runs manually. The [fixture runs](#shared-fixtures-with-the-independent-driver)
 and [installed command comparisons](#svd-generation-and-installed-commands)
 exercise separate public interfaces.
+
+## Whole-toolchain comparison and rollback
+
+Use the [installation runner](../../compiler/landin/whole_cases.py)
+in a clean checkout in the pinned Linux shell. Give it a new directory
+on executable storage. The dynamic build lets the packaging script
+use the host's loader. These archives belong to the comparison host.
+Keep the whole directory, including the rejected installation.
+
+```sh
+export LANDIN_BUILD_MODE=release LANDIN_LINK=dynamic
+./scripts/dev-build.sh
+refine="$PWD/compiler/ada/build/$LANDIN_BUILD_TAG/release/bin/refine"
+out=$(mktemp -d)
+python3 compiler/landin/whole_cases.py --refine "$refine" "$out/pairs"
+```
+
+The test uses a private `current` link. It first selects a verified Ada
+installation. It builds the Landin driver and all four commands with
+that checkout's Ada compiler and verifies their separate installation.
+Each directory holds the archive and `installation.json`. Both versions
+report the same bootstrap digest for command compatibility. Use the
+Ada build's `source-manifest.txt`, the Landin sources digest and the five
+executable hashes to distinguish the builds.
+
+One link replacement selects the other installation, including the
+library, citations and split commands. The comparison checks the target
+list against Ada and the [manifest targets](../../scripts/emit_manifest.py).
+It compiles [an arithmetic program](../../compiler/tests/fixtures/runtime/add-exits-with-its-sum/main.ldn)
+at every listed emission level with all nine optimization and
+specialization pairs. Each level with source debugging gets one more
+request. A separate Cortex-M program names its firmware entry and
+branches on a global on all four levels. Its multiple jump destinations
+exercise the label table during Thumb branch shortening. The
+[`binary-trees` benchmark](../../compiler/tests/fixtures/runtime/benchmark-game-binary-trees/main.ldn)
+adds a larger import graph at all three optimization settings for both
+Linux targets with automatic specialization. The working directory and
+source spellings stay fixed between runs. Under
+`matrix/TARGET/LEVEL/PROFILE` the arguments, source, status, streams,
+product and sidecars let a reader inspect each difference.
+`matrix/results.json` indexes the files by digest. A refusal where Ada
+emits counts as a difference.
+
+A third build forces all interned names into one chain and all local
+value numbers into one bucket. The [scanner](../../core/text/scanning)
+assigns identities in insertion order. [Local numbering](../../compiler/landin/optimization/numbering.ldn)
+checks the instruction before reusing a value. Moving unrelated entries
+into the same chain must preserve both results. The control also puts
+all [AArch64 labels](../../compiler/landin/aarch64/branches.ldn) in one
+chain and starts every [Thumb label](../../compiler/landin/thumb/branches.ldn)
+at slot zero, preserving the full linear probe range. It records all
+four edits to a private copy and the changed executable digest.
+The independent driver refuses the RISC-V and Xtensa requests before
+their branch tables can run.
+
+`matrix/differences.json` lists disagreements with Ada.
+`matrix/collision-changes.json` separately lists changes to Landin
+status, streams or products under forced collisions, even where Ada
+already differs. After rollback, any such change fails the control.
+The cross-host comparison checks it again from the saved products.
+
+The native checks use the same six fixtures with each installation,
+including C calls in both directions, a nonreturning C peer and a
+negative report. The fixture prefix takes a byte-checked copy of each
+driver and links its library to the fixture checkout. A separate physical
+copy would add L0016 to `auxiliary-from-c` when the checkout also supplies
+a root. GDB runs the installed driver on the stack-switch workload.
+Linux x86-64 also runs the
+[installed command comparisons](#svd-generation-and-installed-commands)
+and arm64 replays the language server sessions. The performance directory
+retains the size, instruction and board cycle baselines, noise studies,
+workload and runner definitions, records and scaling checks. Copying
+them preserves the reference. Only the [measurement lanes](../../docs/measurement.md)
+can establish a performance result.
+
+The runner restores Ada even if a comparison raises. After a difference
+it builds Ada again with a fresh build tag, checks the relocated package
+and selects that whole installation. It replays every differing target
+request through the rebuilt `refine compile` against the saved Ada
+result and repeats the native checks. The runner packages the four rebuilt
+split commands and verifies their digests. Installed command comparisons run
+again only if they failed on the candidate.
+`rollback/repeated.json` records the successful compiler replays. The candidate
+still exits the comparison with status 1. A traceback means the run
+stopped before it established its verdict.
+
+Compare two retained runs from different Linux hosts with the same
+sources and compiler mode. This checks both compilers and the collision
+control separately. It includes refusals and omits the debug requests
+whose products contain the absolute working directory.
+
+```sh
+python3 compiler/landin/whole_cases.py compare-hosts "$x86/pairs" "$arm/pairs"
+```
+
+### Where the installed comparison stops
+
+Keep Ada selected. Both installations report the same targets, including
+ones that the independent driver cannot compile. The table covers the
+427 arithmetic requests on both Linux hosts. An equal pair has the
+same status, streams and complete output tree.
+
+| Target | Equal | Different output | Refused by Landin |
+|---|---:|---:|---:|
+| Linux x86-64 | 45 | 5 | 0 |
+| Linux arm64 | 36 | 4 | 0 |
+| Darwin arm64 | 14 | 6 | 0 |
+| FreeBSD x86-64 | 6 | 44 | 0 |
+| FreeBSD arm64 | 12 | 8 | 0 |
+| Windows x86-64 | 0 | 50 | 0 |
+| Windows arm64 | 0 | 20 | 0 |
+| Linux RV64 | 0 | 0 | 60 |
+| Cortex-M | 0 | 0 | 40 |
+| RV32 | 0 | 0 | 30 |
+| Xtensa | 0 | 0 | 20 |
+| wasm32 | 0 | 0 | 9 |
+| wasm32-wasi | 0 | 0 | 9 |
+| wasm32-browser | 0 | 0 | 9 |
+
+The [argument reader](../../compiler/landin/driver/arguments.ldn)
+rejects the three Wasm targets. The
+[driver pipeline](../../compiler/landin/driver/pipeline.ldn) refuses
+Linux RV64, RV32 and Xtensa emission. Cortex-M requires a firmware
+entry even to write assembly. Ada accepts the arithmetic input without
+one. The three microcontroller targets reject the listed `lines` debug
+mode earlier, at option checking. On Cortex-M the suggested `full`
+also fails with a valid firmware entry (SR-5170).
+
+The [startup selection](../../compiler/landin/driver/front.ldn) loads
+Linux or Windows support. On FreeBSD x86-64 above v1 the independent
+driver omits Ada's call to `_landin_host_check_level` and the routine
+itself. Even the optimized program that simply returns 42 differs.
+FreeBSD debug output also lacks Ada's libc entry and CPU support
+files and uses different scope labels.
+
+Without a panic handler the [emitter](../../compiler/landin/driver/emission.ldn)
+enables trap reporting only on Linux. For unoptimized arithmetic on
+Darwin and FreeBSD, and even in optimized Windows startup code, Landin
+branches to a local trap or emits `ud2` where Ada records the source
+location and calls the reporter. This can change the observable result
+of a trap. In Linux DWARF and Windows CodeView records, Landin names
+the checkout where Ada uses `/landin-library`. The x86-64 line directives
+also differ in placement around startup labels. The source maps reflect
+the file tables and assembly digests.
+
+With an explicit entry, all 36 Cortex-M assemblies matched. All six
+`binary-trees` assemblies differed. For example, the
+[Landin emitter](../../compiler/landin/hosted/atoms.ldn) assigns dense
+ranks to the atoms in the lowered program. An arm64 error test compares
+against 4 where Ada uses 16. At `speed`, five divisions by ten on each
+architecture use `udiv` or `divq` in Landin. Ada uses the high half of
+a multiply followed by a shift. At `size`, the arm64 output has three
+fewer comparison and boolean materialization sequences and three more
+pairs of branches.
+
+With the earlier debug bootstrap the size runner for `binary-trees`
+alone found the same arm64 `.text` size at `none`, 24 bytes less with
+Landin at `size` and 32 more at `speed`, across all 36 level and
+specialization combinations. All
+36 image digests differed. On x86-64 the differences in `.text` were
+zero, five bytes less and 64 bytes less respectively. All 45 image
+digests differed. On each host the six baseline-level images with
+automatic specialization printed the expected output at depth ten.
+
+The release builds used the recipe above, including the branching
+firmware and all four collision controls. On each host the forced
+collisions changed none of the 469 results.
+Of these, 177 were refusals. Only the six `binary-trees` requests
+exercised the imported library graph.
+The 429 non-debug requests agreed across hosts for each of the three
+builds. Both performance inventories matched. The Ada and Landin
+drivers and the clean Ada rebuild each passed 78 fixture checks on
+arm64 and 82 on x86-64. All six passed the GDB switch checks at
+`none-off`, `size-auto` and `size-all`. The two language servers matched
+on 59 sessions and 29 channel exchanges on each host.
+
+On Linux x86-64 the installed comparisons passed 138 SVD pairs, 161
+driver cases, 229 installed and contributed command pairs, 743 formatting
+pairs, 89 project pairs, 66 test pairs and 75 documentation pairs.
+The bindings checks passed 65 comparisons and the generated C peer
+exited 42. The site commands matched on 154 requests. The installed
+debug adapters passed 13 command and channel pairs and 13 transcripts.
+The [starter image](#svd-generation-and-installed-commands) still differs
+in the size of `misused`, 268 bytes against 256.
+
+On both hosts the runner rejected the candidate. The clean rebuild
+reproduced the original Ada results for all 320 differing requests
+through `refine compile`. The installed command checks had passed, so
+the runner packaged the four rebuilt split commands and verified their
+digests without repeating those comparisons. In the earlier debug run
+the five rebuilt executables contain the fresh object paths. Removing debug information from copies
+with `objcopy --strip-debug` made each identical to its original.
+The evidence retains the unmodified packages.
+
+The [earlier ABI and runtime comparisons](#independent-abi-execution-and-fixture-parity)
+also found different code for `auxiliary-from-c` and extra maps for
+`args-help` and `failure-words-every-phrase`. The focused fixture checks
+here establish behaviour on their inputs. They cannot settle the product
+differences across the corpus.
+
+Under [Q-1974](../questions/Q-1974.md), R37.39 remains open. The
+harness records the initial rejection and rollback. R37.39 still
+requires parity on all 320 differing requests, the full
+[execution matrix](production-compiler.md#what-all-three-paths-must-preserve),
+physical boards, performance comparisons and a gate after rollback
+before R37.40.
+
+The emission refusals prevent paired
+RV64, RV32 and Xtensa runs and all three Wasm engine checks.
+Matching Cortex-M assembly for the small program leaves image and
+stack limits, emulator execution, GDB and physical boards to check.
+Cross-emission alone leaves Darwin and FreeBSD execution, both Windows
+link routes, C peers, PDB and debugger sessions unverified. Keep the
+reference gate and board checks. An Ada gate alone cannot qualify
+the other installation.
