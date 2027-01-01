@@ -1,0 +1,204 @@
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Only the high words carry a sign. With equal high words the low
+--  comparison is unsigned, including for a signed pair.
+compare_pair: (p: emission, id: usize, op: usize, kind: usize, left: usize, right: usize) -> none ! syntax.no_room =
+    o := p.h.o
+    try load(p, left, "x10")
+    try load(p, right, "x12")
+    if op <= 54 then
+        try hosted.append(o, "xor x6, x10, x12\nxor x7, x11, x13\nor x6, x6, x7\n")
+        try hosted.append(o, if op == 53 then "seqz x5, x6\n" else "snez x5, x6\n" end if)
+    else
+        forward := op == 55 or op == 58
+        try hosted.append(o, if signed_kind(kind) then "slt " else "sltu " end if)
+        if forward then
+            try hosted.append(o, "x6, x11, x13\nxor x7, x11, x13\nseqz x7, x7\nsltu x28, x10, x12\n")
+        else
+            try hosted.append(o, "x6, x13, x11\nxor x7, x13, x11\nseqz x7, x7\nsltu x28, x12, x10\n")
+        end if
+        try hosted.append(o, "and x7, x7, x28\nor x5, x6, x7\n")
+        if op == 56 or op == 58 then try hosted.append(o, "xori x5, x5, 1\n") end if
+    end if
+    try save(p, id, "x5")
+end compare_pair
+
+--  Split at 32 to avoid shifting a register by its own width.
+shift_pair: (p: emission, left: bool, signed: bool) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    small := p.serial[0] + 1
+    done := small + 1
+    p.serial[0] = done
+    try hosted.append(o, "li x28, 32\n")
+    try step(h, "bltu x12, x28, ", small, "")
+    try hosted.append(o, "addi x29, x12, -32\n")
+    if left then try hosted.append(o, "sll x11, x10, x29\nli x10, 0\n")
+    elsif signed then try hosted.append(o, "sra x10, x11, x29\nsrai x11, x11, 31\n")
+    else try hosted.append(o, "srl x10, x11, x29\nli x11, 0\n") end if
+    try step(h, "j ", done, "")
+    try step(h, "", small, ":")
+    try hosted.append(o, "li x29, 31\nsub x29, x29, x12\n")
+    if left then
+        try hosted.append(o, "srli x28, x10, 1\nsrl x28, x28, x29\nsll x11, x11, x12\nor x11, x11, x28\nsll x10, x10, x12\n")
+    else
+        try hosted.append(o, "slli x28, x11, 1\nsll x28, x28, x29\nsrl x10, x10, x12\nor x10, x10, x28\n")
+        try hosted.append(o, if signed then "sra x11, x11, x12\n" else "srl x11, x11, x12\n" end if)
+    end if
+    try step(h, "", done, ":")
+end shift_pair
+
+negate_pair: (o: hosted.output) -> none ! syntax.no_room =
+    try hosted.append(o, "snez x6, x10\nneg x10, x10\nneg x11, x11\nsub x11, x11, x6\n")
+end negate_pair
+
+pair_unary: (p: emission, id: usize, v: lowering.instruction, arg: usize) -> none ! syntax.no_room =
+    h := p.h
+    try load(p, arg, "x10")
+    if v.op == 34 then try hosted.append(h.o, "not x10, x10\nnot x11, x11\n")
+    elsif v.kind == 19 then try hosted.append(h.o, "li x6, -2147483648\nxor x11, x11, x6\n")
+    else
+        try hosted.append(h.o, "mv x14, x11\nor x7, x10, x11\n")
+        try negate_pair(h.o)
+        if v.loose == 0 then
+            if signed_kind(v.kind) then
+                try hosted.append(h.o, "and x6, x14, x11\n")
+                try trap(h, p.item, "bltz x6, ", p)
+            else try trap(h, p.item, "bnez x7, ", p) end if
+        end if
+    end if
+    try save(p, id, "x10")
+end pair_unary
+
+--  Check the product of the magnitudes, then apply the result sign's
+--  range. Both signednesses have the same wrapping low two words.
+checked_product: (p: emission, signed: bool, done: usize) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    try hosted.append(o, "mv x14, x10\nmv x15, x11\nmv x16, x12\nmv x17, x13\n")
+    if signed then
+        inc p.serial[0]
+        try step(h, "bgez x15, ", p.serial[0], "")
+        try hosted.append(o, "snez x6, x14\nneg x14, x14\nneg x15, x15\nsub x15, x15, x6\n")
+        try step(h, "", p.serial[0], ":")
+        inc p.serial[0]
+        try step(h, "bgez x17, ", p.serial[0], "")
+        try hosted.append(o, "snez x6, x16\nneg x16, x16\nneg x17, x17\nsub x17, x17, x6\n")
+        try step(h, "", p.serial[0], ":")
+    end if
+    try hosted.append(o, "snez x6, x15\nsnez x7, x17\nand x6, x6, x7\n")
+    try trap(h, p.item, "bnez x6, ", p)
+    try hosted.append(o, "mulhu x6, x14, x17\n")
+    try trap(h, p.item, "bnez x6, ", p)
+    try hosted.append(o, "mulhu x6, x15, x16\n")
+    try trap(h, p.item, "bnez x6, ", p)
+    try hosted.append(o, "mul x6, x14, x17\nmul x7, x15, x16\nadd x6, x6, x7\nmulhu x7, x14, x16\nadd x28, x7, x6\nsltu x6, x28, x6\n")
+    try trap(h, p.item, "bnez x6, ", p)
+    return when not signed
+    try hosted.append(o, "xor x29, x11, x13\n")
+    try step(h, "bltz x29, ", done, "_negative")
+    try trap(h, p.item, "bltz x28, ", p)
+    try step(h, "j ", done, "_fits")
+    try step(h, "", done, "_negative:")
+    try hosted.append(o, "li x30, -2147483648\n")
+    try step(h, "bltu x28, x30, ", done, "_fits")
+    try trap(h, p.item, "bne x28, x30, ", p)
+    try hosted.append(o, "mul x6, x14, x16\n")
+    try trap(h, p.item, "bnez x6, ", p)
+    try step(h, "", done, "_fits:")
+end checked_product
+
+pair_math: (p: emission, id: usize, v: lowering.instruction, args: []usize) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    op := v.op
+    signed := signed_kind(v.kind)
+    checked := v.loose == 0 and op < 44
+    inc p.serial[0]
+    done := p.serial[0]
+    try load(p, args[0], "x10")
+    try load(p, args[1], "x12")
+    if op == 42 or op == 44 then
+        try hosted.append(o, "add x14, x10, x12\nsltu x6, x14, x10\nadd x15, x11, x13\n")
+        if checked and not signed then try hosted.append(o, "sltu x7, x15, x11\n") end if
+        try hosted.append(o, "add x15, x15, x6\n")
+        if checked and not signed then
+            try hosted.append(o, "sltu x6, x15, x6\nor x7, x7, x6\n")
+            try trap(h, p.item, "bnez x7, ", p)
+        elsif checked then
+            try hosted.append(o, "xor x6, x11, x15\nxor x7, x13, x15\nand x6, x6, x7\n")
+            try trap(h, p.item, "bltz x6, ", p)
+        end if
+    elsif op == 43 or op == 45 then
+        try hosted.append(o, "sub x14, x10, x12\nsltu x6, x10, x12\n")
+        if checked and not signed then try hosted.append(o, "sltu x7, x11, x13\n") end if
+        try hosted.append(o, "sub x15, x11, x13\n")
+        if checked and not signed then try hosted.append(o, "sltu x16, x15, x6\n") end if
+        try hosted.append(o, "sub x15, x15, x6\n")
+        if checked and not signed then
+            try hosted.append(o, "or x7, x7, x16\n")
+            try trap(h, p.item, "bnez x7, ", p)
+        elsif checked then
+            try hosted.append(o, "xor x6, x11, x13\nxor x7, x11, x15\nand x6, x6, x7\n")
+            try trap(h, p.item, "bltz x6, ", p)
+        end if
+    elsif op >= 48 then
+        names: [3][]u8 = ["and", "xor", "or"]
+        try line(o, names[op - 48], " x14, x10, x12", "")
+        try line(o, names[op - 48], " x15, x11, x13", "")
+    elsif op == 38 or op == 41 then
+        if checked and op == 38 then try checked_product(p, signed, done) end if
+        try hosted.append(o, "mul x14, x10, x12\nmulhu x15, x10, x12\nmul x6, x10, x13\nadd x15, x15, x6\nmul x6, x11, x12\nadd x15, x15, x6\n")
+    elsif op == 39 or op == 40 then
+        try hosted.append(o, "or x6, x12, x13\n")
+        try trap(h, p.item, "beqz x6, ", p)
+        if signed and op == 39 then
+            try hosted.append(o, "and x6, x12, x13\nli x7, -1\n")
+            try step(h, "bne x6, x7, ", done, "_divide")
+            try hosted.append(o, "li x7, -2147483648\n")
+            try step(h, "bne x11, x7, ", done, "_divide")
+            try trap(h, p.item, "beqz x10, ", p)
+            try step(h, "", done, "_divide:")
+        end if
+        try line(o, if signed then "call __" else "call __u" end if, if op == 39 then "div" else "mod" end if, "di3, 4")
+        try hosted.append(o, "mv x14, x10\nmv x15, x11\n")
+    else
+        if signed then try trap(h, p.item, "bltz x13, ", p) end if
+        try step(h, "bnez x13, ", done, "_zero")
+        try hosted.append(o, "li x6, 64\n")
+        try step(h, "bgeu x12, x6, ", done, "_zero")
+        try shift_pair(p, op == 46, signed)
+        try hosted.append(o, "mv x14, x10\nmv x15, x11\n")
+        try step(h, "j ", done, "")
+        try step(h, "", done, "_zero:")
+        try hosted.append(o, "li x14, 0\nli x15, 0\n")
+    end if
+    try step(h, "", done, ":")
+    try hosted.append(o, "mv x10, x14\nmv x11, x15\n")
+    try save(p, id, "x10")
+end pair_math
+
+pair_bounds: (p: emission, id: usize, v: lowering.instruction, arg: usize) -> none ! syntax.no_room =
+    h := p.h
+    signed := signed_kind(v.kind)
+    edge := if signed then u128(1) << 63 else u128(1) << 64 end if
+    try load(p, arg, "x10")
+    for i in usize(0)..1 do
+        upper := i == 1
+        bound := if upper then v.upper else v.payload end if
+        continue when upper and bound == edge - 1
+        continue when not upper and bound == (if signed then u128(0) -% edge else u128(0) end if)
+        inc p.serial[0]
+        next := p.serial[0]
+        try immediate(h.o, "li x12, ", bound)
+        try immediate(h.o, "li x13, ", bound >> 32)
+        try hosted.append(h.o, if signed then "blt " else "bltu " end if)
+        try trap(h, p.item, if upper then "x13, x11, " else "x11, x13, " end if, p)
+        try step(h, "bne x11, x13, ", next, "")
+        try trap(h, p.item, if upper then "bltu x12, x10, " else "bltu x10, x12, " end if, p)
+        try step(h, "", next, ":")
+    end for
+    try save(p, id, "x10")
+end pair_bounds

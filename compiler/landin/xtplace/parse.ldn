@@ -198,11 +198,14 @@ target: (r: routine, w: storage, s: []u8, kind: usize) -> (id: usize) ! unplaced
     fail unplaced
 end target
 
+--  Beyond this size the machine selects one line at a time.
+public placement_limit: usize = 150000
+
 --  Labels begin blocks. A jump, leave or trap can also end a segment
 --  inside one block, so reset the definition stamp there as well.
 scan: (r: routine, w: storage) -> (n: counts) ! unplaced | syntax.no_room =
     total: usize = r.used[1]
-    fail unplaced when total == 0 or total > 150000
+    fail unplaced when total == 0 or total > placement_limit
     fail syntax.no_room when lenof w.heads < 2 * total or lenof w.steps < total or lenof w.blocks < 2
     mut i: usize = 0
     while i < lenof w.heads do

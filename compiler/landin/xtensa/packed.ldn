@@ -1,0 +1,143 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/syntax
+
+--  Packed fields use source encodings. Unpacked atoms use whole-unit
+--  declaration ranks. Never truncate a rank or accept an unknown code.
+packed_atom: (p: emission, shape: usize, encode: bool, pair: bool) -> none ! syntax.no_room =
+    h := p.h
+    w := h.w
+    inc p.serial[0]
+    done := p.serial[0]
+    return when w.rows[shape].kind <> checking.atoms
+    for i in usize(1)..w.rows[shape].members do
+        inc p.serial[0]
+        next := p.serial[0]
+        rank := u128(h.names.holders[checking.atom_at(w, shape, i) - 1])
+        raw := w.rows[checking.child(w, shape, 2 * i)].magnitude
+        key := if encode then rank else raw end if
+        result := if encode then raw else rank end if
+        if pair then
+            try immediate(h.o, "li x7, ", key)
+            try step(h, "bne x5, x7, ", next, "")
+            try immediate(h.o, "li x7, ", key >> 32)
+            try step(h, "bne x27, x7, ", next, "")
+            try immediate(h.o, "li x5, ", result)
+            try immediate(h.o, "li x27, ", result >> 32)
+        else
+            try immediate(h.o, "li x30, ", key)
+            try hosted.append(h.o, "mv x20, x5\nmv x21, x30\n")
+            try step(h, "bne x20, x21, ", next, "")
+            try immediate(h.o, "li x5, ", result)
+        end if
+        try step(h, "j ", done, "")
+        try step(h, "", next, ":")
+    end for
+    try bad_conversion(p, "j ")
+    try step(h, "", done, ":")
+end packed_atom
+
+packed_pair: (p: emission, value: usize, shape: usize, mask: u128, store: bool) -> none ! syntax.no_room =
+    o := p.h.o
+    if not store then
+        try memory(o, false, 8, "x10", "x6")
+        try hosted.append(o, "mv x12, x30\n")
+        try shift_pair(p, false, false)
+        try immediate(o, "li x7, ", mask)
+        try hosted.append(o, "and x10, x10, x7\n")
+        try immediate(o, "li x7, ", mask >> 32)
+        try hosted.append(o, "and x11, x11, x7\nmv x5, x10\nmv x27, x11\n")
+        try packed_atom(p, shape, false, true)
+        try save(p, value, "x5")
+        return
+    end if
+    try load(p, value, "x5")
+    if p.plan.values[value - 1].size <> 8 then try hosted.append(o, "li x27, 0\n") end if
+    try packed_atom(p, shape, true, true)
+    try hosted.append(o, "mv x10, x5\nmv x11, x27\n")
+    outside := 18446744073709551615 - mask
+    if outside <> 0 then
+        try immediate(o, "li x7, ", outside)
+        try hosted.append(o, "and x7, x10, x7\n")
+        try immediate(o, "li x14, ", outside >> 32)
+        try hosted.append(o, "and x14, x11, x14\nor x7, x7, x14\n")
+        try bad_conversion(p, "bnez x7, ")
+    end if
+    try hosted.append(o, "mv x16, x10\nmv x17, x11\n")
+    try immediate(o, "li x10, ", mask)
+    try immediate(o, "li x11, ", mask >> 32)
+    try hosted.append(o, "mv x12, x30\n")
+    try shift_pair(p, true, false)
+    try hosted.append(o, "not x14, x10\nnot x15, x11\nmv x10, x16\nmv x11, x17\nmv x12, x30\n")
+    try shift_pair(p, true, false)
+    try memory(o, false, 8, "x16", "x6")
+    try hosted.append(o, "and x16, x16, x14\nand x17, x17, x15\nor x16, x16, x10\nor x17, x17, x11\n")
+    try memory(o, true, 8, "x16", "x6")
+end packed_pair
+
+packed_field: (p: emission, id: usize, v: lowering.instruction, part: frames.part) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    field := h.w.rows[part.packed_field]
+    bytes := field.storage / 8
+    mask := (u128(1) << u128(field.bits)) - 1
+    element := v.op == 20 or v.op == 21
+    store := v.op == 19 or v.op == 21
+    mut shape := part.shape
+    value := if store then h.t.operands[v.start + v.count - 1] else id end if
+    if element then
+        try load(p, h.t.operands[v.start], "x29")
+        try amount(o, "li x30, ", usize(h.w.rows[shape].length))
+        try hosted.append(o, "mv x20, x29\nmv x21, x30\n")
+        try trap(h, p.item, "bgeu x20, x21, ", p)
+        try amount(o, "li x30, ", field.bits)
+        try hosted.append(o, "mul x29, x29, x30\n")
+        try amount(o, "addi x29, x29, ", field.low)
+        shape = h.w.rows[shape].element
+    end if
+    try locate(p, v.mode, v.root, part.offset, "x6")
+    if bytes == 8 then
+        if element then try hosted.append(o, "mv x30, x29\n")
+        else try amount(o, "li x30, ", field.low) end if
+        try packed_pair(p, value, shape, mask, store)
+        return
+    end if
+    if element then try immediate(o, "li x28, ", mask) end if
+    pair := p.plan.values[value - 1].size == 8
+    if not store then
+        try memory(o, false, bytes, "x5", "x6")
+        if element then try hosted.append(o, "srl x5, x5, x29\nand x5, x5, x28\n")
+        else
+            if field.low + field.bits < 32 then try amount(o, "slli x5, x5, ", 32 - field.low - field.bits)
+            else try hosted.append(o, "mv x5, x5\n") end if
+            if field.bits < 32 then try amount(o, "srli x5, x5, ", 32 - field.bits) end if
+        end if
+        try packed_atom(p, shape, false, false)
+        if pair then try hosted.append(o, "li x27, 0\n") end if
+        try save(p, id, "x5")
+        return
+    end if
+    try load(p, value, "x5")
+    try packed_atom(p, shape, true, false)
+    if pair then try bad_conversion(p, "bnez x27, ") end if
+    if element then
+        try hosted.append(o, "not x18, x28\nand x7, x5, x18\n")
+        try bad_conversion(p, "bnez x7, ")
+        try hosted.append(o, "sll x5, x5, x29\nsll x28, x28, x29\n")
+        try memory(o, false, bytes, "x7", "x6")
+        try hosted.append(o, "not x18, x28\nand x7, x7, x18\nor x7, x7, x5\n")
+    else
+        if field.bits < 32 then
+            try amount(o, "srli x7, x5, ", field.bits)
+            try bad_conversion(p, "bnez x7, ")
+        end if
+        try memory(o, false, bytes, "x7", "x6")
+        try immediate(o, "li x18, ", mask << u128(field.low))
+        try hosted.append(o, "not x19, x18\nand x7, x7, x19\n")
+        try amount(o, "slli x19, x5, ", field.low)
+        try hosted.append(o, "and x19, x19, x18\nor x7, x7, x19\n")
+    end if
+    try memory(o, true, bytes, "x7", "x6")
+end packed_field

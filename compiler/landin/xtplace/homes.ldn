@@ -61,7 +61,7 @@ end placed
 
 --  In compact-bank mode value words follow the fixed 80 bytes of
 --  logical homes. Equal widths follow declaration index order.
-fallback: (r: routine, w: storage) -> (p: plan) =
+public fallback: (r: routine, w: storage) -> (p: plan) =
     p = zeroed
     p.records = r.used[1]
     p.saves_a7 = true

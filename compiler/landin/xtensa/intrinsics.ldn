@@ -1,0 +1,124 @@
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+slice: (p: emission, v: lowering.instruction) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    element := try optimization.extent(h.w, v.shape)
+    if v.op == 8 then
+        try amount(o, "li x5, ", element.alignment)
+        return
+    end if
+    args := h.t.operands[v.start..<v.start + v.count]
+    try load(p, args[3], "x7")
+    try load(p, args[2], "x6")
+    if v.loose == 0 then
+        try load(p, args[1], "x5")
+        try hosted.append(o, "mv x20, x7\nmv x21, x5\n")
+        try trap(h, p.item, if v.payload <> 0 then "bgeu x20, x21, " else "bltu x21, x20, " end if, p)
+        try hosted.append(o, "mv x20, x6\nmv x21, x7\n")
+        try trap(h, p.item, "bltu x21, x20, ", p)
+    end if
+    try amount(o, "li x7, ", usize(element.size))
+    try load(p, args[0], "x5")
+    try hosted.append(o, "mul x18, x6, x7\nadd x5, x5, x18\n")
+end slice
+
+measure: (p: emission, v: lowering.instruction) -> none ! syntax.no_room =
+    mut n: usize = 4
+    if v.op == 32 then
+        mut start: frames.part = zeroed
+        start.shape = v.shape
+        part := try frames.path(p.plan, start, v.path)
+        n = part.offset
+    elsif v.shape <> 0 then
+        extent := try optimization.extent(p.h.w, v.shape)
+        n = if v.op == 31 then extent.alignment else usize(extent.size) end if
+    end if
+    try amount(p.h.o, "li x5, ", n)
+end measure
+
+--  Keep the saved window offsets in sync with stacks. The new stack
+--  needs the 336-byte context above the 1024-byte failure margin.
+prepare: (p: emission, args: []usize) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    try load(p, args[0], "x5")
+    try load(p, args[1], "x6")
+    try hosted.append(o, "add x6, x6, x5\nandi x6, x6, -16\nsub x6, x6, x5\nli x7, 1360\n")
+    try trap(h, p.item, "blt x6, x7, ", p)
+    try hosted.append(o, "add x5, x5, x6\naddi x5, x5, -336\nmv x28, x5\n")
+    try transfer(p, 336, false, false)
+    try hosted.append(o, "mv x5, x28\naddi x7, x5, 336\nsw x7, 292(x5)\naddi x7, x7, -32\nsw x7, 4(x5)\n")
+    try hosted.append(o, "addi x7, x7, 32\nsub x7, x7, x6\naddi x7, x7, 1024\nsw x7, 288(x5)\n")
+    try hosted.append(o, "li x7, 262176\nsw x7, 256(x5)\nli x7, 1\nsw x7, 264(x5)\n")
+    try load(p, args[2], "x7")
+    try hosted.append(o, "sw x7, 8(x5)\n")
+    try load(p, args[3], "x7")
+    try hosted.append(o, "sw x7, 12(x5)\n")
+    try line(o, "la x7, ", try support_prefix(h), "stack_start")
+    try hosted.append(o, "sw x7, 284(x5)\n")
+end prepare
+
+intrinsic: (p: emission, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
+    h := p.h
+    o := h.o
+    args := h.t.operands[v.start..<v.start + v.count]
+    op := v.payload
+    order := v.extra / 256 % 256
+    p.serial[0] += 2
+    if op == 12 then
+        try prepare(p, args)
+    elsif op == 13 then
+        try load(p, args[0], "x10")
+        try load(p, args[1], "x11")
+        try line(o, "call ", try support_prefix(h), "stack_switch, 2")
+        return
+    elsif op >= 8 then
+        if op <> 8 then try hosted.append(o, "fence rw, rw\n") end if
+        return
+    else
+        bytes := frames.target_size(p.plan, v.extra % 256)
+        fail syntax.no_room when (op >= 3 and op <= 5) or (bytes > 4 and op < 6)
+        try load(p, args[0], "x6")
+        if bytes > 1 then
+            try amount(o, "andi x18, x6, ", bytes - 1)
+            try trap(h, p.item, "bnez x18, ", p)
+        end if
+        if op == 2 or op == 7 then
+            try load(p, args[1], "x5")
+            if op == 2 and order >= 3 then try hosted.append(o, "fence rw, w\n") end if
+            try memory(o, true, bytes, "x5", "x6")
+            return
+        end if
+        if op == 1 and order == 5 then try hosted.append(o, "fence rw, rw\n") end if
+        try memory(o, false, bytes, "x5", "x6")
+        if op == 1 and (order == 2 or order >= 4) then try hosted.append(o, "fence r, rw\n") end if
+    end if
+    try save(p, id, "x5")
+end intrinsic
+
+--  The driver emits this section after the data, once per image.
+support_prefix: (h: hosted.context) -> (name: []u8 from h) ! syntax.no_room =
+    o := h.names.scratch
+    o.used[0] = 0
+    try hosted.append(o, "landin.")
+    mut i: usize = 0
+    while i < h.t.used[0] do
+        s := hosted.word(h, h.t.items[i].link_name)
+        n := o.used[0]
+        if lenof s >= n and modules.same(s[0..<n], o.bytes[0..<n]) then
+            try hosted.append(o, "_")
+            i = 0
+        else inc i end if
+    end while
+    name = o.bytes[0..<o.used[0]]
+end support_prefix
+
+public stack_helpers: (h: hosted.context) -> none ! syntax.no_room =
+    try stacks(h.o, try support_prefix(h), hosted.word(h, h.prefix))
+end stack_helpers
