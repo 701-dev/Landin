@@ -4,6 +4,7 @@ import difflib
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import subprocess
 import sys
@@ -162,15 +163,83 @@ def compare(refine, program, out):
         resource.setrlimit(resource.RLIMIT_STACK, (soft, hard))
 
 
+def check_requests(explicit):
+    import driver_cases
+    import stack_reports_cases as stack
+
+    plain = driver_cases.source('runtime/add-exits-with-its-sum')
+    handler = stack.HANDLER.replace('BODY', stack.SMALL).replace('SETUP', '0').encode()
+    prepared = driver_cases.source('runtime/stack-exhausted-reaches-the-handler')
+    profiles = {'rv32': 'riscv', 'cortex-m0': 'cortex_m', 'xtensa': 'xtensa'}
+    for target in (*profiles, 'linux-rv64', 'linux-arm64', 'linux-x86-64'):
+        if explicit and target not in profiles:
+            continue
+        cases = []
+        if target in profiles or target == 'linux-rv64':
+            cases.extend([('Q', 'check-plain', plain), ('Q', 'check-handler-unprepared', handler)])
+        if target != 'xtensa':
+            cases.append(('K', 'prepared', prepared))
+        for group, case, source in cases:
+            if explicit:
+                # The same profile reached by import must appear exactly once.
+                line = f'import platform/{profiles[target]}/reference\n'.encode()
+                panic = b'import core/panic\n'
+                source = source.replace(panic, panic + line) if panic in source else line + source
+            yield target, f'{group}/{target}/{case}', source
+
+
+def check_reports(refine, driver, out, explicit):
+    """Check both exits from lowering, including separately loaded firmware sources."""
+    from whole_cases import capture
+
+    differences = []
+    count = raw_matches = 0
+    for target, case, source in check_requests(explicit):
+        for kind in ('build', 'stage'):
+            name = kind + '.json'
+            args = ['check', '--library=' + str(ROOT), '--target=' + target,
+                    'main.ldn', f'--{kind}-report=' + name]
+            folder = out / (case + '-' + kind)
+            folder.mkdir(parents=True)
+            pair = []
+            reports = []
+            for label, exe in (('ada', refine), ('landin', driver)):
+                result = capture(folder, label, exe, args, source)
+                require(result['status'] == 0, (folder, label, (folder / label / 'stderr').read_bytes()))
+                data = (folder / label / name).read_bytes()
+                json.loads(data)
+                reports.append(data)
+                pair.append(result)
+            count += 1
+            raw_matches += pair[0] == pair[1]
+            if kind == 'stage':
+                # Preserve every byte except the two live measurements.
+                for result, data in zip(pair, reports):
+                    result['files'][name] = re.sub(rb'("(?:processor_us|peak_kib)":)[0-9]+',
+                                                   rb'\g<1>0', data)
+            if pair[0] != pair[1]:
+                differences.append(str(folder.relative_to(out)))
+    label = 'explicit profiles' if explicit else 'default profiles'
+    print(f'{label} matched {raw_matches}/{count} check reports exactly, '
+          f'{count - len(differences)}/{count} after timing normalization')
+    require(not differences, differences)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     lane_refine.argument(parser)
     parser.add_argument('out', type=Path)
-    parser.add_argument('--probe', type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--probe', type=Path)
+    mode.add_argument('--driver', type=Path, help='compare check reports with this independent driver')
     args = parser.parse_args()
     refine = args.refine
     out = args.out.resolve()
     out.mkdir()
+    if args.driver:
+        check_reports(refine, args.driver, out / 'explicit', True)
+        check_reports(refine, args.driver, out, False)
+        return
     program = args.probe
     if not program:
         program = out / 'observer'
