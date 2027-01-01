@@ -154,19 +154,32 @@ end main
 def parity_cases(library):
     """Compare the complete reports, including the related source spans."""
     check = ['check', library, 'main.ldn']
-    yield 'result-arm', check, b"""box: type = struct
+    result_arm = """box: type = struct
     value: u32
 end box
 split: () -> (x: box, y: box) =
     x = (value: 1)
     y = (value: 2)
 end split
-pick: (which: bool) -> (n: u32) =
+one: atom
+two: atom
+kind: type = one | two
+pick: (which: bool, k: kind) -> (n: u32) =
     (x: x, y: y) := split()
-    first := if which then x else y end if
+    first := {value}
     n = first.value
 end pick
-""", 1
+"""
+    nested = 'if which then x else y end if'
+    for name, value in (
+        ('result-arm', nested),
+        ('result-arm-if-if', f'if which then {nested} else y end if'),
+        ('result-arm-if-match', 'if which then match k one: x two: y end match else y end if'),
+        ('result-arm-elsif', f'if which then {nested} elsif which then x else y end if'),
+        ('result-arm-match-if', f'match k one: {nested} two: y end match'),
+        ('result-arm-both', f'if which then {nested} else if which then y else x end if end if'),
+    ):
+        yield name, check, result_arm.format(value=value).encode(), 1
     yield 'first-consumption', check, b"""eat: (sink r: u32) -> none = _ = r end eat
 twice: (r: u32) -> (n: u32) =
     eat(r)

@@ -387,6 +387,13 @@ control: (w: table, key: usize, want: usize, owner: usize, as_statement: bool) -
                         actual = try expression(w, tail, id, requirement)
                         answer = answer or w.rows[tail].typed <> 0
                         if id == 0 then
+                            --  A refused nested control ends inference here.
+                            --  No later arm can supply its missing descriptor.
+                            if actual == 0 and w.rows[tail].invalid <> 0
+                              and (kind == syntax.k_if_statement or kind == syntax.k_match_statement) then
+                                refuse_expression(w, key)
+                                return
+                            end if
                             id = actual
                         end if
                     end if
