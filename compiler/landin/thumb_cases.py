@@ -1,4 +1,5 @@
 """Feed only sources to the Thumb selector. Keep the Ada trace for diagnosis."""
+import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -284,3 +285,68 @@ def compare(observer, programs, output, host, frame, run):
     for (_, core), counts in zip(cortex_reference.PROFILES, totals):
         print("Thumb", core, dict(counts), flush=True)
     print("Thumb emission", sum(totals, Counter()), digest.hexdigest(), flush=True)
+
+
+def driver_requests():
+    """Exercise the standalone driver alongside the private selector trace."""
+    import driver_cases
+
+    for name, args, data, status in driver_cases.cases():
+        if name.startswith('cortex-m0-'):
+            yield name, args, data, status
+
+    flags = ['compile', f'--library={driver_cases.ROOT}', '--target=cortex-m0',
+             '--emit=asm', 'main.ldn', '-o', 'product']
+    # The same frame is legal in an assembly unit and too large for
+    # startup on the reference device. Keep it live across the call.
+    large = b"""mut seen: u8
+read: (data: []u8) -> none = seen = data[0] end read
+public reset: () -> none =
+    data: [8192]u8 = zeroed
+    read(data)
+end reset
+"""
+    yield 'unbound-frame', [*flags, '--optimize=none'], large, 0
+    yield 'reserved-frame', [*flags, '--optimize=none', '--firmware-entry=reset'], large, 1
+    for name in (
+            'array-arguments-cross-calls', 'atom-out-of-its-set-traps',
+            'bool-to-integer-conversions', 'c-packed-record-fields',
+            'control-expression-function-values', 'generic-scalar-result-origin',
+            'core-sort-introsort', 'destructured-locals-are-places',
+            'library-shared-compress', 'math-acosh', 'math-representation',
+            'multi-result-field-element-store',
+            'r450-optimal-layout-composition', 'r490-generic-atom-storage',
+            'shifts-that-rotate', 'variable-shifts-at-every-width',
+            'wide-integer-product-traps'):
+        yield name, flags, driver_cases.source('runtime/' + name), 0
+    for name in ('atom-union-written-in-place', 'fourier-fraction-q15',
+                 'library-shared-pixels',
+                 'r450-review-backend-large-routine'):
+        yield name, [*flags, '--debug=lines'], driver_cases.source('runtime/' + name), 0
+
+
+def compare_driver(reference, candidate, out):
+    from whole_cases import capture
+
+    failures = []
+    count = 0
+    for name, args, data, expected in driver_requests():
+        folder = out / name
+        folder.mkdir(parents=True)
+        a = capture(folder, 'ada', reference, args, data)
+        b = capture(folder, 'landin', candidate, args, data)
+        if a['status'] != expected or a != b:
+            failures.append(name)
+        count += 1
+    print(f'{count} Thumb comparisons, {len(failures)} differences')
+    if failures:
+        raise SystemExit(', '.join(failures))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('reference', type=Path)
+    parser.add_argument('candidate', type=Path)
+    parser.add_argument('output', type=Path)
+    options = parser.parse_args()
+    compare_driver(options.reference.resolve(), options.candidate.resolve(), options.output.resolve())

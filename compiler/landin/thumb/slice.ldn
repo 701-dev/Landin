@@ -3,7 +3,8 @@ import compiler/landin/optimization
 import compiler/landin/syntax
 
 slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    element: optimization.byte_extent = try optimization.extent(c.plan.w, v.shape)
+    shape := lowering.instruction_shape(c.plan.w, c.plan.t, c.plan.r, v)
+    element := try optimization.extent(c.plan.w, shape)
     if v.op == 8 then
         try immediate(c, 0, element.alignment)
         try store(c, id, 0)

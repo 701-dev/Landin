@@ -43,22 +43,22 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
     w := h.w
     t := h.t
     mut serial: [3]usize = zeroed
-    mut spans: [16384]optimization.interval = zeroed
+    mut spans: [32768]optimization.interval = zeroed
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
-    mut slots: [16384]placement.slot_use = zeroed
+    mut slots: [32768]placement.slot_use = zeroed
     mut values: [73728]placement.value_use = zeroed
     mut sequence: [73728]usize = zeroed
     mut calls: [73729]usize = zeroed
-    mut cells: [16384]frames.location = zeroed
+    mut cells: [32768]frames.location = zeroed
     mut defs: [73728]frames.location = zeroed
     mut spills: [73728]frames.spill_extent = zeroed
     mut saves: [24]usize = zeroed
-    mut starts: [16384]usize = zeroed
+    mut starts: [32768]usize = zeroed
     mut fields: [131072]usize = zeroed
-    frame_work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<16384], field_offsets: fields[0..<131072])
+    frame_work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<lenof starts], field_offsets: fields[0..<131072])
     mut state: [32]cortex.register_state = zeroed
-    mut locals: [16384]cortex.place = zeroed
+    mut locals: [32768]cortex.place = zeroed
     mut results: [73728]cortex.place = zeroed
     mut masks: [73729]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
@@ -67,6 +67,9 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
         r := t.items[i - 1]
         continue when reachable[i - 1] == 0 or r.blocks == 0 or r.datum <> 0
         fail syntax.no_room when r.values > lenof values or r.slots > lenof slots or r.blocks > lenof loops
+        --  Layout, ABI and selection read the bindings of this instance.
+        _ = lowering.item_view(w, t, r.job) else begin fail invalid end
+        defer lowering.inst_end(w, t)
         live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<131072])
         s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
         info: placement.usage = try placement.measure(w, t, r, s, objective == 2, false, true, false)
@@ -79,7 +82,8 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
         entry: cortex.transfer = try cortex_move(c, 0, parts)
         fits := cortex.addressable(c, parts) else begin fail invalid end
         fail invalid when not fits
-        if not try cortex.firmware_fits(c, entry.staging, usize(f.p.reserved)) then
+        --  Only a selected reset entry binds this image to the board stack.
+        if lenof f.entry <> 0 and not try cortex.firmware_fits(c, entry.staging, usize(f.p.reserved)) then
             mut name := hosted.name(h, i)
             if r.declaration <> 0 then name = try scanning.spelling(w.names, w.declarations[r.declaration - 1].name) end if
             try oversized_frame(errors, name, usize(f.p.reserved))
@@ -99,8 +103,9 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
         measured.depths[i - 1] = frame.stack
         if stage then try firmware.stage_end(f) end if
     end for
+    try thumb.clear_return(h, serial[1])
     if serial[2] <> 0 then try thumb.stacks_with_handler(h, debug.enabled(d), handler, codes) end if
-    try thumb.helpers(h, serial[1], debug.enabled(d))
+    try thumb.arithmetic_helpers(h, serial[1], debug.enabled(d))
     for i in usize(1)..t.used[0] do
         continue when t.items[i - 1].datum == 0
         datum := hosted.describe(h, i) else begin fail invalid end

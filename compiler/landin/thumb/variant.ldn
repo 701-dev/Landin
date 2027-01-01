@@ -5,7 +5,7 @@ import compiler/landin/optimization
 import compiler/landin/syntax
 
 --  Clear only the selected payload, then publish its zero-based tag.
-select_variant: (c: context, v: lowering.instruction, p: packed_place) -> none ! syntax.no_room =
+select_variant: (c: context, v: lowering.instruction, p: frames.part) -> none ! syntax.no_room =
     w: checking.table = c.plan.w
     which: usize = usize(v.payload)
     payload: optimization.byte_extent = try optimization.variant_case_extent(w, p.shape, which)
@@ -27,15 +27,15 @@ select_variant: (c: context, v: lowering.instruction, p: packed_place) -> none !
 end select_variant
 
 variant_access: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    p: packed_place = try packed_origin(c, v)
+    p: frames.part = try place_of(c, v)
     fail syntax.no_room when p.shape == 0
     if v.op == 28 then
         try select_variant(c, v, p)
         return
     end if
-    mut member: packed_place = p
+    mut member: frames.part = p
     if v.op <> 26 then
-        member = try packed_part(c, p, v.extra, usize(v.payload))
+        member = try frames.field_part(c.plan, p, v.extra, usize(v.payload), 0)
     end if
     mut address: lowering.instruction = v
     address.base = 0
@@ -49,6 +49,7 @@ variant_access: (c: context, id: usize, v: lowering.instruction) -> none ! synta
         try packed_memory(c, true, frames.target_size(c.plan, input.kind), 0)
     else
         try packed_memory(c, false, frames.target_size(c.plan, v.kind), 0)
+        if v.op == 27 and member.shape <> 0 then try validate_atoms(c, id, member.shape, 0) end if
         try store(c, id, 0)
     end if
 end variant_access

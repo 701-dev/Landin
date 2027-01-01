@@ -45,9 +45,9 @@ vfp_home: (c: context, write: bool, offset: usize, name: []u8) -> none ! syntax.
         return
     end if
     if write then
-        try memory(c, "vstr", name, offset)
+        try memory(c, "vstr", name, offset, "", 0)
     else
-        try memory(c, "vldr", name, offset)
+        try memory(c, "vldr", name, offset, "", 0)
     end if
 end vfp_home
 
@@ -531,6 +531,8 @@ floating: (c: context, id: usize) -> none ! syntax.no_room =
     end if
     if not c.p.vfp then
         fail syntax.no_room when v.op == 36 or v.op == 74
+        mut done: []u8 = ""
+        if v.op == 38 or v.op == 39 then done = try fresh(c) end if
         try load(c, a, 0)
         if v.op == 33 then
             try immediate(c, 4, 2147483648)
@@ -557,7 +559,7 @@ floating: (c: context, id: usize) -> none ! syntax.no_room =
                 try call_soft_float(c, try cat(c, prefix, op))
             end if
             if v.op == 38 or v.op == 39 then
-                try put(c, try cat(c, try fresh(c), ":"))
+                try put(c, try cat(c, done, ":"))
             end if
         end if
         try store(c, id, 0)

@@ -1,0 +1,101 @@
+import compiler/landin/debug
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/syntax
+
+clear_helper: usize = 32
+
+scrub: (c: context) -> (yes: bool) =
+    yes = c.p.machine == 0 and hosted.clears_frame(c.h, c.item)
+end scrub
+
+wide_result: (c: context) -> (yes: bool) =
+    kind := c.plan.r.kind
+    yes = kind >= 6 and kind <= 20 and frames.target_size(c.plan, kind) == 8
+end wide_result
+
+--  Leave the result and the error word in r12 intact. A leaf has no
+--  saved return address, so it must clear its own frame in place.
+clear_frame: (c: context) -> (shared: bool) ! syntax.no_room =
+    homes := c.layout.homes
+    wide := wide_result(c)
+    mut count: usize = 6
+    if c.layout.leaf then count = if wide then 4 else 1 end if end if
+    if c.plan.r.kind < 6 or c.plan.r.kind > 20 then try emit(c, "movs r0, #0") end if
+    if not wide and (not c.layout.leaf or homes == 0) then try emit(c, "movs r1, #0") end if
+    if homes > 0 then try immediate(c, count, homes / 4) end if
+    shared = not c.layout.leaf and homes > 0 and not debug.enabled(c.d)
+    if shared then
+        c.serial[1] = c.serial[1] | clear_helper
+        try emit(c, "bl .Llandin_clear_return")
+        return
+    end if
+    try emit(c, "movs r2, #0")
+    if homes > 0 then
+        again := try cat(c, try label(c, 1), "_return_clear")
+        try emit(c, "mov r3, sp")
+        try put(c, try cat(c, again, ":"))
+        try emit(c, "str r2, [r3]")
+        try emit(c, "adds r3, #4")
+        try binary(c, "subs", try reg(c, count), "#1")
+        try unary(c, "bne", again)
+    end if
+    try emit(c, "mov r3, r2")
+end clear_frame
+
+--  Restore the low registers before erasing their saved copies. Keep
+--  sp below those copies until the final store has completed.
+restore_low: (c: context) -> none ! syntax.no_room =
+    list := try low_list(c)
+    if not scrub(c) then
+        try unary(c, "pop", list)
+        return
+    end if
+    try emit(c, "mov r3, sp")
+    try binary(c, "ldmia", "r3!", list)
+    mut offset: usize = 0
+    for i in usize(4)..7 do
+        if (c.layout.low & bit(i)) <> 0 then
+            try cfi(c, try cat(c, ".cfi_restore ", try reg(c, i)))
+            offset = offset + 4
+        end if
+    end for
+    for i in usize(0)..<offset / 4 do
+        try binary(c, "str", "r2", try join(c, "[sp, #", try num(c, 4 * i), "]"))
+    end for
+    try emit(c, "mov sp, r3")
+    try emit(c, "mov r3, r2")
+end restore_low
+
+public clear_return: (h: hosted.context, used: usize) -> none ! syntax.no_room =
+    return when (used & clear_helper) == 0
+    o := h.o
+    try helper_line(o, ".text")
+    try helper_line(o, ".thumb_func")
+    try hosted.append(o, ".Llandin_clear_return:\n")
+    try helper_line(o, "movs r2, #0")
+    try helper_line(o, "mov r3, sp")
+    try hosted.append(o, ".Llandin_clear_words:\n")
+    try helper_line(o, "str r2, [r3]")
+    try helper_line(o, "adds r3, #4")
+    try helper_line(o, "subs r6, #1")
+    try helper_line(o, "bne .Llandin_clear_words")
+    try helper_line(o, "mov r3, r2")
+    try helper_line(o, "mov r6, r11")
+    try helper_line(o, "mov sp, r6")
+    try helper_line(o, "ldr r7, [r6, #4]")
+    try helper_line(o, "ldr r6, [r6]")
+    try helper_line(o, "mov lr, r7")
+    try helper_line(o, "mov r11, r6")
+    try helper_line(o, "add sp, #8")
+    try helper_line(o, "mov r3, sp")
+    try helper_line(o, "ldmia r3!, {r4, r5, r6, r7}")
+    try helper_line(o, "str r2, [sp, #0]")
+    try helper_line(o, "str r2, [sp, #4]")
+    try helper_line(o, "str r2, [sp, #8]")
+    try helper_line(o, "str r2, [sp, #12]")
+    try helper_line(o, "mov sp, r3")
+    try helper_line(o, "mov r3, r2")
+    try helper_line(o, "bx lr")
+    try helper_line(o, ".size .Llandin_clear_return, . - .Llandin_clear_return")
+end clear_return

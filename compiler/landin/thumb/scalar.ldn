@@ -113,12 +113,20 @@ end arithmetic
 control: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     if v.op == 75 then
         done: []u8 = try fresh(c)
-        try load(c, operand(c, id, 2), 0)
-        try load(c, operand(c, id, 1), 2)
-        try emit(c, "cmp r2, #0")
-        try branch(c, "ne", done)
-        try load(c, operand(c, id, 3), 0)
-        try put(c, try cat(c, done, ":"))
+        yes := inst(c, operand(c, id, 2))
+        no := inst(c, operand(c, id, 3))
+        if v.kind >= 6 and v.kind <= 17 and frames.target_size(c.plan, v.kind) <= 4
+            and yes.op == lowering.number and yes.extra == 0 and yes.payload == 1
+            and no.op == lowering.number and no.payload == 0 then
+            try load(c, operand(c, id, 1), 0)
+        else
+            try load(c, operand(c, id, 2), 0)
+            try load(c, operand(c, id, 1), 2)
+            try emit(c, "cmp r2, #0")
+            try branch(c, "ne", done)
+            try load(c, operand(c, id, 3), 0)
+            try put(c, try cat(c, done, ":"))
+        end if
         try store(c, id, 0)
         return
     end if
@@ -215,25 +223,20 @@ failure_test: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.
 end failure_test
 
 indirect: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    write: bool = v.op == 15 or v.op == 17
+    if v.op < 16 then
+        try index_indirect(c, id, v)
+        return
+    end if
+    write: bool = v.op == 17
     mut k: usize = v.kind
     if write then
         input: usize = operand(c, id, v.count)
         source: lowering.instruction = inst(c, input)
         k = source.kind
     end if
-    if v.op < 16 and frames.target_size(c.plan, k) <= 4 then
-        try index_indirect(c, id, v)
-        return
-    end if
-    if v.op >= 16 then
-        try address(c, 2, sym(c, usize(v.payload)))
-    end if
+    try address(c, 2, sym(c, usize(v.payload)))
     if write then
         try load(c, operand(c, id, v.count), 0)
-    end if
-    if v.op < 16 then
-        try load(c, operand(c, id, 1), 2)
     end if
     bytes: usize = frames.target_size(c.plan, k)
     op: []u8 = access_op(write, bytes)
@@ -242,10 +245,10 @@ indirect: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_r
         try binary(c, op, "r1", "[r2, #4]")
     end if
     if not write then
-        if v.op == 16 and c.h.t.items[usize(v.payload) - 1].shape <> 0 then
+        if c.h.t.items[usize(v.payload) - 1].shape <> 0 then
             try validate_atoms(c, id, c.h.t.items[usize(v.payload) - 1].shape, 0)
         end if
-        try deliver(c, id, 0, true)
+        try store(c, id, 0)
     end if
 end indirect
 
@@ -471,7 +474,10 @@ rotate: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
     right: []u8 = try hash_num(c, 32 - count % 32)
     lower: []u8 = try reg(c, lo)
     upper: []u8 = try reg(c, hi)
-    if not c.p.thumb2 and count <> 32 then
+    if not c.p.thumb2 and count == 32 then
+        try move(c, 2, lo, 4)
+        try move(c, 3, hi, 4)
+    elsif not c.p.thumb2 then
         try three(c, "lsls", "r2", lower, left)
         try three(c, "lsrs", "r3", upper, right)
         try binary(c, "orrs", "r2", "r3")

@@ -4,79 +4,33 @@ import compiler/landin/lowering
 import compiler/landin/optimization
 import compiler/landin/syntax
 
-packed_place: type = struct
-    shape: usize
-    offset: usize
-    field: usize
-end packed_place
-
-packed_part: (c: context, p: packed_place, field: usize, variant: usize) -> (q: packed_place) ! syntax.no_room =
-    w: checking.table = c.plan.w
-    q = p
-    if p.shape == 0 then
-        q.offset = p.offset + (field - 1) * 4
-        return
-    end if
-    r: checking.row = frames.frame_record(c.plan, p.shape)
-    if variant <> 0 then
-        key: usize = checking.variant_case_node(w, p.shape, variant)
-        payload: usize = checking.variant_payload(w, p.shape, variant)
-        member: usize = checking.child(w, key, field)
-        q.shape = w.rows[member].identity
-        if payload <> 0 then
-            q.shape = checking.field_type(w, payload, member)
-        end if
-        q.offset = p.offset + usize(try optimization.variant_payload_field_offset(w, p.shape, variant, field))
-    elsif r.kind == checking.fixed_array then
-        q.shape = r.element
-        q.offset = p.offset + usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
-    elsif r.kind == checking.nominal then
-        key: usize = checking.target_result_part(w, r, field)
-        q.shape = checking.field_type(w, p.shape, key)
-        if r.policy == 2 then
-            q.field = key
+--  Resolve frame fields through the same cached offsets as scalar
+--  homes. A synthetic multi-result record has no declared layout.
+place_of: (c: context, v: lowering.instruction) -> (p: frames.part) ! syntax.no_room =
+    if v.mode == 1 and v.base <> 0 then
+        local := slot(c, v.root)
+        p = zeroed
+        p.shape = frames.slot_shape(c.plan, local)
+        bundle := frames.frame_record(c.plan, p.shape)
+        if local.kind == checking.nominal and bundle.kind <> checking.nominal then
+            --  A return list can have no independent type row. Its
+            --  field still names the actual type in the saved job.
+            field := checking.target_result_part(c.plan.w, bundle, v.base)
+            shape := checking.field_type(c.plan.w, p.shape, field)
+            job := lowering.origin_job(c.plan.t, c.plan.r, local.inlined)
+            p.shape = lowering.inst_view_key(c.plan.w, c.plan.t, job, shape)
+            p.offset = c.plan.slots[v.root - 1].offset - try frames.field_offset(c.plan, v.root, v.base)
         else
-            q.offset = p.offset + usize(try optimization.aggregate_field_offset(w, p.shape, field))
+            p = try frames.field_part(c.plan, p, v.base, 0, v.root)
         end if
+        p = try frames.path(c.plan, p, v.path)
     else
-        q.shape = 0
-        mut width: usize = 4
-        if r.kind == 10 or r.kind == 15 then
-            width = 8
-        end if
-        q.offset = p.offset + (field - 1) * width
+        p = try frames.resolve(c.plan, v.mode, v.root, v.base, v.path)
     end if
-end packed_part
-
-packed_origin: (c: context, v: lowering.instruction) -> (p: packed_place) ! syntax.no_room =
-    p = zeroed
-    return when v.root == 0
-    if v.mode == 0 then
-        p.shape = c.h.t.items[v.root - 1].shape
-    else
-        s: lowering.slot = slot(c, v.root)
-        p.shape = s.shape
-        p.field = s.packed_field
+    if (v.op == 20 or v.op == 21 or v.op == 22) and v.payload <> 0 then
+        p = try frames.field_part(c.plan, p, v.extra, usize(v.payload), 0)
     end if
-    if v.base <> 0 then
-        p = try packed_part(c, p, v.base, 0)
-    end if
-    p = try follow_path(c, p, v.path)
-end packed_origin
-
-follow_path: (c: context, start: packed_place, path: usize) -> (p: packed_place) ! syntax.no_room =
-    p = start
-    mut done: usize = 0
-    while done <> path do
-        mut index: usize = path
-        while c.h.t.paths[index - 1].previous <> done do
-            index = c.h.t.paths[index - 1].previous
-        end while
-        step: lowering.sh_step = c.h.t.paths[index - 1]
-        p = try packed_part(c, p, step.field, step.variant)
-        done = index
-    end while
-end follow_path
+end place_of
 
 --  Packed carriers store the declared bit encoding instead of the
 --  ordinary atom code. Validate every extraction, even a discarded one.
@@ -212,11 +166,11 @@ packed_thumb2: (c: context, value: usize, bytes: usize, low: usize, width: usize
 end packed_thumb2
 
 packed_access: (c: context, id: usize, v: lowering.instruction) -> (handled: bool) ! syntax.no_room =
-    p: packed_place = try packed_origin(c, v)
-    handled = p.field <> 0
+    p: frames.part = try place_of(c, v)
+    handled = p.packed_field <> 0
     return when not handled
     w: checking.table = c.plan.w
-    field: checking.row = w.rows[p.field]
+    field: checking.row = w.rows[p.packed_field]
     bytes: usize = field.storage / 8
     fail syntax.no_room when field.bits == 0 or field.bits > 64 or (bytes <> 1 and bytes <> 2 and bytes <> 4 and bytes <> 8)
     element: bool = v.op == 20 or v.op == 21
@@ -240,6 +194,7 @@ packed_access: (c: context, id: usize, v: lowering.instruction) -> (handled: boo
     mut address: lowering.instruction = v
     address.base = 0
     address.path = 0
+    address.payload = 0
     try locate(c, address, 2)
     try add_offset(c, 2, p.offset)
     input: lowering.instruction = inst(c, value)
@@ -256,13 +211,14 @@ end packed_access
 
 measure: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     mut n: usize = 4
+    shape := lowering.instruction_shape(c.h.w, c.h.t, c.plan.r, v)
     if v.op == 32 then
-        mut first: packed_place = zeroed
-        first.shape = v.shape
-        p: packed_place = try follow_path(c, first, v.path)
+        mut first: frames.part = zeroed
+        first.shape = shape
+        p: frames.part = try frames.path(c.plan, first, v.path)
         n = p.offset
     elsif v.shape <> 0 then
-        size: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+        size: optimization.byte_extent = try optimization.extent(c.h.w, shape)
         n = usize(size.size)
         if v.op == 31 then
             n = size.alignment

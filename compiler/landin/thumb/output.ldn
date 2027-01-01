@@ -74,11 +74,14 @@ address_line: usize = 22
 address_offset: usize = 23
 limit_trapped: usize = 24
 edge_count: usize = 25
+retained: usize = 26
+direct_spill: usize = 27
 
 remember: (c: context, text: []u8) -> (s: span) ! syntax.no_room =
     o: hosted.output = c.h.names.scratch
     first: usize = o.used[0]
     try hosted.append(o, text)
+    c.state[retained] = o.used[0]
     s = (first: first, limit: o.used[0])
 end remember
 
@@ -599,43 +602,94 @@ frame_address_through: (c: context, offset: usize, n: usize) -> none ! syntax.no
     end if
 end frame_address_through
 
-memory: (c: context, op: []u8, register: []u8, offset: usize) -> none ! syntax.no_room =
-    homes: usize = c.state[leaf_homes]
-    leaf: bool = c.state[leaf_frame] <> 0
-    if offset <= homes and (leaf or c.state[sp_known] <> 0) and not modules.same(register, "r6") then
-        mut above: usize = homes - offset
-        if not leaf then
-            above = above + c.state[sp_depth]
-        end if
-        word: bool = modules.same(op, "ldr") or modules.same(op, "str")
-        if (word and above % 4 == 0 and above <= 1020) or (c.p.thumb2 and above <= 4095) then
-            try binary(c, op, register, try join(c, "[sp, #", try num(c, above), "]"))
+--  A store from r7 must keep it intact even when the frame address
+--  needs a literal. Such an address can use r6 as its own scratch.
+store_address: (c: context, offset: usize) -> none ! syntax.no_room =
+    homes := c.state[leaf_homes]
+    if c.state[leaf_frame] <> 0 and homes - offset > 255 then
+        try immediate(c, 6, homes - offset)
+        try emit(c, "add r6, sp")
+    elsif c.state[leaf_frame] == 0 and offset > 510
+        and (c.state[sp_known] == 0 or offset > homes or homes - offset + c.state[sp_depth] > 1530) then
+        try frame_address_through(c, offset, 6)
+    else
+        try frame_address(c, offset, 6)
+    end if
+end store_address
+
+--  Adjacent accesses can share r6, including the two halves of a
+--  doubleword. Record the line only after the whole transfer.
+memory: (c: context, op: []u8, register: []u8, offset: usize, upper: []u8, widen: usize) -> none ! syntax.no_room =
+    c.state[direct_spill] = 0
+    homes := c.state[leaf_homes]
+    leaf := c.state[leaf_frame] <> 0
+    pair := lenof upper <> 0
+    six := modules.same(register, "r6")
+    mut source := register
+    if widen <> 0 then source = "r7" end if
+    if offset <= homes and (leaf or c.state[sp_known] <> 0) and (pair or not six) then
+        mut above := homes - offset
+        if not leaf then above = above + c.state[sp_depth] end if
+        word := modules.same(op, "ldr") or modules.same(op, "str")
+        last := above + (if pair then usize(4) else usize(0) end if)
+        if (word and above % 4 == 0 and last <= 1020) or (c.p.thumb2 and last <= 4095) then
+            c.state[direct_spill] = 1
+            if widen <> 0 then try widen_store(c, register, widen) end if
+            address_text := try join(c, "[sp, #", try num(c, above), "]")
+            if pair and c.p.thumb2 and above % 4 == 0 and above <= 1020 then
+                try three(c, try cat(c, op, "d"), source, upper, address_text)
+            else
+                try binary(c, op, source, address_text)
+                if pair then try binary(c, op, upper, try join(c, "[sp, #", try num(c, above + 4), "]")) end if
+            end if
             return
         end if
     end if
-    previous: usize = c.state[address_offset]
-    if c.state[address_line] > 0 and c.state[address_line] == c.state[emission_line] and not modules.same(register, "r6") and previous <= offset + 255 and offset <= previous + 255 then
+    if six and pair then
+        write := starts(op, "str")
+        if write then try move(c, 0, 6, 8) end if
+        try memory(c, op, "r0", offset, "r1", 0)
+        c.state[direct_spill] = 0
+        if not write then try move(c, 6, 0, 8) end if
+        return
+    end if
+    previous := c.state[address_offset]
+    if c.state[address_line] > 0 and c.state[address_line] == c.state[emission_line] and not six and previous <= offset + 255 and offset <= previous + 255 then
         if previous > offset then
             try binary(c, "adds", "r6", try hash_num(c, previous - offset))
         elsif previous < offset then
             try binary(c, "subs", "r6", try hash_num(c, offset - previous))
         end if
-        try binary(c, op, register, "[r6]")
-    elsif starts(op, "str") and modules.same(register, "r6") then
-        try frame_address_through(c, offset, 7)
-        try binary(c, op, register, "[r7]")
+    elsif starts(op, "str") and six then
+        --  Form the home in r6 even on a speculative pass. Moving
+        --  its value first leaves the allocator the actual clobber
+        --  so it will reconsider a slot held across this store.
+        try emit(c, "mov r0, r6")
+        try frame_address(c, offset, 6)
+        if widen == 0 then
+            try binary(c, op, "r0", "[r6]")
+        else
+            try widen_store(c, "r0", widen)
+            try binary(c, op, "r7", "[r6]")
+        end if
+        return
     elsif starts(op, "str") and modules.same(register, "r7") then
-        try frame_address_through(c, offset, 6)
-        try binary(c, op, register, "[r6]")
+        try store_address(c, offset)
     else
         try frame_address(c, offset, 6)
-        try binary(c, op, register, "[r6]")
     end if
-    if not modules.same(register, "r6") then
+    if widen <> 0 then try widen_store(c, register, widen) end if
+    try binary(c, op, source, "[r6]")
+    if pair then try binary(c, op, upper, "[r6, #4]") end if
+    if not six then
         c.state[address_line] = c.state[emission_line]
         c.state[address_offset] = offset
     end if
 end memory
+
+widen_store: (c: context, register: []u8, width: usize) -> none ! syntax.no_room =
+    try binary(c, if width == 1 then "uxtb" else "uxth" end if, "r7", register)
+end widen_store
 
 reserve: (c: context, bytes: usize) -> none ! syntax.no_room =
     c.state[sp_depth] = c.state[sp_depth] + bytes
