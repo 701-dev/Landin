@@ -47,6 +47,9 @@ def select(out, prefix):
 
 
 def check_selection(out, prefix):
+    # macOS spells its temporary directory through /var -> /private/var.
+    # Resolve only the common parent, keeping the expected installation fixed.
+    prefix = out.resolve(strict=True) / prefix.relative_to(out)
     exe = out / 'current' / BIN
     require(exe.resolve(strict=True) == prefix / BIN, exe)
     manifest = json.loads((prefix.parent / 'installation.json').read_text())
