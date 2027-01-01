@@ -282,6 +282,7 @@ eat: (sink x: u32) -> (n: u32) = n = x end eat
         ('sink-context', 't := identity(make())\n    u: bool = t'),
         ('nested-call', 't: bool = mix(make(), eat(make()))'),
         ('nested-sink', 't := identity(identity(make()))\n    u: bool = t'),
+        ('refused-sink', '_ = eat(identity(identity(make())))'),
         ('nested-flow', 't := mix(make(), mix(make(), 1)) + eat(s) + eat(s)'),
         ('nested-inout', 't: bool = identity(t: u32, x: bump(x: r))'),
         ('nested-duplicate', 't: bool = identity(identity(both(m, m)))'),
@@ -307,21 +308,57 @@ pick: (r: u32, sink s: box) -> none =
     {body}
 end pick
 """.encode(), 1
-    for name, args in (
-        ('negative', 't: u32, x: -1.5, y: r, n: 1'),
-        ('wrapped', 't: u32, x: (-1.5), y: r, n: 1'),
-        ('repeated', 't: bool, x: r, y: r, n: 1'),
-        ('aggregate', 't: bool, x: r, y: q, n: 1'),
-        ('reordered', 't: bool, y: r, x: r, n: 1'),
+    for name, call in (
+        ('negative', 'g4(t: u32, x: -1.5, y: r, n: 1)'),
+        ('wrapped', 'g4(t: u32, x: (-1.5), y: r, n: 1)'),
+        ('repeated', 'g4(t: bool, x: r, y: r, n: 1)'),
+        ('aggregate', 'g4(t: bool, x: r, y: q, n: 1)'),
+        ('reordered', 'g4(t: bool, y: r, x: r, n: 1)'),
+        ('literal', 'gp(t: bool, x: r, p: 1)'),
+        ('negative-literals', 'gp(t: u32, x: -1.5, p: -1)'),
+        ('member', 'g4(t: bool, x: r, y: bg.inner, n: 1)'),
+        ('construction', 'g4(t: bool, x: r, y: (value: 1), n: 1)'),
+        ('array', 'g4(t: bool, x: r, y: [1, 2], n: 1)'),
+        ('text', 'g4(t: bool, x: r, y: "a", n: 1)'),
+        ('control', 'g4(t: bool, x: r, y: if true then r else r end if, n: 1)'),
+        ('referent', 'gpt(t: bool, x: addr m, y: addr m)'),
+        ('element', 'ga(t: bool, x: ar, y: r)'),
     ):
         yield 'generic-conflict-' + name, check, f"""box: type = struct
     value: u32
 end box
+big: type = struct
+    inner: box
+end big
 g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
-pick: (r: u32, q: box) -> none =
-    t: bool = g4({args})
+gp: (t: type, x: t, p: ptr u32) -> (n: u32) = n = 1 end gp
+gpt: (t: type, x: ptr t, y: ptr t) -> (n: u32) = n = 1 end gpt
+ga: (t: type, x: [2]t, y: t) -> (n: u32) = n = 1 end ga
+pick: (r: u32, q: box, bg: big) -> none =
+    mut m: u32 = 0
+    mut ar: [2]u8 = [1, 2]
+    t: bool = {call}
 end pick
 """.encode(), 1
+    for actual, status in (('bool', 1), ('a', 0)):
+        yield 'generic-twice-' + actual, check, f"""g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
+wrap: (a: type, v: a) -> none =
+    _ = g4(t: {actual}, x: v, y: v, n: 1)
+end wrap
+pick: (r: u32, s: u8) -> none =
+    wrap(r)
+    wrap(s)
+end pick
+""".encode(), status
+    for size, args, status in ((4, 'pair, base', 0),
+                               (5, 'count: 2, pair: pair, base: base', 1)):
+        yield f'generic-alias-bound-{size}', check, f"""twice: type (fixed n: u32) = [n * 2]u8
+take: (fixed count: u32, pair: twice(count), base: [count]u8) -> none =
+end take
+pick: (pair: [{size}]u8, base: [2]u8) -> none =
+    take({args})
+end pick
+""".encode(), status
     yield 'generic-place-imported', ['check', library, '--root=.', 'main.ldn'], b"""import helpers
 one: () -> (v: u32) = v = 1 end one
 pick: () -> none =
@@ -844,11 +881,16 @@ def run(exe, work, name, args, data):
 
 def generic_pattern_cases(refine, driver, out, library_root):
     """The renderers describe closed patterns differently. Pin both labels."""
-    for name, call, labels in (
+    cases = (
         ('negative-pointer', 'gp(r, -1)', [('-1', 'ptr u32')]),
+        ('complement-pointer', 'gp(r, ~1)', [('~1', 'ptr u32')]),
+        # Parentheses are transparent. The operand span ends at the last digit.
+        ('binary-pointer', 'gp(r, ~(1 + 2))', [('~(1 + 2', 'ptr u32')]),
+        ('typed-pointer', 'gp(t: bool, x: r, p: r)', [('r', 't: bool'), ('r', 'ptr u32')]),
         ('closed-after-conflict', 'g4(t: bool, x: r, y: r, n: true)',
          [('r', 't: bool'), ('true', 'u32')]),
-    ):
+    )
+    for name, call, labels in cases:
         folder = out / ('generic-pattern-' + name)
         folder.mkdir()
         source = f"""g4: (t: type, x: t, y: t, n: u32) -> (k: u32) = k = n end g4
@@ -859,8 +901,10 @@ end pick
 """.encode()
         args = ['check', f'--library={library_root}', '--diagnostics=json', 'main.ldn']
         expected = []
+        cursor = source.index(call.encode())
         for value, related in labels:
-            start = source.index(value.encode(), source.index(call.encode()))
+            start = source.index(value.encode(), cursor)
+            cursor = start + len(value)
             other = source.rindex(related.encode()) if related == 't: bool' else source.index(related.encode())
             expected.append(('L0340', [(True, start, start + len(value)),
                                        (False, other, other + len(related))]))
@@ -872,7 +916,7 @@ end pick
                                       for span in item['labels']]) for item in reports]
             if status != 1 or actual != expected:
                 raise AssertionError((name, label, status, actual, expected))
-    print('2 paired generic pattern codes and spans matched', flush=True)
+    print(f'{len(cases)} paired generic pattern codes and spans matched', flush=True)
 
 
 def array_member_cases(refine, driver, out, library_root):

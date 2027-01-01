@@ -3,12 +3,18 @@ import compiler/landin/modules
 
 --  Repeated occurrences of a formal must agree. Keep the first use
 --  as the related location even when both occur inside one pattern.
-bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none ! syntax.no_room =
+bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> (ok: bool) ! syntax.no_room =
     --  The first deduction cell holds both the original value and the
     --  deciding formal, even after the caller's row view is restored.
+    ok = true
     mut c: cell = w.cells[at]
     if c.site <> 0 then
         if not same_actual_type(w, c.id, id) or c.amount <> amount then
+            --  One conflict per formal in this call, including bindings
+            --  reached through a reference or an array element.
+            ok = false
+            return when c.target <> 0
+            w.cells[at].target = site
             mut related: usize = c.site
             if c.site == site then
                 related = c.formal
@@ -28,6 +34,80 @@ bind_actual: (w: table, at: usize, site: usize, id: usize, amount: u64) -> none 
 end bind_actual
 
 deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) -> none ! syntax.no_room | unsupported =
+    mut pending: usize = 0
+    _ = try match_pattern(w, env, pattern, actual, site, true, pending)
+    _ = try check_pending_bounds(w, env, pending)
+end deduce
+
+--  A computed bound supplies no binding. Compare it immediately if
+--  possible, otherwise keep the obligation until both passes finish.
+bound_ready: (w: table, env: instance, key: usize) -> (ready: bool) =
+    ready = true
+    return when key == 0
+    at := lookup(w, env, key)
+    if at <> 0 then
+        ready = w.cells[at].site <> 0
+        return
+    end if
+    for i in usize(1)..w.store.items[key - 1].slots do
+        ready = bound_ready(w, env, child(w, key, i))
+        return when not ready
+    end for
+end bound_ready
+
+match_bound: (w: table, env: instance, bound: usize, amount: u64, site: usize, inout pending: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    ok = true
+    at := lookup(w, env, bound)
+    if at <> 0 then
+        ok = try bind_actual(w, at, site, 0, amount)
+    elsif not bound_ready(w, env, bound) then
+        next := try reserve(w, 1)
+        w.cells[next] = (formal: bound, id: 0, amount: amount, site: site, target: pending)
+        pending = next
+    else
+        ok = try check_bound_value(w, env, bound, amount, site)
+    end if
+end match_bound
+
+check_bound_value: (w: table, env: instance, bound: usize, amount: u64, site: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    before := w.count[0]
+    ok = try fixed_input(w, env, bound) == amount
+    if w.count[0] <> before then
+        ok = false
+    elsif not ok then
+        try report(w, 340, site, bound, false, false)
+    end if
+end check_bound_value
+
+--  A bound inside an alias names the alias's own formals. Substitute
+--  the application in the enclosing environment to evaluate all its
+--  bounds with the right tuple, including through another alias.
+check_obligation: (w: table, env: instance, c: cell) -> (ok: bool) ! syntax.no_room | unsupported =
+    if c.id == 0 then
+        ok = try check_bound_value(w, env, c.formal, c.amount, c.site)
+        return
+    end if
+    expected := try substitute(w, env, c.formal)
+    ok = expected <> 0 and same_actual_type(w, expected, c.id)
+    if expected <> 0 and not ok then
+        try report(w, 340, c.site, usize(c.amount), false, false)
+    end if
+end check_obligation
+
+check_pending_bounds: (w: table, env: instance, pending: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    ok = true
+    mut at := pending
+    while at <> 0 do
+        c := w.cells[at]
+        if bound_ready(w, env, c.formal) then
+            ok = try check_obligation(w, env, c) and ok
+        end if
+        at = c.target
+    end while
+end check_pending_bounds
+
+match_pattern: (w: table, env: instance, pattern: usize, actual: usize, site: usize, outer: bool, inout pending: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    ok = false
     return when actual == 0
     --  An anonymous result list is not a type actual for an instance.
     if multiple_results(w, actual) then
@@ -36,12 +116,14 @@ deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) ->
     end if
     at: usize = lookup(w, env, pattern)
     if at <> 0 then
-        try bind_actual(w, at, site, actual, 0)
+        ok = try bind_actual(w, at, site, actual, 0)
         return
     end if
     k: usize = w.store.items[pattern - 1].kind
     a: row = w.rows[actual]
-    if k == syntax.k_type_application then
+    if k == syntax.k_atom_union_type and w.store.items[pattern - 1].slots == 1 and lookup(w, env, child(w, pattern, 1)) <> 0 then
+        ok = try match_pattern(w, env, child(w, pattern, 1), actual, site, outer, pending)
+    elsif k == syntax.k_type_application then
         index: usize = w.meanings[child(w, pattern, 1) - 1].bound
         fail unsupported when index == 0
         decl: usize = declared(w, index)
@@ -50,21 +132,40 @@ deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) ->
             --  Match the expansion first, then project its bindings
             --  back through the written arguments of the alias.
             alias: instance = try parameters(w, decl, 2)
-            try deduce(w, alias, body, actual, site)
-            try project_tuple(w, env, pattern, alias.actuals, alias.arity, site)
+            mut inner: usize = 0
+            ok = try match_pattern(w, alias, body, actual, site, false, inner)
+            return when not ok
+            ok = try project_tuple(w, env, pattern, alias.actuals, alias.arity, site, pending)
+            return when not ok or inner == 0
+            --  Keep the original bound as the related location.
+            origin := w.cells[inner]
+            bound := if origin.id == 0 then u64(origin.formal) else origin.amount end if
+            obligation: cell = (formal: pattern, id: actual, amount: bound, site: site, target: pending)
+            if bound_ready(w, env, pattern) then
+                ok = try check_obligation(w, env, obligation)
+            else
+                w.cells[inner] = obligation
+                pending = inner
+            end if
         elsif a.kind == nominal and a.owner == index then
-            try project_tuple(w, env, pattern, a.actuals, a.arity, site)
+            ok = try project_tuple(w, env, pattern, a.actuals, a.arity, site, pending)
         else
             try report(w, 340, site, pattern, false, false)
         end if
     elsif k == syntax.k_array_type and a.kind == fixed_array then
-        n: usize = lookup(w, env, child(w, pattern, 1))
-        if n <> 0 then
-            try bind_actual(w, n, site, 0, a.length)
+        ok = try match_bound(w, env, child(w, pattern, 1), a.length, site, pending)
+        return when not ok
+        ok = try match_pattern(w, env, child(w, pattern, 2), a.element, site, false, pending)
+    elsif k == syntax.k_slice_type and outer and a.kind == fixed_array and (w.store.items[site - 1].kind == syntax.k_name_reference or w.store.items[site - 1].kind == syntax.k_member_selection) then
+        --  A place lends its array. The ordinary call checks writability.
+        ok = try match_pattern(w, env, child(w, pattern, 1), a.element, site, false, pending)
+    elsif (k == syntax.k_pointer_type and a.kind == pointer) or (k == syntax.k_slice_type and a.kind == slice) then
+        permission := w.store.items[pattern - 1].writable
+        if a.view <> 0 or a.empty <> 0 or (a.writable <> permission and (not outer or permission <> 0)) then
+            try report_values(w, 340, site, pattern, false, false, u64(actual), 0)
+            return
         end if
-        try deduce(w, env, child(w, pattern, 2), a.element, site)
-    elsif (k == syntax.k_pointer_type and a.kind == pointer) or (k == syntax.k_slice_type and (a.kind == slice or a.kind == fixed_array)) then
-        try deduce(w, env, child(w, pattern, 1), a.element, site)
+        ok = try match_pattern(w, env, child(w, pattern, 1), a.element, site, false, pending)
     elsif k == syntax.k_function_type and a.kind == callable then
         signature: usize = signature_node(w, actual)
         returns: usize = child(w, signature, 1)
@@ -73,51 +174,63 @@ deduce: (w: table, env: instance, pattern: usize, actual: usize, site: usize) ->
             try report(w, 340, site, pattern, false, false)
             return
         end if
+        faults := child(w, pattern, 2)
+        errors := child(w, signature, 2)
+        if w.store.items[pattern - 1].c_abi <> w.store.items[signature - 1].c_abi or w.store.items[pattern - 1].variadic <> w.store.items[signature - 1].variadic
+          or (faults == 0) <> (errors == 0) or (faults <> 0 and w.store.items[faults - 1].kind <> w.store.items[errors - 1].kind) then
+            try report(w, 340, site, pattern, false, false)
+            return
+        end if
+        ok = true
+        if faults <> 0 and w.store.items[faults - 1].kind <> syntax.k_inferred_error_set then
+            ok = try match_pattern(w, env, faults, signature_part(w, actual, errors), site, false, pending)
+            return when not ok
+        end if
         mut i: usize = 3
         while i <= w.store.items[pattern - 1].slots do
             p: usize = runtime_part(w, signature, i - 2)
             if p == 0 then
+                ok = false
                 try report(w, 340, site, pattern, false, false)
                 return
             end if
-            try deduce(w, env, child(w, child(w, pattern, i), 1), signature_part(w, actual, p), site)
+            ok = try match_pattern(w, env, child(w, child(w, pattern, i), 1), signature_part(w, actual, p), site, false, pending)
+            return when not ok
             inc i
         end while
-        faults: usize = child(w, pattern, 2)
-        if faults <> 0 and w.store.items[faults - 1].slots == 1 then
-            if child(w, signature, 2) == 0 then
-                try report(w, 340, site, faults, false, false)
-                return
-            end if
-            try deduce(w, env, child(w, faults, 1), signature_part(w, actual, child(w, signature, 2)), site)
-        end if
         if results <> 0 then
             i = 1
             while i <= w.store.items[results - 1].slots do
                 p: usize = child(w, returns, i)
-                try deduce(w, env, child(w, child(w, results, i), 1), signature_part(w, actual, p), site)
+                ok = try match_pattern(w, env, child(w, child(w, results, i), 1), signature_part(w, actual, p), site, false, pending)
+                return when not ok
                 inc i
             end while
         end if
     elsif k == syntax.k_array_type or k == syntax.k_pointer_type or k == syntax.k_slice_type or k == syntax.k_function_type then
         try report(w, 340, site, pattern, false, false)
+    else
+        expected := try substitute(w, env, pattern)
+        ok = true
+        return when outer and a.kind == atoms and w.rows[expected].kind == atoms and subset(w, actual, expected)
+        ok = same_actual_type(w, expected, actual)
+        if not ok then
+            try report_values(w, 340, site, pattern, false, false, u64(actual), 0)
+        end if
     end if
-end deduce
+end match_pattern
 
-project_tuple: (w: table, env: instance, pattern: usize, base: usize, n: usize, site: usize) -> none ! syntax.no_room | unsupported =
-    before: usize = w.count[0]
+project_tuple: (w: table, env: instance, pattern: usize, base: usize, n: usize, site: usize, inout pending: usize) -> (ok: bool) ! syntax.no_room | unsupported =
+    ok = true
     fail unsupported when n + 1 <> w.store.items[pattern - 1].slots
     mut i: usize = 0
-    while i < n and w.count[0] == before do
+    while i < n and ok do
         part: usize = child(w, pattern, i + 2)
         c: cell = w.cells[base + i]
         if c.id <> 0 then
-            try deduce(w, env, part, c.id, site)
-        else
-            at: usize = lookup(w, env, part)
-            if at <> 0 and c.site <> 0 then
-                try bind_actual(w, at, site, 0, c.amount)
-            end if
+            ok = try match_pattern(w, env, part, c.id, site, false, pending)
+        elsif c.site <> 0 then
+            ok = try match_bound(w, env, part, c.amount, site, pending)
         end if
         inc i
     end while
@@ -268,59 +381,6 @@ result_type: (w: table, key: usize, env: instance) -> (id: usize) ! syntax.no_ro
     end if
 end result_type
 
---  Reports are sorted by source position. A nested call's place
---  report may follow the mismatch between this argument and its
---  parameter. Replace only that mismatch, preserving nested reports.
-pattern_failure: (w: table, env: instance, part: usize, p: usize, want: usize, explicit: usize) -> none ! syntax.no_room =
-    kind := w.store.items[part - 1].kind
-    return when kind == syntax.k_text_literal or kind == syntax.k_raw_literal
-    --  Lending an array to a slice uses ordinary argument diagnostics.
-    return when w.rows[want].kind == slice and (w.rows[part].lent <> 0 or w.rows[w.rows[part].typed].kind == fixed_array or kind == syntax.k_array_literal)
-    pattern := child(w, p, 1)
-    at := lookup(w, env, pattern)
-    conflict := at <> 0 and explicit <> 0
-    --  contextual points at the operand of a negated literal.
-    mut primary := part
-    if kind == syntax.k_negation and (literal(w, part) or w.store.items[child(w, part, 1) - 1].kind == syntax.k_float_literal) then
-        primary = child(w, part, 1)
-    end if
-    mut i := w.count[0]
-    while i > 0 do
-        dec i
-        context := w.contexts[i]
-        mut actual := context.actual
-        if w.issues[i].code == 334 and conflict and kind == syntax.k_name_reference then
-            --  A struct used as a scalar points back to its declaration.
-            continue when context.primary <> part or context.secondary <> declared(w, w.meanings[part - 1].bound)
-            actual = u64(w.rows[w.rows[part].typed].kind)
-        else
-            continue when w.issues[i].code <> 301 or context.primary <> primary or context.secondary <> p
-        end if
-        continue when context.job <> 0 and context.job <> w.count[active_view]
-        dec w.count[0]
-        while i < w.count[0] do
-            w.issues[i] = w.issues[i + 1]
-            w.contexts[i] = w.contexts[i + 1]
-            inc i
-        end while
-        if conflict then
-            --  Each explicit formal has one deciding cell per call. Keep
-            --  its first conflict, even when later arguments also fail.
-            for j in usize(0)..<w.count[0] do
-                return when w.issues[j].code == 340 and w.contexts[j].expected == u64(at) and w.contexts[j].secondary == w.cells[at].site
-            end for
-            try report_values(w, 340, part, w.cells[at].site, false, false, actual, u64(at))
-        else
-            mut related := pattern
-            if w.store.items[pattern - 1].kind == syntax.k_array_type then
-                related = child(w, pattern, 1)
-            end if
-            try report_values(w, 340, part, related, false, false, u64(w.rows[part].typed), 0)
-        end if
-        return
-    end while
-end pattern_failure
-
 labeled_argument: (w: table, key: usize, pos: usize) -> (arg: usize) =
     for j in usize(2)..w.store.items[key - 1].slots do
         arg = child(w, key, j)
@@ -329,10 +389,98 @@ labeled_argument: (w: table, key: usize, pos: usize) -> (arg: usize) =
     arg = 0
 end labeled_argument
 
+--  D419: these arguments contribute no equation when the written
+--  pattern is closed before deduction. Only an explicit tuple can
+--  close a dependent pattern here.
+needs_parameter: (w: table, part: usize) -> (yes: bool) =
+    k := w.store.items[part - 1].kind
+    yes = k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition
+      or k == syntax.k_pointer_conversion or k == syntax.k_any_construction or k == syntax.k_zeroed_literal
+      or k == syntax.k_struct_literal or (k == syntax.k_labeled_application and w.meanings[part - 1].application == 2)
+end needs_parameter
+
+--  D138: match each argument's own type in parameter order, even
+--  after a refusal. A nested call can report a bad place and still
+--  supply a descriptor. Only failure to obtain or match it stops
+--  this call from getting a signature.
+deduce_arguments: (w: table, env: instance, key: usize, labeled: bool, explicit: bool) -> (good: bool) ! syntax.no_room | unsupported =
+    good = true
+    mut pending: usize = 0
+    for phase in usize(0)..1 do
+        mut ordinal: usize = 1
+        mut pos: usize = 0
+        loop do
+            inc pos
+            p := runtime_part(w, env.routine, pos)
+            break when p == 0
+            continue when w.store.items[p - 1].site <> 0
+            mut part: usize = 0
+            if labeled then
+                part = child(w, labeled_argument(w, key, pos), 1)
+            else
+                inc ordinal
+                part = child(w, key, ordinal)
+            end if
+            pattern := child(w, p, 1)
+            k := w.store.items[part - 1].kind
+            closed := explicit or not dependent(w, env, pattern)
+            continue when closed and needs_parameter(w, part)
+            mut actual: usize = 0
+            family := literal_family(w, part)
+            if phase == 0 then
+                --  A typed peer or an illegal inner operation can
+                --  settle an otherwise untyped numeric expression.
+                if family <> 0 then
+                    _ = try hint(w, part)
+                    continue when w.rows[part].visited == 0
+                end if
+                if k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition or k == syntax.k_struct_literal then
+                    try report(w, 304, part, 0, false, false)
+                    good = false
+                    continue
+                end if
+                if k == syntax.k_labeled_application and w.meanings[part - 1].application == 2 then
+                    --  D420: match the named body before building its fields.
+                    actual = try describe(w, child(w, part, 1))
+                else
+                    mut context: usize = 0
+                    if closed and (k == syntax.k_text_literal or k == syntax.k_raw_literal or k == syntax.k_empty_slice_literal) then
+                        expected := try substitute(w, env, pattern)
+                        if w.rows[expected].kind == pointer or w.rows[expected].kind == slice then context = expected end if
+                    end if
+                    actual = try expression(w, part, context, p)
+                end if
+            else
+                --  D372: only the still-untyped numeric trees wait.
+                --  After a refusal there is no default for a missing
+                --  or nonnumeric context. Numeric widths still apply.
+                continue when family == 0 or w.rows[part].visited <> 0
+                expected := try substitute(w, env, pattern)
+                kind := w.rows[expected].kind
+                continue when not good and (kind < 6 or kind > 19)
+                mut width: usize = 0
+                if (family == 4 and kind >= 6 and kind <= 17) or (family == 5 and (kind == 18 or kind == 19)) then
+                    width = expected
+                end if
+                actual = try expression(w, part, width, p)
+            end if
+            if actual == 0 then
+                good = false
+            else
+                good = try match_pattern(w, env, pattern, actual, part, true, pending) and good
+            end if
+        end loop
+    end for
+    good = try check_pending_bounds(w, env, pending) and good
+end deduce_arguments
+
 generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_room | unsupported =
+    id = try instantiate_call(w, key, routine, false)
+end generic_call
+
+instantiate_call: (w: table, key: usize, routine: usize, discovery_only: bool) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     env: instance = try parameters(w, routine, 4)
-    mut chosen: usize = 0
     labeled: bool = w.store.items[key - 1].kind == syntax.k_labeled_application
     mut i: usize = 2
     mut explicit: usize = 0
@@ -340,6 +488,12 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
         before := w.count[0]
         explicit = try check_labels_at_call(w, env, key)
         return when w.count[0] <> before
+    else
+        count := w.store.items[key - 1].slots - 1
+        if written_position(w, routine, count + 1, 1) <> 0 or (count <> 0 and written_position(w, routine, count, 1) == 0) then
+            try report(w, 327, key, routine, false, false)
+            return
+        end if
     end if
     static_start := w.count[0]
     while labeled and i <= w.store.items[key - 1].slots do
@@ -349,9 +503,18 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
             at: usize = env.actuals + w.meanings[arg - 1].position - 1
             value_node: usize = child(w, arg, 1)
             if role == 2 then
-                try bind_actual(w, at, arg, try substitute(w, w.work[w.count[active_view]], value_node), 0)
+                _ = try bind_actual(w, at, arg, try substitute(w, w.work[w.count[active_view]], value_node), 0)
             else
-                try bind_actual(w, at, arg, 0, try fixed_input(w, w.work[w.count[active_view]], value_node))
+                _ = try bind_actual(w, at, arg, 0, try fixed_input(w, w.work[w.count[active_view]], value_node))
+            end if
+        else
+            p := runtime_part(w, routine, w.meanings[arg - 1].position)
+            if p == 0 or child(w, arg, 1) == 0 then
+                try report(w, 327, arg, routine, false, false)
+                return
+            elsif w.store.items[p - 1].site <> 0 and caller_parameter(w, child(w, arg, 1)) == 0 then
+                try report(w, 327, arg, p, false, false)
+                return
             end if
         end if
         inc i
@@ -368,121 +531,38 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
             inc i
         end while
     end if
-    --  D372: typed actuals bind first. A pending numeric literal
-    --  then takes a bound scalar width of its family or its default.
-    mut phase: usize = 0
-    --  Only a failed pattern or an untyped argument prevents a call
-    --  from supplying its result. A nested call can diagnose a place
-    --  and still supply a type, as can an array with a bad element.
-    mut matched := true
-    while phase < 4 do
-        i = 2
-        mut n: usize = 0
-        --  Validate explicit bindings in parameter order, regardless
-        --  of label order. An omitted caller parameter has no argument.
-        ordered := phase == 2 and explicit <> 0
-        while (ordered and runtime_part(w, routine, i - 1) <> 0) or (not ordered and i <= w.store.items[key - 1].slots) do
-            arg := if ordered then labeled_argument(w, key, i - 1) else child(w, key, i) end if
-            if arg == 0 then
-                inc i
-                continue
-            end if
-            mut part: usize = arg
-            mut pos: usize = written_position(w, routine, i - 1, 1)
-            if labeled then
-                pos = w.meanings[arg - 1].position
-                part = child(w, arg, 1)
-            end if
-            if not labeled or w.meanings[arg - 1].role == 1 then
-                p: usize = runtime_part(w, routine, pos)
-                if p == 0 then
-                    try report(w, 327, key, routine, false, false)
-                    return
-                end if
-                if w.store.items[p - 1].site <> 0 and caller_parameter(w, part) == 0 then
-                    try report(w, 327, arg, p, false, false)
-                    return
-                end if
-                inc n
-                pattern: usize = child(w, p, 1)
-                --  An earlier failed initializer leaves no actual to
-                --  check, even for a closed parameter of this signature.
-                if phase == 0 and w.store.items[part - 1].kind == syntax.k_name_reference then
-                    bound := w.meanings[part - 1].bound
-                    if bound <> 0 and w.declarations[bound - 1].sort == 10 then
-                        local := w.rows[declared(w, bound)]
-                        return when local.inferring == 2 and local.identity == 0
-                    end if
-                end if
-                open_pattern: bool = phase < 2 and explicit == 0 and dependent(w, env, pattern)
-                mut family: usize = 0
-                if open_pattern then
-                    family = literal_family(w, part)
-                    if family <> 0 and w.store.items[part - 1].kind == syntax.k_if_statement and try hint(w, part) <> 0 then
-                        family = 0
-                    end if
-                end if
-                if open_pattern and ((phase == 0) == (family == 0)) then
-                    k: usize = w.store.items[part - 1].kind
-                    if k == syntax.k_array_literal or k == syntax.k_array_repetition or k == syntax.k_mixed_array_repetition then
-                        try report(w, 304, part, 0, false, false)
-                        return
-                    end if
-                    mut want: usize = 0
-                    if phase == 1 then
-                        at: usize = lookup(w, env, pattern)
-                        if at <> 0 then
-                            held: usize = w.cells[at].id
-                            kind: usize = w.rows[held].kind
-                            if (family == 4 and kind >= 6 and kind <= 17) or (family == 5 and (kind == 18 or kind == 19)) then
-                                want = held
-                            end if
-                        end if
-                    end if
-                    actual: usize = try expression(w, part, want, 0)
-                    return when actual == 0
-                    --  deduce reports only structural conflicts.
-                    prior := w.count[0]
-                    try deduce(w, env, pattern, actual, part)
-                    if w.count[0] <> prior then matched = false end if
-                elsif phase == 2 then
-                    want: usize = try substitute(w, env, pattern)
-                    if try contextual(w, part, want, p, true) == 0 then
-                        matched = false
-                        try pattern_failure(w, env, part, p, want, explicit)
-                    end if
-                elsif phase == 3 then
-                    --  Only a matched signature imposes place requirements.
-                    try argument_place(w, key, routine, 1, i, part, p)
-                end if
-            end if
-            inc i
-        end while
-        return when not matched
-        if not labeled and written_position(w, routine, n + 1, 1) <> 0 then
-            try report(w, 327, key, routine, false, false)
-            return
-        end if
-        if phase == 1 then
-            chosen = try enqueue(w, env, key)
-            return when chosen == 0
-            --  Inference still instantiates the generic and checks its
-            --  constraints and body. Only a live caller needs an edge.
-            if w.work[chosen].call_site == 0 then
-                w.work[chosen].call_site = key
-            end if
-            if w.count[inferring_binding] <> declaration_only then
-                try record_call(w, key, chosen, 0, 0, 0, 0)
-                mut selected: selection = w.selections[w.count[calls]]
-                selected.deduction = env.actuals
-                w.selections[w.count[calls]] = selected
-            else
-                --  Record discovery without creating a live call edge.
-                w.rows[key].discovery_job = chosen
-            end if
-        end if
-        inc phase
-    end while
+    return when not try deduce_arguments(w, env, key, labeled, explicit <> 0)
+    chosen := try enqueue(w, env, key)
+    return when chosen == 0
+    --  Inference still instantiates the generic and checks its
+    --  constraints and body. Only a live caller needs an edge.
+    if w.work[chosen].call_site == 0 then
+        w.work[chosen].call_site = key
+    end if
+    if w.count[inferring_binding] <> declaration_only then
+        try record_call(w, key, chosen, 0, 0, 0, 0)
+        mut selected: selection = w.selections[w.count[calls]]
+        selected.deduction = env.actuals
+        w.selections[w.count[calls]] = selected
+    else
+        --  Record discovery without creating a live call edge.
+        w.rows[key].discovery_job = chosen
+    end if
+
+    return when discovery_only
+    --  Only a successful instance checks ordinary arguments in
+    --  written order. A refused place needs no contextual construction.
+    for slot in usize(2)..w.store.items[key - 1].slots do
+        arg := child(w, key, slot)
+        continue when labeled and w.meanings[arg - 1].role <> 1
+        part := if labeled then child(w, arg, 1) else arg end if
+        position := if labeled then w.meanings[arg - 1].position else written_position(w, routine, slot - 1, 1) end if
+        p := runtime_part(w, routine, position)
+        before := w.count[0]
+        try argument_place(w, key, routine, 1, slot, part, p)
+        continue when w.count[0] <> before
+        _ = try contextual(w, part, try substitute(w, env, child(w, p, 1)), p, true)
+    end for
     mut pos: usize = 1
     mut param: usize = runtime_part(w, routine, pos)
     while param <> 0 do
@@ -498,10 +578,10 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
     --  A reused instance returns its original descriptor, even if
     --  the new deduction supplied an equivalent atom set.
     id = try result_type(w, key, w.work[chosen])
-end generic_call
+end instantiate_call
 
---  Closed parameters supply context before deduction. A pattern
---  mentioning even one static formal must wait for its own match.
+--  Dependency is a property of the written pattern. A binding
+--  learned from another runtime argument cannot change it.
 dependent: (w: table, env: instance, key: usize) -> (yes: bool) =
     yes = false
     return when key == 0

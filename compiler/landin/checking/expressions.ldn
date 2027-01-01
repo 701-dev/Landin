@@ -708,6 +708,21 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
     fail unsupported when key == 0
     mut r: row = w.rows[key]
     id = r.typed
+    k: usize = w.store.items[key - 1].kind
+    --  An ordinary sink or inout has already refused a call as a
+    --  temporary. Discovery still instantiates its generic target
+    --  unless inference refused it before discovery. Neither case
+    --  runs the instance's ordinary argument checks.
+    if r.visited == 0 and parameter and w.store.items[owner - 1].convention <> 0 and (k == syntax.k_call or k == syntax.k_labeled_application) then
+        target := w.meanings[child(w, key, 1) - 1].bound
+        if target <> 0 and w.declarations[target - 1].sort == 0 and template(w, declared(w, target)) then
+            if w.count[inferring_binding] == 0 then
+                _ = try instantiate_call(w, key, declared(w, target), true)
+            end if
+            refuse_expression(w, key)
+            return
+        end if
+    end if
     if r.visited == 0 then
         r.visited = 1
         w.rows[key] = r
@@ -723,7 +738,6 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         w.rows[key] = r
     end if
-    k: usize = w.store.items[key - 1].kind
     if r.initializer <> 0 and w.rows[id].kind == fixed_array and (k == syntax.k_negation or (k >= syntax.k_multiply and k <= syntax.k_wrapping_subtract)) then
         if want == 0 then
             try report(w, 305, key, 0, false, false)
