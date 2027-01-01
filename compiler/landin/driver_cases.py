@@ -308,6 +308,27 @@ pick: (r: u32, sink s: box) -> none =
     {body}
 end pick
 """.encode(), 1
+    for name, body in (
+        ('typed', 't: bool = gd(s, 256)'),
+        ('parentheses', 't: bool = gd(s, (256))'),
+        ('aggregate', 't: box = gd(s, 256)'),
+        ('return', 'return gd(s, 256)'),
+        ('argument', 'take(gd(s, 256))'),
+        ('float', 't: bool = gd(f, 1.0e60)'),
+        ('inferred', 't := gd(s, 256)\n    u: bool = t'),
+        ('negative', 't: bool = gd(s, -1)'),
+        ('operator', 't: bool = gd(s, s + 256)'),
+        ('nested', 't: bool = gd(s, gd(s, 256))'),
+    ):
+        yield 'generic-range-' + name, check, f"""box: type = struct
+    value: u32
+end box
+gd: (t: type, x: t, y: t) -> (k: t) = k = x end gd
+take: (b: bool) -> none = end take
+pick: (s: u8, f: f32) -> none =
+    {body}
+end pick
+""".encode(), 1
     for name, call in (
         ('negative', 'g4(t: u32, x: -1.5, y: r, n: 1)'),
         ('wrapped', 'g4(t: u32, x: (-1.5), y: r, n: 1)'),

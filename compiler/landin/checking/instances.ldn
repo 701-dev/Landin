@@ -24,6 +24,7 @@ public instance: type = struct
     signature_faults: usize
     inferred: usize
     incomplete: bool
+    deducing: bool
     first_call: usize
     discovery: usize
     settled: usize

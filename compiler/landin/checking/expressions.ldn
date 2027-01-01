@@ -1036,6 +1036,7 @@ synthesise: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         end if
         f: rounded = decode_float(w, key, w.rows[id].kind)
         if f.overflow <> 0 then
+            w.rows[key].failed_operand = 1
             try report_types(w, 300, key, 0, false, false, 0, id)
         end if
     elsif k == syntax.k_true_literal or k == syntax.k_false_literal then

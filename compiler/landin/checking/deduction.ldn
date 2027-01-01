@@ -403,7 +403,7 @@ end needs_parameter
 --  after a refusal. A nested call can report a bad place and still
 --  supply a descriptor. Only failure to obtain or match it stops
 --  this call from getting a signature.
-deduce_arguments: (w: table, env: instance, key: usize, labeled: bool, explicit: bool) -> (good: bool) ! syntax.no_room | unsupported =
+deduce_arguments: (w: table, env: instance, key: usize, labeled: bool, explicit: bool, inout refused_literal: bool) -> (good: bool) ! syntax.no_room | unsupported =
     good = true
     mut pending: usize = 0
     for phase in usize(0)..1 do
@@ -463,6 +463,11 @@ deduce_arguments: (w: table, env: instance, key: usize, labeled: bool, explicit:
                     width = expected
                 end if
                 actual = try expression(w, part, width, p)
+                --  Refusal belongs to the digits. A negation or other
+                --  operator above them keeps its committed type.
+                if (k == syntax.k_integer_literal or k == syntax.k_float_literal) and w.rows[part].failed_operand <> 0 then
+                    refused_literal = true
+                end if
             end if
             if actual == 0 then
                 good = false
@@ -531,7 +536,13 @@ instantiate_call: (w: table, key: usize, routine: usize, discovery_only: bool) -
             inc i
         end while
     end if
-    return when not try deduce_arguments(w, env, key, labeled, explicit <> 0)
+    view := w.count[active_view]
+    nested := w.work[view].deducing
+    w.work[view].deducing = true
+    mut refused_literal: bool = false
+    good := try deduce_arguments(w, env, key, labeled, explicit <> 0, refused_literal)
+    w.work[view].deducing = nested
+    return when not good
     chosen := try enqueue(w, env, key)
     return when chosen == 0
     --  Inference still instantiates the generic and checks its
@@ -550,6 +561,11 @@ instantiate_call: (w: table, key: usize, routine: usize, discovery_only: bool) -
     end if
 
     return when discovery_only
+    --  Discovery matched the chosen width and found the instance.
+    --  Body deduction sees the refused literal on its second visit.
+    --  Inference and enclosing deduction already took the call's
+    --  result on the first visit, so neither repeats that match.
+    return when refused_literal and not nested and w.count[inferring_binding] == 0
     --  Only a successful instance checks ordinary arguments in
     --  written order. A refused place needs no contextual construction.
     for slot in usize(2)..w.store.items[key - 1].slots do
