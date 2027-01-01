@@ -274,6 +274,44 @@ end main
     for name in ('fail', 'cancel'):
         yield name, ['compile', *base, *reports, '--toolchain=./tool', 'main.ldn', '-o', 'program'], simple, (
             143 if name == 'cancel' else 1)
+    arithmetic = source('runtime/add-exits-with-its-sum')
+    for target in ('cortex-m0', 'rv32', 'xtensa'):
+        # Assembly alone has no reset entry. Lines work with or without
+        # startup, and the full-debug refusal must suggest the right mode.
+        flags = ['compile', f'--library={library_root}', '--target=' + target,
+                 '--emit=asm', 'main.ldn', '-o', 'out.s']
+        for mode, status in (('none', 0), ('lines', 0), ('full', 1)):
+            args = [*flags, '--debug=' + mode]
+            yield f'{target}-{mode}', args, arithmetic, status
+            yield f'{target}-entry-{mode}', [*args, '--firmware-entry=reset'], (
+                b'mut ticks: u32 = 1\nreset: () -> none = ticks += 1 end reset\n'), status
+    for target in ('wasm32', 'wasm32-wasi', 'wasm32-browser'):
+        flags = ['compile', f'--library={library_root}', '--target=' + target, 'main.ldn', '-o', 'out.wasm']
+        yield target, flags, arithmetic, 0
+        yield target + '-library', flags, b'public identity: (x: i64) -> (y: i64) = x end identity\n', 0
+        yield target + '-debug', [*flags, '--debug=lines'], arithmetic, 1
+        yield target + '-assembly', [*flags, '--emit=asm'], arithmetic, 1
+    for target, data in (
+            ('wasm32-wasi', (ROOT / 'compiler/tests/wasi/pages.ldn').read_bytes()),
+            ('wasm32-browser', b'import platform/browser\npublic main: () -> (code: i32) = i32(browser.finish()) end main\n')):
+        yield target + '-import', [
+            'compile', f'--library={library_root}', '--target=' + target,
+            'main.ldn', '-o', 'out.wasm'], data, 0
+    # Aggregate result addresses are already in the lowered parameter
+    # list. Exercise their signatures, indirect loads and error codes.
+    for fixture in ('infallible-function-values', 'declared-errors-direct-and-inferred',
+                    'declared-errors-indirect-abi'):
+        yield 'wasm32-' + fixture, [
+            'compile', f'--library={library_root}', '--target=wasm32', '--optimize=speed',
+            'main.ldn', '-o', 'out.wasm'], source('runtime/' + fixture), 0
+    yield 'wasm32-data', ['compile', f'--library={library_root}', '--target=wasm32',
+                          '--optimize=none', 'main.ldn', '-o', 'out.wasm'], b"""mut items: [3]i32 = [5, 37, 0]
+public main: () -> (code: i32) =
+    items[2] = items[0] + items[1]
+    code = items[2]
+end main
+""", 0
+    yield 'linux-rv64-libc', [*asm, '--target=linux-rv64', '--debug=full'], arithmetic, 0
     for cpu in ('linux-x86-64', 'linux-arm64'):
         yield cpu + '-debug', [*asm, '--target=' + cpu, '--debug=full'], simple, 0
         for opt in ('none', 'size', 'speed'):

@@ -42,6 +42,9 @@ show_xtensa: (w: checking.table, t: lowering.table, units: []modules.unit, heade
         r: lowering.item = t.items[i]
         inc i
         if r.blocks > 0 and r.datum == 0 then
+            if r.declaration <> 0 and w.store.items[checking.declared(w, r.declaration) - 1].boot <> 0 then
+                try hosted.append(o, "\x00")
+            end if
             frame: usize = try xtensa.routine(d, i, serial[0..<1])
             mut stack: usize = 0
             if frame <> 0 then

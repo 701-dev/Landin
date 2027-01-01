@@ -9,9 +9,8 @@ import strings/hex
 --  D192 takes the IR's caller order. Debugging and panic sites require
 --  every source, including ones no caller value refers to.
 map_rows: (o: hosted.output, f: files, callers: []usize, all_files: bool,
-           panic: bool, path: []mut u8) -> none ! syntax.no_room | locations.outside =
+           panic: bool, path: []mut u8, offset: usize, inout base: u64) -> none ! syntax.no_room | locations.outside =
     count := if all_files or panic then lenof f.slots else lenof callers end if
-    mut base: u64 = 1
     for i in usize(0)..<count do
         id := if all_files or panic then i + 1 else callers[i] end if
         s := try snapshot(f, id)
@@ -19,9 +18,9 @@ map_rows: (o: hosted.output, f: files, callers: []usize, all_files: bool,
         mut length: [1]usize = zeroed
         name: hosted.output = (bytes: path, used: length[0..<1])
         try recorded_name(name, s.name, f.logical[id - 1])
-        if i > 0 then try hosted.append(o, ",\n") end if
+        if offset + i > 0 then try hosted.append(o, ",\n") end if
         try hosted.append(o, "    {\"file_id\": ")
-        try hosted.decimal(o, u128(id))
+        try hosted.decimal(o, u128(offset + id))
         try hosted.append(o, ",\"path_hex\":\"")
         try encoded(o, path[0..<length[0]])
         try hosted.append(o, "\",\"source_sha256\":\"")
@@ -78,6 +77,14 @@ end finish_hash
 public create_map: (r: toolchain.request, f: files, callers: []usize, panic: bool,
                     path: []mut u8, assembly: hosted.output, sidecar: hosted.output)
                    -> (id: []u8 from sidecar) ! syntax.no_room | locations.outside =
+    id = try create_map_with_description(r, f, callers, panic, path, assembly, sidecar, [])
+end create_map
+
+--  A separately loaded reference description follows the application
+--  snapshots in both the assembler's file table and the source map.
+public create_map_with_description: (r: toolchain.request, f: files, callers: []usize, panic: bool,
+                    path: []mut u8, assembly: hosted.output, sidecar: hosted.output, description: []files)
+                   -> (id: []u8 from sidecar) ! syntax.no_room | locations.outside =
     mut cursor: [1]usize = [sidecar.used[0]]
     o: hosted.output = (bytes: sidecar.bytes, used: cursor[0..<1])
     try hosted.append(o, "{\n  \"build_id\":\"")
@@ -90,7 +97,11 @@ public create_map: (r: toolchain.request, f: files, callers: []usize, panic: boo
     o.used[0] += 64
     try hosted.append(o, "\",\n  \"files\": [\n")
     start := o.used[0]
-    try map_rows(o, f, callers, r.debug, panic, path)
+    mut base: u64 = 1
+    try map_rows(o, f, callers, r.debug, panic, path, 0, base)
+    if lenof description > 0 then
+        try map_rows(o, description[0], [], r.debug, panic, path, lenof f.slots, base)
+    end if
     mut build := sha2.new_256()
     sha2.update_256(build, "Landin caller files\n")
     sha2.update_256(build, o.bytes[start..<o.used[0]])
@@ -109,4 +120,4 @@ public create_map: (r: toolchain.request, f: files, callers: []usize, panic: boo
     try finish_hash(image, o.bytes[second..<second + 64])
     assembly.used[0] = size[0]
     sidecar.used[0] = cursor[0]
-end create_map
+end create_map_with_description

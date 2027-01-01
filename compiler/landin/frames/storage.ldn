@@ -1,0 +1,89 @@
+import compiler/landin/checking
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+
+--  Resolve a storage path relative to its datum, frame slot or address.
+--  Slot fields follow the frame layout. Nested fields follow their type.
+public part: type = struct
+    shape: usize
+    offset: usize
+    unaligned: bool
+    packed_field: usize
+end part
+
+public field_part: (c: context, p: part, field: usize, tag: usize, local_slot: usize) -> (q: part) ! syntax.no_room =
+    w: checking.table = c.w
+    r: checking.row = frame_record(c, p.shape)
+    q = zeroed
+    q.unaligned = p.unaligned or r.policy == 3
+    if local_slot <> 0 then
+        q.offset = c.slots[local_slot - 1].offset - try field_offset(c, local_slot, field)
+    elsif tag <> 0 then
+        q.offset = usize(try optimization.variant_payload_field_offset(w, p.shape, tag, field))
+    elsif r.kind == checking.fixed_array then
+        q.offset = usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
+    elsif r.kind == checking.nominal then
+        q.offset = usize(try optimization.aggregate_field_offset(w, p.shape, field))
+    elsif r.kind == 10 or r.kind == 15 then
+        q.offset = 8 * (field - 1)
+    else
+        q.offset = word(c) * (field - 1)
+    end if
+    q.offset = p.offset + q.offset
+    if tag <> 0 then
+        key: usize = checking.variant_case_node(w, p.shape, tag)
+        payload: usize = checking.variant_payload(w, p.shape, tag)
+        member: usize = checking.child(w, key, field)
+        q.shape = w.rows[member].identity
+        if payload <> 0 then
+            q.shape = checking.field_type(w, payload, member)
+        end if
+    elsif r.kind == checking.fixed_array then
+        q.shape = r.element
+    elsif r.kind == checking.nominal then
+        key: usize = checking.target_result_part(w, r, field)
+        q.shape = checking.field_type(w, p.shape, key)
+        if r.policy == 2 then
+            q.packed_field = key
+        end if
+    end if
+end field_part
+
+public path: (c: context, start: part, tail: usize) -> (p: part) ! syntax.no_room =
+    p = start
+    mut done: usize = 0
+    while done <> tail do
+        mut index: usize = tail
+        while c.t.paths[index - 1].previous <> done do
+            index = c.t.paths[index - 1].previous
+        end while
+        step: lowering.sh_step = c.t.paths[index - 1]
+        p = try field_part(c, p, step.field, step.variant, 0)
+        done = index
+    end while
+end path
+
+public resolve: (c: context, mode: usize, root: usize, field: usize, tail: usize) -> (p: part) ! syntax.no_room =
+    p = zeroed
+    mut local_slot: usize = 0
+    if mode == 0 then
+        datum: lowering.item = c.t.items[root - 1]
+        p.shape = datum.shape
+        if field <> 0 and p.shape == 0 then
+            p.offset = (field - 1) * datum.text_width
+            return
+        end if
+    else
+        s: lowering.slot = c.t.slots[c.r.slot_base + root - 1]
+        p.packed_field = s.packed_field
+        p.shape = s.shape
+        if mode == 1 then
+            local_slot = root
+        end if
+    end if
+    if field <> 0 then
+        p = try field_part(c, p, field, 0, local_slot)
+    end if
+    p = try path(c, p, tail)
+end resolve

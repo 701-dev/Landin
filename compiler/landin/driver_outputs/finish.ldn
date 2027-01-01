@@ -241,7 +241,7 @@ public finish: (fs: any files.filesystem, tools: any processes.runner, h: any pu
         status = (run(fs, tools, h, plan, inputs, main, assembly, docs, watch, args, missing, errors) else 71)
     elsif modules.among(mode, "asm exe") then
         status = (publish(fs, tools, h, plan, inputs, assembly, docs, watch,
-                         modules.same(mode, "exe"), missing, errors) else 71)
+                         modules.same(mode, "exe") and not toolchain.wasm(plan), missing, errors) else 71)
     else
         status = (unsupported(errors, mode) else 71)
     end if

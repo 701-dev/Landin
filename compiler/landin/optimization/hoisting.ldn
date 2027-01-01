@@ -396,7 +396,7 @@ end hoist
 
 reported_hoist: (w: checking.table, t: lowering.table, dest: lowering.table, objective: usize, work: motion_work, seen: []mut usize, queue: []mut usize, report: site_report) -> (changed: bool) ! syntax.no_room | invalid_rewrite =
     changed = false
-    return when objective <> 2 or w.target.hosted == 0
+    return when objective <> 2 or firmware_target(w)
     arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
     x86: bool = modules.among(arch, "x86_64")
     arm: bool = modules.among(arch, "arm64")

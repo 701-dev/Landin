@@ -1,54 +1,14 @@
-import compiler/landin/checking
 import compiler/landin/hosted
-import compiler/landin/lowering
 import compiler/landin/syntax
 
 --  Error codes and ordinary atoms share the declaration ranks used in
 --  static images. An atom set can have gaps in that numbering.
 validate_atoms: (c: context, id: usize, shape: usize, r: usize) -> none ! syntax.no_room =
-    w: checking.table = c.h.w
-    mut count: usize = 0
-    mut faults: usize = 0
-    if shape == 0 then
-        faults = hosted.saved_faults(c.h.t, c.plan.r, id)
-        if faults == 0 then
-            return when id == c.plan.r.values
-            after: lowering.instruction = inst(c, id + 1)
-            return when after.op <> 79 or operand(c, id + 1, 1) <> id
-            faults = c.plan.r.faults
-            return when faults == 0
-        end if
-        mut cursor: usize = faults
-        while cursor <> 0 do
-            inc count
-            cursor = w.cells[cursor].target
-        end while
-    else
-        return when w.rows[shape].kind <> checking.atoms
-        count = w.rows[shape].members
-    end if
     mut codes: [8192]usize = zeroed
-    fail syntax.no_room when count > lenof codes
+    count := try hosted.atom_codes(c.h, c.plan.r, id, shape, codes)
+    return when count == 0
     mut i: usize = 0
-    while i < count do
-        mut declaration: usize = 0
-        if faults <> 0 then
-            declaration = w.cells[faults].id
-            faults = w.cells[faults].target
-        else
-            declaration = checking.atom_at(w, shape, i + 1)
-        end if
-        code: usize = c.h.names.holders[declaration - 1]
-        mut j: usize = i
-        while j > 0 and codes[j - 1] > code do
-            codes[j] = codes[j - 1]
-            dec j
-        end while
-        codes[j] = code
-        inc i
-    end while
     done: []u8 = try fresh(c)
-    i = 0
     while i < count do
         low: usize = codes[i]
         inc i

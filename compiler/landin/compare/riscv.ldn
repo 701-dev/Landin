@@ -263,7 +263,7 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                 s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
                 info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, false)
                 plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: frame_work, reference: objective == 0)
-                c: riscv.context = (plan: plan, s: s, info: info, speed: objective == 2, pairs: w.target.bits == 32, slots: locals[0..<r.slots], values: results[0..<r.values], gaps: gaps[0..<r.slots], regs: state[0..<64], closes: closes[0..<r.values], used: used[0..<r.slots], writes: masks[0..<r.values + 1])
+                c: riscv.context = (plan: plan, s: s, info: info, speed: objective == 2, keep_locals: debug.enabled(d), pairs: w.target.bits == 32, slots: locals[0..<r.slots], values: results[0..<r.values], gaps: gaps[0..<r.slots], regs: state[0..<64], closes: closes[0..<r.values], used: used[0..<r.slots], writes: masks[0..<r.values + 1])
                 if phase == 0 then
                     number(80)
                     number(i)

@@ -1,3 +1,4 @@
+import compiler/landin/frames
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/syntax
@@ -276,7 +277,7 @@ byte_address: (c: context, index: usize) -> (yes: bool) ! syntax.no_room =
         if stored.op == lowering.store and stored.payload == u128(index) then
             origin: lowering.instruction = inst(c, operand(c, id, 1))
             return when origin.op <> 6
-            p: part = try resolve(c, origin.mode, origin.root, origin.base, origin.path)
+            p: part = try frames.resolve(c.plan, origin.mode, origin.root, origin.base, origin.path)
             yes = p.unaligned
             return
         end if

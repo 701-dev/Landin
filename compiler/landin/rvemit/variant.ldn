@@ -61,7 +61,7 @@ end select_variant
 variant_access: (c: context, id: usize, v: lowering.instruction, p: part) -> none ! syntax.no_room =
     mut member: part = p
     if v.op <> 26 then
-        member = try field_part(c, p, v.extra, usize(v.payload), 0)
+        member = try frames.field_part(c.plan, p, v.extra, usize(v.payload), 0)
     end if
     try locate(c, v.mode, v.root, member.offset, 6)
     if v.op == 29 then

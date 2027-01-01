@@ -1,0 +1,55 @@
+mut space_codes: [5]usize = zeroed
+mut space_items: [32768]item = zeroed
+mut space_evidence: [32768]usize = zeroed
+mut space_layout: [5]usize = zeroed
+mut space_signatures: [32768]signature = zeroed
+mut space_parts: [524288]usize = zeroed
+mut space_keys: [32768]usize = zeroed
+mut space_slots: [131072]slot_info = zeroed
+mut space_params: [1001]usize = zeroed
+mut space_blocks: [131072]usize = zeroed
+mut space_order: [524288]usize = zeroed
+mut space_values: [524288]instruction = zeroed
+mut space_ranks: [524288]usize = zeroed
+mut space_bases: [4]usize = zeroed
+mut space_free: [200000]usize = zeroed
+mut space_facts: [4194304]u64 = zeroed
+
+public scratch_bytes: usize = 125829120
+
+--  Both the comparison reader and the installed driver own their
+--  input and binary buffers. The writer reuses one body workspace.
+public translate: (source: reader, output: buffer, scratch: []mut u8) -> none ! invalid =
+    fail invalid when lenof scratch < scratch_bytes
+    space_keys[0] = 0
+    for j in usize(0)..<lenof space_layout do space_layout[j] = 0 end for
+    wasi: bool = try read_word(source) <> 0
+    browser: bool = try read_word(source) <> 0
+    entry: usize = usize(try read_word(source))
+    handler: usize = usize(try read_word(source))
+    n_signatures: usize = usize(try read_word(source)) + 1
+    fail invalid when n_signatures > lenof space_signatures
+    n_items: usize = usize(try read_word(source)) + 1
+    fail invalid when n_items > lenof space_items
+    n_evidence: usize = usize(try read_word(source)) + 1
+    fail invalid when n_evidence > lenof space_evidence
+    mut cursors: [11]usize = zeroed
+    buf_types: buffer = (bytes: scratch[0..<1048576], used: cursors[0..<1])
+    buf_imports: buffer = (bytes: scratch[1048576..<2097152], used: cursors[1..<2])
+    buf_declarations: buffer = (bytes: scratch[2097152..<3145728], used: cursors[2..<3])
+    buf_data: buffer = (bytes: scratch[3145728..<19922944], used: cursors[3..<4])
+    buf_repeats: buffer = (bytes: scratch[19922944..<28311552], used: cursors[4..<5])
+    buf_copies: buffer = (bytes: scratch[28311552..<32505856], used: cursors[5..<6])
+    buf_payload: buffer = (bytes: scratch[32505856..<49283072], used: cursors[6..<7])
+    buf_code: buffer = (bytes: scratch[49283072..<82837504], used: cursors[7..<8])
+    buf_b: buffer = (bytes: scratch[82837504..<91226112], used: cursors[8..<9])
+    buf_key: buffer = (bytes: scratch[91226112..<92274688], used: cursors[9..<10])
+    buf_section: buffer = (bytes: scratch[92274688..<125829120], used: cursors[10..<11])
+    output.used[0] = 0
+    c: context = (input: source, wasi: wasi, browser: browser, entry: entry, handler: handler, codes: space_codes[0..<5], items: space_items[0..<n_items], evidence: space_evidence[0..<n_evidence], layout: space_layout[0..<5], signatures: space_signatures[0..<n_signatures], parts: space_parts[0..<524288], keys: space_keys[0..<32768], types: buf_types, imports: buf_imports, declarations: buf_declarations, data: buf_data, repeats: buf_repeats, copies: buf_copies, payload: buf_payload, code: buf_code, b: buf_b, key: buf_key, section: buf_section, binary: output, import_count: 0, definitions: 0, exposed: 0, exit_index: 0, prepare_index: 0, switch_index: 0, slots: space_slots[0..<131072], params: space_params[0..<1001], blocks: space_blocks[0..<131072], order: space_order[0..<524288], values: space_values[0..<524288], ranks: space_ranks[0..<524288], bases: space_bases[0..<4], free: space_free[0..<200000], facts: space_facts[0..<4194304], fp: 0, id: 0)
+    try emit(c)
+end translate
+
+public exceeded: () -> (limit: usize) =
+    limit = space_layout[4]
+end exceeded

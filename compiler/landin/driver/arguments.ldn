@@ -530,17 +530,31 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     if lenof r.firmware_entry > 0 and not modules.among(p.target, "cortex-m0 rv32 xtensa") then
         try usage(errors, "--firmware-entry requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
     end if
-    if lines then
-        try hosted.append(errors, "error[L0500]: unsupported source debugger mode for target ")
+    direct := toolchain.wasm(p)
+    firmware_target := toolchain.firmware(p)
+    assembly := lenof r.source >= 2 and modules.same(r.source[lenof r.source - 2..<lenof r.source], ".s")
+    if direct and (modules.same(r.mode, "asm") or assembly or lenof p.driver > 0 or lenof p.linker > 0) then
+        try hosted.append(errors, "error[L0500]: ")
         try hosted.append(errors, p.target)
-        try hosted.append(errors, "\n  = note: use --debug=full or --debug=none\n")
+        try hosted.append(errors, " emits a binary module directly\n  = note: compile Landin source without assembly or linker options: refine compile --target=")
+        try hosted.append(errors, p.target)
+        try hosted.append(errors, " -o FILE\n")
         fail refused
     end if
-    arm := modules.among(p.target, "linux-arm64 darwin-arm64 windows-arm64 freebsd-arm64")
-    extra := modules.among(p.target, "cortex-m0 rv32 xtensa synthetic-32 linux-rv64")
-    if not arm and not extra and not modules.among(p.target, "linux-x86-64 windows-x86-64 freebsd-x86-64") then
-        try usage(errors, "unsupported target: ", p.target)
+    if (lines or p.debug) and (direct or modules.same(p.target, "synthetic-32")) then
+        try hosted.append(errors, "error[L0500]: target ")
+        try hosted.append(errors, p.target)
+        try hosted.append(errors, " has no source debug format\n  = note: describe a target with a backend, or drop --emit\n")
+        fail refused
     end if
+    if (lines or p.debug) and lines <> firmware_target then
+        try hosted.append(errors, "error[L0500]: unsupported source debugger mode for target ")
+        try hosted.append(errors, p.target)
+        try hosted.append(errors, if firmware_target then "\n  = note: use --debug=lines or --debug=none\n"
+            else "\n  = note: use --debug=full or --debug=none\n" end if)
+        fail refused
+    end if
+    p.debug = lines or p.debug
     p.native = modules.same(p.target, native)
     if not p.native and modules.same(command, "run") then
         try hosted.append(errors, "error[L0002]: run runs a program on this compiler's own host, and not on ")
@@ -615,7 +629,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             end for
         end if
     end for
-    if lenof r.source >= 2 and modules.same(r.source[lenof r.source - 2..<lenof r.source], ".s") then
+    if assembly then
         status = try assembly_operand(host, r)
         return
     end if
