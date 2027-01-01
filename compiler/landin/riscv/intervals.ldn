@@ -104,7 +104,7 @@ intervals: (c: context, donate: bool) -> none =
         u: placement.slot_use = c.s.slots[i]
         span: optimization.interval = c.s.live.spans[i]
         cell: lowering.slot = slot(c, i + 1)
-        if u.eligible and u.uses == 0 and cell.address == 0 and (c.pairs or (span.first > span.last and i + 1 <> c.plan.r.result and cell.declaration <> 0)) then
+        if u.eligible and u.uses == 0 and cell.address == 0 and (c.pairs or (not c.keep_locals and span.first > span.last and i + 1 <> c.plan.r.result and cell.declaration <> 0)) then
             c.slots[i].unused = true
         elsif u.eligible and u.uses >= 2 and not c.plan.slots[i].deferred and span.first <= span.last then
             --  Stable by slot identity within each weight.

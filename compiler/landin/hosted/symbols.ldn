@@ -133,7 +133,7 @@ source_name: (c: context, units: []modules.unit, i: usize) -> (s: symbol) ! synt
             s.source = w.declarations[decl - 1].name
         end if
         main_name: bool = modules.same(word(c, s.source), "main")
-        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name and not thumb_target(c)
+        if r.datum == 0 and r.declaration <> 0 and s.path == 0 and main_name
           and w.declarations[decl - 1].exported <> 0 then
             s.forced = true
         end if
@@ -223,7 +223,7 @@ public allocate_with_entry: (w: checking.table, t: lowering.table, units: []modu
     mut mode: usize = 0
     if w.target.arm and w.target.bits == 32 then
         mode = abi.aapcs
-    elsif w.target.riscv == 0 and w.target.hosted <> 0 then
+    elsif w.target.riscv == 0 and w.target.hosted <> 0 and w.target.abi <> 0 then
         mode = try abi.convention(w)
     end if
     c = (w: w, t: t, names: names, o: o, arm: mode >= abi.aapcs, mach: mode == abi.apple, coff: mode == abi.win64 or mode == abi.windows_arm, prefix: 0)

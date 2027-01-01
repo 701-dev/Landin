@@ -3,7 +3,7 @@ import compiler/landin/syntax
 constant_data: usize = 1
 written_data: usize = 2
 reserved: usize = 3
-thread_data: usize = 4
+public thread_data: usize = 4
 tables: usize = 5
 
 --  Each ELF and COFF datum gets its own collectable input section.

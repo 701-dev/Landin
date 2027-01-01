@@ -1,3 +1,4 @@
+import compiler/landin/lowering
 import compiler/landin/hosted
 import compiler/landin/syntax
 import compiler/landin/xtmachine
@@ -59,16 +60,19 @@ buffer: (r: xtplace.routine, text: []u8) -> none ! syntax.no_room =
     end while
 end buffer
 
-select_body: (o: hosted.output, mark: usize, homes: usize, serial: []mut usize) -> (frame: usize) ! syntax.no_room | xtmachine.invalid =
+select_body: (o: hosted.output, mark: usize, t: lowering.table, item: lowering.item, serial: []mut usize) -> (frame: usize) ! syntax.no_room | xtmachine.invalid =
     mut source: [524288]u8 = zeroed
     mut lines: [8192]xtplace.line = zeroed
     mut widths: [8192]u8 = zeroed
     mut used: [3]usize = zeroed
+    homes := item.values + item.slots
     total: usize = 2 * homes
     fail syntax.no_room when total > lenof widths
     mut i: usize = 0
     while i < homes do
-        widths[2 * i] = 4
+        kind := if i < item.values then t.values[item.value_base + i].kind
+            else t.slots[item.slot_base + i - item.values].kind end if
+        if word_kind(kind) then widths[2 * i] = word_width(kind) end if
         inc i
     end while
     r: xtplace.routine = (bytes: source[0..<524288], lines: lines[0..<8192], used: used[0..<2], widths: widths[0..<total])

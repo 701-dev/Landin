@@ -20,14 +20,19 @@ emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
                 nodes: []mut optimization.node, objective: usize, app: directive_context, d: device)
                -> (status: i32) ! failure =
     if d.named.id <> 0 then
-        status = try cortex_image(host, r, w, t, nodes, objective, app, app, d)
+        status = try firmware_image(host, r, w, t, nodes, objective, app, app, d, "")
         return
     end if
     mut path: [8192]u8 = zeroed
     mut used: [1]usize = zeroed
     dir: hosted.output = (bytes: path[0..<8192], used: used[0..<1])
     try hosted.append(dir, r.library)
-    try hosted.append(dir, "/platform/cortex_m/reference")
+    logical: []u8 = if modules.same(r.plan.target, "rv32") then "platform/riscv/reference"
+        elsif modules.same(r.plan.level, "xtensa-esp32s3") then "platform/xtensa/reference_lx7"
+        elsif modules.same(r.plan.target, "xtensa") then "platform/xtensa/reference"
+        else "platform/cortex_m/reference" end if
+    try hosted.append(dir, "/")
+    try hosted.append(dir, logical)
     root := path[0..<used[0]]
     exists := files.ask(host.fs, files.directory, root)
     if lenof r.library == 0 or not exists.flag then
@@ -39,11 +44,17 @@ emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
                 if n.region_end <> 0 then
                     try hosted.append(host.errors, "error[L0518]: this placement needs a device profile, and the program selects none")
                     s: directive_site = (source: tree.source, id: i)
-                    try end_problem(app, s, true, "D543: import the device's description; with none, the library's platform/cortex_m/reference applies, and this library holds none: name one that does with --library=DIR")
+                    used[0] = 0
+                    try hosted.append(dir, "D543: import the device's description; with none, the library's ")
+                    try hosted.append(dir, logical)
+                    try hosted.append(dir, " applies, and this library holds none: name one that does with --library=DIR")
+                    try end_problem(app, s, true, path[0..<used[0]])
                 end if
             end for
         end for
-        try hosted.append(host.errors, "error[L0518]: this firmware needs a device profile; name a library holding platform/cortex_m/reference with --library=DIR\n")
+        try hosted.append(host.errors, "error[L0518]: this firmware needs a device profile; name a library holding ")
+        try hosted.append(host.errors, logical)
+        try hosted.append(host.errors, " with --library=DIR\n")
         fail refused
     end if
     mut selected := r
@@ -86,7 +97,7 @@ emit_firmware: (host: context, r: request, w: checking.table, t: lowering.table,
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors <> 0
     description: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
-    status = try cortex_image(host, selected, w, t, nodes, objective, app, description, reference)
+    status = try firmware_image(host, selected, w, t, nodes, objective, app, description, reference, logical)
 end emit_firmware
 
 region_index: (regions: []firmware.region, name: []u8) -> (index: usize) ! failure =
@@ -99,18 +110,33 @@ region_index: (regions: []firmware.region, name: []u8) -> (index: usize) ! failu
     fail invalid
 end region_index
 
-cortex_profile: (c: directive_context, d: device, regions: []mut firmware.region, slots: []mut bool)
+device_profile: (c: directive_context, d: device, regions: []mut firmware.region, slots: []mut bool)
                 -> (p: firmware.profile from regions, slots) ! failure =
-    (cpu, count) := try cortex_vectors(c, d, slots)
+    mut cpu := firmware.m0
+    mut count := try dimension(c, d.vectors, 1)
+    fail invalid when count > lenof slots
+    core := try field_text(c, d.core, 1)
+    if modules.same(core, "sifive-e31") then cpu = firmware.e31
+    elsif modules.same(core, "hazard3") then cpu = firmware.hazard3
+    elsif modules.same(core, "esp-rv32imc") then cpu = firmware.c3
+    elsif modules.same(core, "esp-rv32imac-clic") then cpu = firmware.c5
+    elsif modules.same(core, "xtensa-lx6") then cpu = firmware.lx6
+    elsif modules.same(core, "xtensa-lx7") then cpu = firmware.lx7
+    else
+        (cpu: selected, count: vectors) := try cortex_vectors(c, d, slots)
+        cpu = selected
+        count = vectors
+    end if
     mut boot := firmware.vector_table
     kind := try field_text(c, d.boot, 1)
     if modules.same(kind, "rp2040-boot2") then boot = firmware.boot2
+    elsif modules.same(kind, "esp-app-image") then boot = firmware.esp
     elsif modules.same(kind, "rp2350-image-block") then boot = firmware.image_block end if
     memory := regions[0..<d.count]
     stack := try region_index(memory, try field_text(c, d.stack, 2))
     reserved := u64(try dimension(c, d.stack, 3))
     fail invalid when reserved > memory[stack].length
-    p = (cpu: cpu, reference: modules.same(try field_text(c, d.named, 1), "constrained-reference"),
+    p = (cpu: cpu, reference: modules.among(try field_text(c, d.named, 1), "constrained-reference riscv-reference xtensa-reference xtensa-lx7-reference"),
         boot: boot, stage: d.stage.id <> 0, vfp: d.float_unit.id <> 0, cache: d.cache.id <> 0,
         interrupts: slots[0..<count], regions: memory,
         vectors: try region_index(memory, try field_text(c, d.vector_region, 2)),
@@ -119,7 +145,7 @@ cortex_profile: (c: directive_context, d: device, regions: []mut firmware.region
         data: try region_index(memory, try field_text(c, d.data, 2)),
         bss: try region_index(memory, try field_text(c, d.bss, 2)),
         stack: stack, reserved: reserved, ram: false, esp_memory: false)
-end cortex_profile
+end device_profile
 
 cortex_vectors: (c: directive_context, d: device, slots: []mut bool) -> (cpu: usize, count: usize) ! failure =
     count = try dimension(c, d.vectors, 1)

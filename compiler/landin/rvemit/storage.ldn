@@ -183,88 +183,7 @@ aggregate_result: (c: context, source: usize, destination: usize) -> none ! synt
     try aligned(c, try frames.slot_bytes(c.plan, source), try frames.slot_alignment(c.plan, source), true)
 end aggregate_result
 
-part: type = struct
-    shape: usize
-    offset: usize
-    unaligned: bool
-    packed_field: usize
-end part
-
-field_part: (c: context, p: part, field: usize, tag: usize, local_slot: usize) -> (q: part) ! syntax.no_room =
-    w: checking.table = c.plan.w
-    r: checking.row = frames.frame_record(c.plan, p.shape)
-    q = zeroed
-    q.unaligned = p.unaligned or r.policy == 3
-    if local_slot <> 0 then
-        q.offset = c.plan.slots[local_slot - 1].offset - try frames.field_offset(c.plan, local_slot, field)
-    elsif tag <> 0 then
-        q.offset = usize(try optimization.variant_payload_field_offset(w, p.shape, tag, field))
-    elsif r.kind == checking.fixed_array then
-        q.offset = usize(try optimization.array_element_offset(w, p.shape, u64(field - 1)))
-    elsif r.kind == checking.nominal then
-        q.offset = usize(try optimization.aggregate_field_offset(w, p.shape, field))
-    elsif r.kind == 10 or r.kind == 15 then
-        q.offset = 8 * (field - 1)
-    else
-        q.offset = c.word * (field - 1)
-    end if
-    q.offset = p.offset + q.offset
-    if tag <> 0 then
-        key: usize = checking.variant_case_node(w, p.shape, tag)
-        payload: usize = checking.variant_payload(w, p.shape, tag)
-        member: usize = checking.child(w, key, field)
-        q.shape = w.rows[member].identity
-        if payload <> 0 then
-            q.shape = checking.field_type(w, payload, member)
-        end if
-    elsif r.kind == checking.fixed_array then
-        q.shape = r.element
-    elsif r.kind == checking.nominal then
-        key: usize = checking.target_result_part(w, r, field)
-        q.shape = checking.field_type(w, p.shape, key)
-        if r.policy == 2 then
-            q.packed_field = key
-        end if
-    end if
-end field_part
-
-path: (c: context, start: part, tail: usize) -> (p: part) ! syntax.no_room =
-    p = start
-    mut done: usize = 0
-    while done <> tail do
-        mut index: usize = tail
-        while c.h.t.paths[index - 1].previous <> done do
-            index = c.h.t.paths[index - 1].previous
-        end while
-        step: lowering.sh_step = c.h.t.paths[index - 1]
-        p = try field_part(c, p, step.field, step.variant, 0)
-        done = index
-    end while
-end path
-
-resolve: (c: context, mode: usize, root: usize, field: usize, tail: usize) -> (p: part) ! syntax.no_room =
-    p = zeroed
-    mut local_slot: usize = 0
-    if mode == 0 then
-        datum: lowering.item = c.h.t.items[root - 1]
-        p.shape = datum.shape
-        if field <> 0 and p.shape == 0 then
-            p.offset = (field - 1) * datum.text_width
-            return
-        end if
-    else
-        s: lowering.slot = slot(c, root)
-        p.packed_field = s.packed_field
-        p.shape = s.shape
-        if mode == 1 then
-            local_slot = root
-        end if
-    end if
-    if field <> 0 then
-        p = try field_part(c, p, field, 0, local_slot)
-    end if
-    p = try path(c, p, tail)
-end resolve
+part: type = frames.part
 
 locate: (c: context, mode: usize, root: usize, offset: usize, dest: usize) -> none ! syntax.no_room =
     if mode == 0 then
@@ -302,7 +221,7 @@ block_transfer: (c: context, v: lowering.instruction, p: part) -> none ! syntax.
     if v.op == 24 then
         try aligned(c, usize(dest.size), dest.alignment, false)
     else
-        q: part = try resolve(c, v.from_mode, v.from_root, v.from_base, v.from_path)
+        q: part = try frames.resolve(c.plan, v.from_mode, v.from_root, v.from_base, v.from_path)
         src: optimization.byte_extent = try extent(c, v.from_mode, v.from_root, v.from_base == 0 and v.from_path == 0, q)
         mut alignment: usize = src.alignment
         if dest.alignment < alignment then
@@ -367,7 +286,7 @@ indexed: (c: context, id: usize, v: lowering.instruction, p: part, dest: usize) 
         try arith(c, try join(c, "sh", try num(c, bits), "add"), dest, index, base)
     end if
     c.tick[1] = 0
-    reached = try path(c, first, v.below)
+    reached = try frames.path(c.plan, first, v.below)
     reached.unaligned = p.unaligned or reached.unaligned
     try advance(c, dest, reached.offset)
 end indexed
@@ -433,7 +352,7 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
         root: usize = c.p.values[id - 1].base
         if root <> 0 then
             origin: lowering.instruction = inst(c, a)
-            p: part = try resolve(c, 2, root, origin.base, origin.path)
+            p: part = try frames.resolve(c.plan, 2, root, origin.base, origin.path)
             offset = p.offset
             base = c.plan.slots[root - 1].reg
             if base == 0 then
@@ -457,7 +376,7 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
         shape = c.h.t.items[usize(v.payload) - 1].shape
         try datum_address(c, 6, usize(v.payload))
     else
-        mut p: part = try resolve(c, v.mode, v.root, v.base, v.path)
+        mut p: part = try frames.resolve(c.plan, v.mode, v.root, v.base, v.path)
         if v.op == 25 then
             try fill_array(c, id, v, p)
             return
@@ -468,7 +387,7 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             try variant_access(c, id, v, p)
             return
         elsif v.payload <> 0 then
-            p = try field_part(c, p, v.extra, usize(v.payload), 0)
+            p = try frames.field_part(c.plan, p, v.extra, usize(v.payload), 0)
         end if
         if v.op == 5 or v.op == 6 then
             mut dest: usize = 5

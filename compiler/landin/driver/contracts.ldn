@@ -6,6 +6,7 @@ import compiler/landin/modules
 import compiler/landin/optimization
 import compiler/landin/resolution
 import compiler/landin/sources
+import compiler/landin/stack_projection
 import compiler/landin/syntax
 import core/text/scanning
 
@@ -113,6 +114,28 @@ prepares_stack: (t: lowering.table) -> (yes: bool) =
     end for
     yes = false
 end prepares_stack
+
+--  A check with a prepared stack uses the selected frames to validate
+--  the panic handler. It can write check reports but never a program.
+handler_frames: type = struct
+    sizes: [item_capacity]usize
+    depths: [item_capacity]usize
+end handler_frames
+
+check_frames: (host: context, r: request, h: hosted.context, measured: handler_frames) -> (status: i32) ! failure =
+    temp := h.names.scratch
+    temp.used[0] = 0
+    fit := try stack_projection.fit_handler(h, h.w.units, r.plan, r.optimize, r.specialize,
+        measured.sizes[0..<item_capacity], measured.depths[0..<item_capacity], temp)
+    if fit.refused then
+        try hosted.append(host.errors, "error[L0508]: ")
+        try hosted.append(host.errors, temp.bytes[0..<temp.used[0]])
+        try hosted.append(host.errors, "\n")
+        try driver_label(h.w, host.errors, fit.origin.source, fit.origin.first, fit.origin.limit)
+        fail refused
+    end if
+    status = try check_report(host, r, h.w, h.w.units, h.t)
+end check_frames
 
 --  Checking also visits every imported type, including the default
 --  expressions in types no routine uses. Those visits do not make a

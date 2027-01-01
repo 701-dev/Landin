@@ -1,3 +1,4 @@
+import compiler/landin/toolchain
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/modules
@@ -78,14 +79,14 @@ lower: (host: context, r: request, cfg: modules.request,
     if modules.same(r.mode, "check") and w.target.hosted <> 0 then
         try check_link(host, r, w, t)
     end if
-    if modules.same(r.mode, "check") and (not handler or not prepares_stack(t)) then
+    if modules.same(r.mode, "check") and (not handler or not prepares_stack(t) or toolchain.wasm(r.plan)) then
         status = try check_report(host, r, w, cfg.g.units, t)
         return
     end if
     if not modules.same(r.mode, "check") then
         try image_budget(r, w, t, host.errors)
     end if
-    if modules.among(r.plan.target, "rv32 xtensa linux-rv64 synthetic-32") then
+    if modules.same(r.plan.target, "synthetic-32") then
         try usage(host.errors, "unsupported emission target: ", r.plan.target)
     end if
     try step(r, "optimization")
@@ -212,11 +213,22 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
     fail invalid when not try verifier.check(w, inl_dest, seen, queue)
     fail refused when host.tools.cancellation() <> 0
     try step(r, "backend")
-    if modules.same(r.plan.target, "cortex-m0") then
-        if lenof r.stack <> 0 or lenof r.build <> 0 or r.panic or r.plan.debug then
-            try usage(host.errors, "the independent Cortex-M backend does not yet emit build or stack reports, panic maps or debug information", "")
+    if toolchain.firmware(r.plan) then
+        if not modules.same(r.mode, "check") and (lenof r.stack <> 0 or lenof r.build <> 0 or r.panic) then
+            try usage(host.errors, "the independent firmware backends do not yet emit build or stack reports or panic maps", "")
         end if
         status = try emit_firmware(host, r, w, inl_dest, slot_work.nodes, options.objective, directives, description)
+        return
+    end if
+    if toolchain.wasm(r.plan) then
+        status = try emit_wasm(host, r, w, inl_dest, options, report.instances, inl_work)
+        return
+    end if
+    if modules.same(r.plan.target, "linux-rv64") then
+        if not modules.same(r.mode, "check") and (lenof r.stack <> 0 or lenof r.build <> 0) then
+            try usage(host.errors, "the independent RV64 backend does not yet emit build or stack reports", "")
+        end if
+        status = try emit_rv64(host, r, w, inl_dest, slot_work.nodes, scopes, options, report.instances, inl_work)
         return
     end if
     status = try emit(host, r, w, inl_dest, units, slot_work.nodes, scopes, options, report.instances, inl_work)
@@ -230,5 +242,5 @@ choices: (r: request, w: checking.table) -> (result: optimization.pipeline_optio
     if modules.same(r.specialize, "off") then mode = 0
     elsif modules.same(r.specialize, "all") then mode = 2 end if
     result = (objective: objective, mode: mode,
-        keep_locals: r.plan.debug, level: optimization.vector_features(w, r.plan.level))
+        keep_locals: r.plan.debug and not toolchain.firmware(r.plan), level: optimization.vector_features(w, r.plan.level))
 end choices

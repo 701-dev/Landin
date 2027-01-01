@@ -59,7 +59,7 @@ check_device: (c: directive_context, r: request, d: device) -> none ! failure =
             try hosted.append(o, level)
             try hosted.append(o, ", or import no description on this target\n")
             fail refused
-        elsif not allowed and not modules.same(try field_text(c, d.named, 1), "constrained-reference") then
+        elsif not allowed and not modules.among(try field_text(c, d.named, 1), "constrained-reference riscv-reference") then
             try hosted.append(o, "error[L0515]: this description's core is a ")
             try hosted.append(o, core)
             try hosted.append(o, ", an ")

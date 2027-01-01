@@ -1,6 +1,15 @@
 import compiler/landin/checking
 import compiler/landin/lowering
 import compiler/landin/syntax
+import compiler/landin/modules
+import core/text/scanning
+
+--  Freestanding Wasm still uses the normal inlining, motion and layout
+--  passes. Only the three firmware architectures constrain these passes.
+firmware_target: (w: checking.table) -> (yes: bool) =
+    arch: []u8 = scanning.spelling(w.names, w.target.arch) else []
+    yes = modules.among(arch, "cortex_m0 rv32 xtensa")
+end firmware_target
 
 public pipeline_options: type = struct
     objective: usize
@@ -77,6 +86,7 @@ end boundary
 --  Later passes share these three pools and the assembly descriptors.
 --  Discard both units on failure. On success dest owns the final IR.
 public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, options: pipeline_options, work: pipeline_work, report: pipeline_report) -> none ! syntax.no_room | invalid_rewrite =
+    firmware := firmware_target(w)
     objective: usize = options.objective
     fail invalid_rewrite when objective > 2 or options.mode > 2
     s: simplification_work = work.simplify_work
@@ -90,7 +100,7 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
     try boundary(w, dest, s, report, 1)
     _ = try specialize(w, dest, objective == 2, options.mode, work.instances, report.instances)
     try boundary(w, dest, s, report, 2)
-    _ = try inline_calls(w, dest, old, objective, w.target.hosted == 0, work.copies)
+    _ = try inline_calls(w, dest, old, objective, firmware, work.copies)
     try boundary(w, dest, s, report, 3)
 
     mut current: lowering.table = (sites: dest.sites, bindings: dest.bindings, carriers: dest.carriers, items: old.items, slots: old.slots, blocks: old.blocks, values: old.values, operands: old.operands, assembly_parts: dest.assembly_parts, used: old.used, text_work: dest.text_work, images: dest.images, descriptors: dest.descriptors, symbols: dest.symbols, variant_aliases: dest.variant_aliases, aliases: dest.aliases, locals: dest.locals, rests: dest.rests, paths: dest.paths, cleanups: dest.cleanups, witnesses: dest.witnesses, live_jobs: dest.live_jobs, providers: dest.providers)
@@ -130,7 +140,7 @@ public optimize: (w: checking.table, old: lowering.table, dest: lowering.table, 
         try read_local_copies(w, current, work.aggregates, work.local_copies)
     end if
     try boundary(w, current, s, report, 10)
-    try layout(current, objective <> 0, objective == 2 and w.target.hosted <> 0, work.layout_working, report.layout_notes)
+    try layout(current, objective <> 0, objective == 2 and not firmware, work.layout_working, report.layout_notes)
     try publish_round(current, dest)
     dest.used[25] = current.used[25]
     try boundary(w, dest, s, report, 11)

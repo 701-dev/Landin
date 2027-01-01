@@ -1,0 +1,156 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/wasm
+
+location: (b: wasm.buffer, c: frames.context, mode: usize, root: usize, whole: bool,
+           p: frames.part) -> none ! failure =
+    try wasm.unsigned(b, mode)
+    try wasm.unsigned(b, root)
+    try wasm.unsigned(b, p.offset)
+    mut n: usize = 0
+    if mode == 1 and whole then
+        n = try frames.slot_bytes(c, root)
+    elsif p.shape <> 0 then
+        extent := try optimization.extent(c.w, p.shape)
+        n = usize(extent.size)
+    end if
+    try wasm.unsigned(b, n)
+end location
+
+--  A storage instruction starts with a resolved base and range. The
+--  remaining fields describe indexing, packing or a second range.
+storage: (h: hosted.context, b: wasm.buffer, c: frames.context, v: lowering.instruction) -> none ! failure =
+    w := c.w
+    op := v.op
+    mut p := try frames.resolve(c, v.mode, v.root, v.base, v.path)
+    if v.payload <> 0 and (op == 20 or op == 21 or op == 22 or op == 27 or op == 29) then
+        p = try frames.field_part(c, p, v.extra, usize(v.payload), 0)
+    end if
+    indexed := op == 20 or op == 21 or (op == 5 and v.count <> 0)
+    mut count: usize = 0
+    mut leaf := p.shape
+    if p.shape == 0 then
+        if v.mode == 0 then count = c.t.items[v.root - 1].image_count end if
+    else
+        count = usize(w.rows[p.shape].length)
+        if indexed then leaf = w.rows[p.shape].element end if
+    end if
+    mut fields: usize = 7
+    packed := p.packed_field <> 0 and (indexed or op == 18 or op == 19)
+    if packed then
+        fields += 3
+        if w.rows[leaf].kind == checking.atoms then fields += 1 + 2 * w.rows[leaf].members end if
+    elsif indexed then
+        fields += if op == 5 then 1 else 2 end if
+    elsif op == 22 or op == 23 or op == 28 then fields += 4
+    elsif op == 25 then inc fields end if
+    try wasm.unsigned(b, fields)
+    try location(b, c, v.mode, v.root, v.base == 0 and v.path == 0, p)
+    try flag(b, indexed)
+    try wasm.unsigned(b, count)
+    if packed then
+        field := w.rows[p.packed_field]
+        try wasm.unsigned(b, field.bits)
+        try wasm.unsigned(b, field.low)
+        try wasm.unsigned(b, field.storage)
+        atoms := w.rows[leaf].kind == checking.atoms
+        try flag(b, atoms)
+        if atoms then
+            try wasm.unsigned(b, w.rows[leaf].members)
+            for i in usize(1)..w.rows[leaf].members do
+                try wasm.unsigned(b, h.names.holders[checking.atom_at(w, leaf, i) - 1])
+                try wasm.unsigned(b, usize(w.rows[checking.child(w, leaf, 2 * i)].magnitude))
+            end for
+        end if
+        return
+    end if
+    try wasm.unsigned(b, 0)
+    if indexed then
+        if p.shape == 0 then
+            try wasm.unsigned(b, c.t.items[v.root - 1].text_width)
+        else
+            try wasm.unsigned(b, usize(try optimization.array_stride(w, p.shape)))
+        end if
+        if op <> 5 then
+            mut start: frames.part = zeroed
+            start.shape = leaf
+            part := try frames.path(c, start, v.below)
+            try wasm.unsigned(b, part.offset)
+        end if
+    elsif op == 22 or op == 23 then
+        source := try frames.resolve(c, v.from_mode, v.from_root, v.from_base, v.from_path)
+        try location(b, c, v.from_mode, v.from_root, v.from_base == 0 and v.from_path == 0, source)
+    elsif op == 28 then
+        which := usize(v.payload)
+        extent := try optimization.variant_case_extent(w, p.shape, which)
+        try wasm.unsigned(b, which)
+        try wasm.unsigned(b, usize(try optimization.variant_payload_offset(w, p.shape)))
+        try wasm.unsigned(b, usize(extent.size))
+        try wasm.unsigned(b, w.rows[p.shape].element)
+    elsif op == 25 then
+        try wasm.unsigned(b, usize(v.payload))
+    end if
+end storage
+
+--  Encode sorted atom codes as inclusive runs. A sealed slot already
+--  holds a checked code, so a reload needs no additional validation.
+validation: (h: hosted.context, b: wasm.buffer, c: frames.context, id: usize, v: lowering.instruction) -> none ! failure =
+    mut shape: usize = 0
+    mut check := v.kind == 8
+    if check then
+        if v.op == lowering.load then
+            slot := c.t.slots[c.r.slot_base + usize(v.payload) - 1]
+            check = slot.sealed == 0
+            shape = slot.shape
+        elsif v.op == 14 and v.payload <> 0 then
+            shape = c.t.slots[c.r.slot_base + usize(v.payload) - 1].shape
+        elsif v.op == lowering.read_datum then
+            shape = c.t.items[usize(v.payload) - 1].shape
+        elsif v.op == 18 or v.op == 20 or v.op == 27 then
+            mut p := try frames.resolve(c, v.mode, v.root, v.base, v.path)
+            if v.payload <> 0 then p = try frames.field_part(c, p, v.extra, usize(v.payload), 0) end if
+            if v.op == 20 and p.shape <> 0 then
+                p.shape = h.w.rows[p.shape].element
+                p = try frames.path(c, p, v.below)
+            end if
+            shape = p.shape
+        else
+            check = false
+        end if
+    end if
+    if not check or (shape == 0 and v.op <> lowering.load) then
+        try wasm.unsigned(b, 0)
+        return
+    end if
+    mut codes: [8192]usize = zeroed
+    count := try hosted.atom_codes(h, c.r, id, shape, codes)
+    if count == 0 then
+        try wasm.unsigned(b, 0)
+        return
+    end if
+    mut runs: usize = 1
+    for i in usize(1)..<count do
+        if codes[i] > codes[i - 1] + 1 then inc runs end if
+    end for
+    try wasm.unsigned(b, runs + 1)
+    mut reserved := false
+    if v.op == lowering.load then
+        for call in c.t.values[c.r.value_base..<c.r.value_base + c.r.values] do
+            if (call.op == lowering.call or call.op == 67) and call.extra == usize(v.payload) then
+                reserved = true
+                break
+            end if
+        end for
+    end if
+    try flag(b, reserved)
+    mut i: usize = 0
+    while i < count do
+        try wasm.unsigned(b, codes[i])
+        inc i
+        while i < count and codes[i] <= codes[i - 1] + 1 do inc i end while
+        try wasm.unsigned(b, codes[i - 1])
+    end while
+end validation

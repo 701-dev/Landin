@@ -53,7 +53,7 @@ end projected_target
 --  A projection keeps the matching cell in every table of its family.
 --  Follow those code addresses as well as calls until no new routine
 --  can make another projection. States are unseen, pending and visited.
-reach: (c: context, live: []mut usize) -> none =
+public reach: (c: context, live: []mut usize) -> none =
     t: lowering.table = c.t
     mut i: usize = 0
     while i < t.used[0] do
@@ -193,10 +193,12 @@ evidence: (c: context, live: []mut usize) -> none ! syntax.no_room | invalid =
     try emit_evidence(c, live, false)
 end evidence
 
-public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! syntax.no_room | invalid =
-    w: checking.table = c.w
-    t: lowering.table = c.t
-    mut count: usize = 0
+--  Assembly and binary writers use the same table layout and projection
+--  closure. A plain witness and its erased partner may share storage.
+public table_count: (c: context) -> (count: usize) =
+    w := c.w
+    t := c.t
+    count = 0
     mut i: usize = 1
     while i <= w.count[checking.tables] do
         mark: lowering.witness = t.witnesses[i]
@@ -208,6 +210,61 @@ public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! sy
         end if
         inc i
     end while
+end table_count
+
+public witness_table: type = struct
+    id: usize
+    source: usize
+    erased: bool
+    shared: bool
+    entries: usize
+    parents: usize
+end witness_table
+
+public table_info: (c: context, i: usize, parents: []mut usize) -> (info: witness_table) ! syntax.no_room | invalid =
+    w := c.w
+    t := c.t
+    source: usize = verifier.calls_witness(w, t, u128(i))
+    fail invalid when source == 0
+    a: checking.conformance = w.evidence[source]
+    mark: lowering.witness = t.witnesses[source]
+    erased: bool = i == mark.pair_id
+    mut n: usize = 0
+    if mark.pair_id <> 0 then
+        past := lowering.ancestors(w, a.concept_id, parents, 0) else (reason)
+            fail syntax.no_room when reason == syntax.no_room
+            fail invalid
+        end
+        n = past
+    end if
+    mut entries: usize = a.entries
+    mut j: usize = 0
+    while j < n do
+        parent: usize = checking.find_table(w, parents[j], a.represented)
+        fail invalid when parent == 0
+        parents[j] = parent
+        entries = entries + w.evidence[parent].entries
+        inc j
+    end while
+    shared: bool = mark.pair_id <> 0 and entries == a.entries and (mark.converted == 0 or n == 0)
+    info = (id: i, source: source, erased: erased, shared: shared,
+        entries: if erased then entries else a.entries end if,
+        parents: if erased and mark.converted <> 0 then n else 0 end if)
+end table_info
+
+public entry_target: (c: context, live: []usize, info: witness_table, j: usize) -> (target: usize) =
+    mut v: lowering.instruction = zeroed
+    v.extra = j
+    v.payload = u128(info.id)
+    target = verifier.calls_entry(c.w, c.t, v, info.source)
+    family := c.w.evidence[info.source].concept_id
+    if target <> 0 and not projected(c, live, family, j, info.erased, info.shared) then target = 0 end if
+end entry_target
+
+public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! syntax.no_room | invalid =
+    w: checking.table = c.w
+    t: lowering.table = c.t
+    count := table_count(c)
     return when count == 0
     if not rooted then reach(c, live) end if
     if c.arm and not thumb_target(c) then
@@ -220,32 +277,12 @@ public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! sy
         end if
     end if
     mut parents: [256]usize = zeroed
-    i = 1
+    mut i: usize = 1
     while i <= count do
-        source: usize = verifier.calls_witness(w, t, u128(i))
-        fail invalid when source == 0
-        a: checking.conformance = w.evidence[source]
-        extent: optimization.byte_extent = try optimization.extent(w, a.represented)
-        mark: lowering.witness = t.witnesses[source]
-        erased: bool = i == mark.pair_id
-        mut n: usize = 0
-        if mark.pair_id <> 0 then
-            past := lowering.ancestors(w, a.concept_id, parents[0..<256], 0) else (reason)
-                fail syntax.no_room when reason == syntax.no_room
-                fail invalid
-            end
-            n = past
-        end if
-        mut entries: usize = a.entries
-        mut j: usize = 0
-        while j < n do
-            parent: usize = checking.find_table(w, parents[j], a.represented)
-            fail invalid when parent == 0
-            parents[j] = parent
-            entries = entries + w.evidence[parent].entries
-            inc j
-        end while
-        shared: bool = mark.pair_id <> 0 and entries == a.entries and (mark.converted == 0 or n == 0)
+        info := try table_info(c, i, parents)
+        a := w.evidence[info.source]
+        extent := try optimization.extent(w, a.represented)
+        shared := info.shared
         if not c.mach then
             try section(c, tables, i, false)
         end if
@@ -265,16 +302,10 @@ public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! sy
         end if
         try scalar(c, word_bytes(c), 0, u128(extent.size))
         try scalar(c, word_bytes(c), 0, u128(extent.alignment))
-        if not erased then
-            entries = a.entries
-        end if
-        j = 1
-        while j <= entries do
-            mut v: lowering.instruction = zeroed
-            v.extra = j
-            v.payload = u128(i)
-            target: usize = verifier.calls_entry(w, t, v, source)
-            if target <> 0 and projected(c, live, a.concept_id, j, erased, shared) then
+        mut j: usize = 1
+        while j <= info.entries do
+            target := entry_target(c, live, info, j)
+            if target <> 0 then
                 try scalar_start(c, word_bytes(c))
                 try line(c.o, name(c, target))
             else
@@ -282,9 +313,9 @@ public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! sy
             end if
             inc j
         end while
-        if erased and mark.converted <> 0 then
+        if info.parents <> 0 then
             j = 0
-            while j < n do
+            while j < info.parents do
                 try scalar_start(c, word_bytes(c))
                 try evidence_label(c, t.witnesses[parents[j]].pair_id)
                 try octet(c.o, 10)

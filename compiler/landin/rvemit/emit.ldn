@@ -119,7 +119,7 @@ body: (c: context) -> none ! syntax.no_room =
     c.tick[2] = 0
     c.masks[0] = 0
     name: []u8 = sym(c, c.item)
-    if c.plan.r.exposed <> 0 or c.entry then
+    if c.h.names.symbols[c.item - 1].visible or c.entry then
         try unary(c, ".globl", name)
     end if
     try ins(c, ".p2align 2")

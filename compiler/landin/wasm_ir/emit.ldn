@@ -1,0 +1,285 @@
+import compiler/landin/checking
+import compiler/landin/frames
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/trap_sites
+import compiler/landin/wasm
+
+--  Project the verified unit onto the same facts the binary writer reads
+--  in its comparison program. Only the used prefix belongs to this unit.
+fact_capacity: usize = 67108864
+public size: usize = fact_capacity + wasm.scratch_bytes
+failure: type = syntax.no_room | wasm.invalid | hosted.invalid
+
+flag: (b: wasm.buffer, yes: bool) -> none ! wasm.invalid =
+    try wasm.unsigned(b, if yes then 1 else 0 end if)
+end flag
+
+signature: (h: hosted.context, b: wasm.buffer, r: lowering.item) -> none ! failure =
+    if r.foreign <> 0 then
+        try imported(h, b, r)
+        return
+    end if
+    --  The lowered body already receives its aggregate destination.
+    --  The writer adds that parameter itself when interning the type.
+    mut first: usize = 1
+    if r.result <> 0 and (r.kind == checking.nominal or r.kind == checking.fixed_array) then inc first end if
+    try wasm.unsigned(b, r.parameters + 1 - first)
+    for i in first..r.parameters do
+        s := h.t.slots[r.slot_base + lowering.parameter(h.t, r, i) - 1]
+        try wasm.unsigned(b, s.kind)
+        try flag(b, s.address <> 0)
+    end for
+    try flag(b, r.result <> 0)
+    if r.result <> 0 then try wasm.unsigned(b, r.kind) end if
+    mut count: usize = 0
+    mut at := r.faults
+    while at <> 0 do
+        inc count
+        at = h.w.cells[at].target
+    end while
+    try wasm.unsigned(b, count)
+    at = r.faults
+    while at <> 0 do
+        try wasm.unsigned(b, h.names.holders[h.w.cells[at].id - 1])
+        at = h.w.cells[at].target
+    end while
+end signature
+
+--  The body carries the instruction's original id even after the
+--  optimizer has reordered the blocks.
+payload: (h: hosted.context, b: wasm.buffer, plan: frames.context, v: lowering.instruction,
+          info: []hosted.witness_table, inout sig: usize) -> none ! failure =
+    op := v.op
+    if op == 62 then
+        try wasm.unsigned(b, 1)
+        try wasm.unsigned(b, usize(v.payload))
+    elsif op == 63 or op == 65 then
+        table := info[usize(v.payload) - 1]
+        try wasm.unsigned(b, 3)
+        try wasm.unsigned(b, v.extra)
+        try wasm.unsigned(b, table.entries)
+        try flag(b, table.erased)
+    elsif op == 67 then
+        inc sig
+        try wasm.unsigned(b, 2)
+        try wasm.unsigned(b, sig)
+        try wasm.unsigned(b, v.extra)
+    elsif op == lowering.call then
+        try wasm.unsigned(b, 3)
+        try wasm.unsigned(b, usize(v.payload))
+        try wasm.unsigned(b, v.extra)
+        try wasm.unsigned(b, usize(v.payload))
+    elsif op == lowering.number or op == lowering.branch or op == 13 then
+        try wasm.unsigned(b, 2)
+        try wasm.unsigned(b, usize(v.payload))
+        try wasm.unsigned(b, if op == 13 then v.extra % 256 else v.extra end if)
+    elsif op == 11 then
+        try wasm.unsigned(b, 2)
+        try wasm.unsigned(b, usize(v.payload & 0xffffffffffffffff))
+        try wasm.unsigned(b, usize(v.upper & 0xffffffffffffffff))
+    elsif op == lowering.atom_op then
+        try wasm.unsigned(b, 1)
+        try wasm.unsigned(b, h.names.holders[usize(v.payload) - 1])
+    elsif op == lowering.truth or op == lowering.load or op == lowering.store or op == lowering.read_datum
+      or op == lowering.write_datum or op == 60 or op == lowering.jump then
+        try wasm.unsigned(b, 1)
+        try wasm.unsigned(b, usize(v.payload))
+    elsif op == 7 or op == 8 then
+        extent := try optimization.extent(h.w, v.shape)
+        try wasm.unsigned(b, 3)
+        try wasm.unsigned(b, usize(extent.size))
+        try wasm.unsigned(b, extent.alignment)
+        try wasm.unsigned(b, usize(v.payload))
+    elsif op == 5 or op == 6 or (op >= 18 and op <= 29) then
+        try storage(h, b, plan, v)
+    elsif op == 32 then
+        mut base: frames.part = zeroed
+        base.shape = v.shape
+        part := try frames.path(plan, base, v.path)
+        try wasm.unsigned(b, 1)
+        try wasm.unsigned(b, part.offset)
+    elsif (op == lowering.size or op == lowering.alignment) and v.shape == 0 then
+        try wasm.unsigned(b, 1)
+        try wasm.unsigned(b, h.w.target.bits / 8)
+    elsif op == lowering.size or op == lowering.alignment then
+        extent := try optimization.extent(h.w, v.shape)
+        try wasm.unsigned(b, 1)
+        try wasm.unsigned(b, if op == lowering.size then usize(extent.size) else extent.alignment end if)
+    else
+        try wasm.unsigned(b, 0)
+    end if
+end payload
+
+site: (b: wasm.buffer, bases: []usize, file: usize, first: usize) -> none ! wasm.invalid =
+    return when lenof bases == 0
+    try wasm.unsigned(b, if file == 0 then 0 else bases[file - 1] + first * 5 end if)
+end site
+
+routine: (h: hosted.context, b: wasm.buffer, r: lowering.item, bases: []usize,
+          info: []hosted.witness_table, inout sig: usize) -> none ! failure =
+    mut cells: [16384]frames.location = zeroed
+    mut values: [73728]frames.location = zeroed
+    mut starts: [16384]usize = zeroed
+    mut offsets: [131072]usize = zeroed
+    fail syntax.no_room when r.slots > lenof cells or r.values > lenof values
+    for i in usize(0)..<r.slots do cells[i].kind = 1 end for
+    work: frames.frame_workspace = (spills: [], saves: [], slot_fields: starts[0..<r.slots], field_offsets: offsets[0..<lenof offsets])
+    plan: frames.context = (w: h.w, t: h.t, r: r, slots: cells[0..<r.slots], values: values[0..<r.values], frame_work: work, reference: false)
+    frame := try frames.layout(plan, 0, 0, 128 * 65536 - 16)
+    try wasm.unsigned(b, frame.size)
+    try site(b, bases, r.source, r.first)
+    try wasm.unsigned(b, r.kind)
+    try wasm.unsigned(b, r.result)
+    try wasm.unsigned(b, r.slots)
+    for i in usize(0)..<r.slots do
+        s := h.t.slots[r.slot_base + i]
+        try wasm.unsigned(b, cells[i].offset)
+        if s.address == 0 and (s.kind == checking.nominal or s.kind == checking.fixed_array) then
+            try wasm.unsigned(b, 0)
+            try wasm.unsigned(b, try frames.slot_bytes(plan, i + 1))
+        else
+            try wasm.unsigned(b, if s.address <> 0 then 16 else s.kind end if)
+            try wasm.unsigned(b, s.home)
+        end if
+    end for
+    try wasm.unsigned(b, r.parameters)
+    for i in usize(1)..r.parameters do try wasm.unsigned(b, lowering.parameter(h.t, r, i)) end for
+    try wasm.unsigned(b, r.blocks)
+    for block in h.t.blocks[r.block_base..<r.block_base + r.blocks] do
+        try wasm.unsigned(b, block.count)
+        for id in block.start..<block.start + block.count do
+            v := h.t.values[r.value_base + id - 1]
+            try wasm.unsigned(b, id)
+            try wasm.unsigned(b, v.op)
+            try wasm.unsigned(b, v.kind)
+            try flag(b, v.loose <> 0)
+            try site(b, bases, v.source, v.first)
+            if lenof bases > 0 then try flag(b, v.op == 11 and (v.extra <> 0 or v.shape <> 0)) end if
+            try wasm.unsigned(b, v.count)
+            for arg in h.t.operands[v.start..<v.start + v.count] do try wasm.unsigned(b, arg) end for
+            try validation(h, b, plan, id, v)
+            try payload(h, b, plan, v, info, sig)
+        end for
+    end for
+end routine
+
+public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool, storage: []mut u8) -> none ! failure =
+    fail syntax.no_room when lenof storage < size
+    facts := storage[0..<fact_capacity]
+    mut count: [2]usize = zeroed
+    b: wasm.buffer = (bytes: facts[0..<lenof facts], used: count[0..<1])
+    items := h.t.items[0..<h.t.used[0]]
+    try flag(b, wasi)
+    try flag(b, browser)
+    try wasm.unsigned(b, roots.main_item)
+    try wasm.unsigned(b, roots.handler)
+    --  One signature slot per item keeps direct call ids stable.
+    --  The writer interns equal function types in first-use order.
+    mut signatures := lenof items
+    for r in items do
+        continue when r.datum <> 0 or r.foreign <> 0
+        for v in h.t.values[r.value_base..<r.value_base + r.values] do
+            if v.op == 67 then inc signatures end if
+        end for
+    end for
+    try wasm.unsigned(b, signatures)
+    try wasm.unsigned(b, lenof items)
+    nt := hosted.table_count(h)
+    try wasm.unsigned(b, nt)
+    mut bases: [257]usize = zeroed
+    mut n: usize = 0
+    if roots.handler <> 0 then
+        mut codes: [5]usize = zeroed
+        n = lenof h.w.slots
+        try trap_sites.prepare_handler(h, roots.handler, codes, bases)
+        for code in codes do try wasm.unsigned(b, code) end for
+    end if
+    mut exposed: [32768]bool = zeroed
+    fail syntax.no_room when lenof items > lenof exposed
+    for i in usize(0)..<lenof items do
+        r := items[i]
+        try signature(h, b, r)
+        --  Imported functions and static function images can be used
+        --  indirectly even when no instruction takes their address.
+        if r.foreign <> 0 or r.exposed <> 0 then exposed[i] = true end if
+        for part in h.t.descriptors[r.descriptors..<r.descriptors + r.descriptor_count] do
+            if part.target <> 0 then exposed[part.target - 1] = true end if
+        end for
+        for v in h.t.values[r.value_base..<r.value_base + r.values] do
+            if v.op == 60 then exposed[usize(v.payload) - 1] = true end if
+        end for
+    end for
+    for r in items do
+        continue when r.datum <> 0 or r.foreign <> 0
+        for block in h.t.blocks[r.block_base..<r.block_base + r.blocks] do
+            for id in block.start..<block.start + block.count do
+                v := h.t.values[r.value_base + id - 1]
+                if v.op == 67 then try indirect(h, b, r, v) end if
+            end for
+        end for
+    end for
+    mut live: [32768]usize = zeroed
+    mut witnesses: [32768]hosted.witness_table = zeroed
+    fail syntax.no_room when nt > lenof witnesses
+    info := witnesses[0..<nt]
+    if nt <> 0 then
+        hosted.reach(h, live)
+        mut parents: [256]usize = zeroed
+        for i in usize(1)..nt do
+            table := try hosted.table_info(h, i, parents)
+            info[i - 1] = table
+            for j in usize(1)..table.entries do
+                target := hosted.entry_target(h, live, table, j)
+                if target <> 0 then exposed[target - 1] = true end if
+            end for
+        end for
+    end if
+    for i in usize(0)..<lenof items do
+        r := items[i]
+        try flag(b, r.datum <> 0)
+        if r.datum <> 0 then
+            datum := try hosted.describe(h, i + 1)
+            try flag(b, datum.kind == hosted.thread_data)
+        else
+            try flag(b, exposed[i])
+            try wasm.unsigned(b, i + 1)
+            name: []u8 = if r.foreign <> 0 then hosted.name(h, i + 1) else "" end if
+            try wasm.unsigned(b, lenof name)
+            try wasm.append(b, name)
+        end if
+    end for
+    if browser then
+        for r in items do
+            for v in h.t.values[r.value_base..<r.value_base + r.values] do
+                if v.op == 13 then try wasm.unsigned(b, usize(v.payload) + 1) end if
+            end for
+        end for
+        try wasm.unsigned(b, 0)
+    end if
+    try tables(h, b, live, info, true)
+    for i in usize(0)..<lenof items do
+        continue when items[i].datum == 0
+        datum := try hosted.describe(h, i + 1)
+        try wasm.unsigned(b, usize(datum.size))
+        try wasm.unsigned(b, usize(datum.align))
+        try flag(b, not datum.absent and datum.kind <> hosted.thread_data)
+    end for
+    try tables(h, b, live, info, false)
+    for i in usize(0)..<lenof items do
+        continue when items[i].datum == 0
+        datum := try hosted.describe(h, i + 1)
+        continue when datum.absent or datum.kind == hosted.thread_data
+        try initialize(h, b, datum)
+    end for
+    mut sig := lenof items
+    for r in items do
+        continue when r.datum <> 0 or r.foreign <> 0
+        try routine(h, b, r, bases[0..<n], info, sig)
+    end for
+    source: wasm.reader = (bytes: facts[0..<count[0]], used: count[1..<2])
+    output: wasm.buffer = (bytes: h.o.bytes, used: h.o.used)
+    try wasm.translate(source, output, storage[fact_capacity..<size])
+end emit

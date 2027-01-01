@@ -3,6 +3,7 @@ import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/modules
+import compiler/landin/rvemit
 import compiler/landin/syntax
 
 --  A placeholder can hide a register the stack scanner recognizes,
@@ -101,7 +102,12 @@ assembly: (c: hosted.context, o: hosted.output, v: lowering.instruction) -> none
     parts := c.t.assembly_parts[v.extra..<v.extra + v.assembly_count]
     mut chosen: [256]usize = zeroed
     fail syntax.no_room when lenof parts > lenof chosen
-    try registers(c, text, parts, chosen[0..<lenof parts])
+    rv := c.w.target.riscv <> 0
+    if rv then
+        try rvemit.asm_registers(c, text, parts, chosen)
+    else
+        try registers(c, text, parts, chosen[0..<lenof parts])
+    end if
     mut i: usize = 0
     while i < lenof text do
         ch := text[i]
@@ -119,7 +125,12 @@ assembly: (c: hosted.context, o: hosted.output, v: lowering.instruction) -> none
                 inc j
             end while
             fail syntax.no_room when j == lenof parts
-            try register_name(o, c.arm, chosen[j], frames.size(parts[j].kind))
+            if rv then
+                try hosted.append(o, if chosen[j] < 32 then "x" else "f" end if)
+                try hosted.decimal(o, u128(chosen[j] % 32))
+            else
+                try register_name(o, c.arm, chosen[j], frames.size(parts[j].kind))
+            end if
             inc i
         else
             try hosted.append(o, text[i..<i + 1])

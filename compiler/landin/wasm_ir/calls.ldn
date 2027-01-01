@@ -1,0 +1,89 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/wasm
+
+--  Platform imports have a checked prototype but no body or frame slots.
+--  The bridge uses scalar arguments and an optional scalar result.
+imported: (h: hosted.context, b: wasm.buffer, r: lowering.item) -> none ! failure =
+    w := h.w
+    key := checking.declared(w, r.declaration)
+    header := checking.node(w, key)
+    first := checking.first_parameter(header)
+    mut count: usize = 0
+    for i in first..header.slots do
+        if w.store.items[checking.child(w, key, i) - 1].kind == syntax.k_parameter then inc count end if
+    end for
+    try wasm.unsigned(b, count)
+    for i in first..header.slots do
+        part := checking.child(w, key, i)
+        p := checking.node(w, part)
+        continue when p.kind <> syntax.k_parameter
+        try wasm.unsigned(b, lowering.sh_carrier(w.rows[w.rows[part].identity].kind))
+        try flag(b, p.convention <> 0)
+    end for
+    try flag(b, r.kind <> 3)
+    if r.kind <> 3 then try wasm.unsigned(b, r.kind) end if
+    try wasm.unsigned(b, 0)
+end imported
+
+--  The indirect operand is the function table index. The remaining
+--  operands already include any address used to return an aggregate.
+indirect: (h: hosted.context, b: wasm.buffer, r: lowering.item, v: lowering.instruction) -> none ! failure =
+    try wasm.unsigned(b, v.count - 1)
+    for i in usize(1)..<v.count do
+        arg := h.t.operands[v.start + i]
+        try wasm.unsigned(b, h.t.values[r.value_base + arg - 1].kind)
+        try flag(b, false)
+    end for
+    scalar := v.kind >= 6 and v.kind <= 20
+    try flag(b, scalar)
+    if scalar then try wasm.unsigned(b, v.kind) end if
+    if v.extra == 0 then
+        try wasm.unsigned(b, 0)
+        return
+    end if
+    w := h.w
+    sig := usize(v.payload)
+    fail wasm.invalid when sig == 0
+    key := checking.signature_node(w, sig)
+    errors := checking.signature_part(w, sig, checking.child(w, key, 2))
+    fail wasm.invalid when errors == 0
+    count := if w.rows[errors].owner <> 0 then usize(1) else w.rows[errors].members end if
+    try wasm.unsigned(b, count)
+    for i in usize(1)..count do
+        try wasm.unsigned(b, h.names.holders[checking.atom_at(w, errors, i) - 1])
+    end for
+end indirect
+
+--  Record which functions need table slots before assigning any indexes.
+--  The two data passes use exactly the same projection as the native image.
+tables: (h: hosted.context, b: wasm.buffer, live: []usize,
+         info: []hosted.witness_table, layout: bool) -> none ! failure =
+    mut parents: [256]usize = zeroed
+    for table in info do
+        shared := table.shared and table.erased
+        if layout then
+            try flag(b, shared)
+            try wasm.unsigned(b, table.entries)
+            try wasm.unsigned(b, table.parents)
+        elsif not shared then
+            extent := try optimization.extent(h.w, h.w.evidence[table.source].represented)
+            try wasm.unsigned(b, usize(extent.size))
+            try wasm.unsigned(b, extent.alignment)
+            try wasm.unsigned(b, table.entries)
+            for j in usize(1)..table.entries do
+                try wasm.unsigned(b, hosted.entry_target(h, live, table, j))
+            end for
+            try wasm.unsigned(b, table.parents)
+            if table.parents <> 0 then
+                _ = try hosted.table_info(h, table.id, parents)
+                for parent in parents[0..<table.parents] do
+                    try wasm.unsigned(b, h.t.witnesses[parent].pair_id)
+                end for
+            end if
+        end if
+    end for
+end tables

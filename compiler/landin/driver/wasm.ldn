@@ -1,0 +1,34 @@
+import core/mem
+import compiler/landin/build_reports
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/modules
+import compiler/landin/optimization
+import compiler/landin/syntax
+import compiler/landin/wasm_ir
+
+emit_wasm: (host: context, r: request, w: checking.table, t: lowering.table,
+            options: optimization.pipeline_options, instances: []optimization.specialization,
+            copies: optimization.copy_work) -> (status: i32) ! failure =
+    if lenof r.stack <> 0 or lenof r.build <> 0 then
+        try usage(host.errors, "the independent Wasm backend does not yet emit build or stack reports", "")
+    end if
+    mut work := mem.empty_storage(item: u8)
+    mem.reserve_storage(work, host.memory, wasm_ir.size) else begin fail syntax.no_room end
+    defer mem.release_storage(work, host.memory)
+    mut storage: symbol_storage = zeroed
+    h := try symbols_for(w, t, storage, assembly_bytes)
+    --  A library module can omit the entry function.
+    mut roots: hosted.roots = zeroed
+    for i in usize(0)..<t.used[0] do hosted.identify(h, i + 1, t.items[i], roots) end for
+    hosted.rank_atoms(h)
+    wasm_ir.emit(h, roots, modules.same(r.plan.target, "wasm32-wasi"), modules.same(r.plan.target, "wasm32-browser"), mem.spare_bytes(work)) else (reason)
+        fail syntax.no_room when reason == syntax.no_room
+        fail invalid
+    end
+    e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: options.objective,
+        mode: options.mode, instances: instances, copies: copies.rows[0..<copies.counts[0]],
+        routines: [], layouts: [], offsets: [])
+    status = try publish(host, r, h, w.units, [], [], e)
+end emit_wasm

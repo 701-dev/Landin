@@ -39,7 +39,7 @@ end outgoing_area
 
 cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
                   sections: []firmware.item, reachable: []mut usize, nodes: []mut optimization.node, objective: usize,
-                  ordered: bool, errors: hosted.output) -> none ! failure =
+                  ordered: bool, errors: hosted.output, inout measured: handler_frames) -> none ! failure =
     w := h.w
     t := h.t
     mut serial: [3]usize = zeroed
@@ -94,7 +94,9 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
         else
             try firmware.item_section(f, sections[i - 1], sections)
         end if
-        _ = try thumb.routine_in(h, d, c, i, serial, parts, entry.staging, area, true)
+        frame := try thumb.routine_in(h, d, c, i, serial, parts, entry.staging, area, true)
+        measured.sizes[i - 1] = frame.homes
+        measured.depths[i - 1] = frame.stack
         if stage then try firmware.stage_end(f) end if
     end for
     if serial[2] <> 0 then try thumb.stacks(h, debug.enabled(d)) end if

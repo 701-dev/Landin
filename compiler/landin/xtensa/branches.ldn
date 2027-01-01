@@ -18,7 +18,9 @@ shift: (h: hosted.context, item: usize, v: lowering.instruction, signed: bool, d
             try hosted.append(o, "mv x18, x6\nsrli x18, x18, 31\n")
             try trap(h, item, "bnez x18, ")
         end if
-        try hosted.append(o, "mv x20, x6\nli x21, 32\n")
+        try hosted.append(o, "mv x20, x6\nli x21, ")
+        try hosted.decimal(o, u128(word_width(v.kind)) * 8)
+        try hosted.append(o, "\n")
         try step(h, "bltu x20, x21, ", done, "_shift")
         try hosted.append(o, "li x5, 0\n")
         try step(h, "j ", done, "")
@@ -62,10 +64,14 @@ comparison: (h: hosted.context, item: usize, id: usize, v: lowering.instruction,
     right: usize = h.t.operands[v.start + 1]
     kind: usize = h.t.values[r.value_base + left - 1].kind
     fail syntax.no_room when not word_kind(kind)
-    signed: bool = kind == 13 or kind == 17
+    signed: bool = (kind >= 11 and kind <= 13) or kind == 17
     o: hosted.output = h.o
     try word(o, "mv x5, v", left, "")
     try word(o, "mv x6, v", right, "")
+    if signed and word_width(kind) < 4 then
+        try extend(o, kind, "x5", "x5")
+        try extend(o, kind, "x6", "x6")
+    end if
     try hosted.append(o, "mv x20, x5\nmv x21, x6\n")
     mut target: usize = 0
     mut alternate: usize = 0
@@ -118,6 +124,6 @@ comparison: (h: hosted.context, item: usize, id: usize, v: lowering.instruction,
         try step(h, "", serial[0] - 1, ":")
         try hosted.append(o, "li x5, 1\n")
         try step(h, "", serial[0], ":")
-        try word(o, "mv v", id, ", x5")
+        try store_word(o, id, v.kind, ", x5")
     end if
 end comparison

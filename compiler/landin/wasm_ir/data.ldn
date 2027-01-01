@@ -1,0 +1,136 @@
+import compiler/landin/checking
+import compiler/landin/hosted
+import compiler/landin/lowering
+import compiler/landin/optimization
+import compiler/landin/wasm
+
+--  Keep relocations as item ids until the writer has placed all data
+--  and assigned function table indexes. Repeats describe a single seed.
+write: (b: wasm.buffer, at: usize, width: usize, negative: usize, magnitude: u128, target: usize) -> none ! wasm.invalid =
+    fail wasm.invalid when width > 8
+    try wasm.unsigned(b, if target == 0 then 1 else 2 end if)
+    try wasm.unsigned(b, at)
+    try wasm.unsigned(b, width)
+    mut bits := usize(magnitude & 0xffffffffffffffff)
+    if negative <> 0 and bits <> 0 then bits = 0xffffffffffffffff - bits + 1 end if
+    try wasm.unsigned(b, if target == 0 then bits else target end if)
+end write
+
+repeat: (b: wasm.buffer, at: usize, width: usize, copies: usize) -> none ! wasm.invalid =
+    return when copies < 2
+    try wasm.unsigned(b, 4)
+    try wasm.unsigned(b, at)
+    try wasm.unsigned(b, width)
+    try wasm.unsigned(b, copies)
+end repeat
+
+numeric: (h: hosted.context, b: wasm.buffer, at: usize, width: usize, first: usize, n: usize) -> none ! wasm.invalid =
+    for i in usize(0)..<n do
+        value := h.t.images[first + i]
+        try write(b, at + i * width, width, value.negative, value.magnitude, 0)
+    end for
+end numeric
+
+view: (h: hosted.context, b: wasm.buffer, at: usize, shape: usize, target: usize, first: u128, count: u128) -> none ! failure =
+    element := try optimization.extent(h.w, h.w.rows[shape].element)
+    try wasm.unsigned(b, 3)
+    try wasm.unsigned(b, at)
+    try wasm.unsigned(b, target)
+    try wasm.unsigned(b, usize(first))
+    try wasm.unsigned(b, usize(element.size))
+    try wasm.unsigned(b, element.alignment)
+    try wasm.unsigned(b, usize(count))
+end view
+
+field: (h: hosted.context, b: wasm.buffer, at: usize, shape: usize, base: hosted.tree,
+        image: lowering.image_part, top: bool) -> none ! failure =
+    w := h.w
+    row := w.rows[shape]
+    if image.view <> 0 then
+        try view(h, b, at, shape, image.target, image.first, image.magnitude)
+    elsif image.target <> 0 then
+        try write(b, at, 4, 0, 0, image.target)
+    elsif image.form == 5 or image.form == 4 then
+        mut start := base.parts + image.offset
+        if top then start = base.parts - image.count end if
+        if image.form == 5 and row.policy == 2 then
+            bits := hosted.packed_bits(h, base, shape, start, image.count, top)
+            if bits <> 0 then try write(b, at, usize(row.size), 0, bits, 0) end if
+            return
+        end if
+        mut layout := row
+        mut parent := shape
+        mut offset := at
+        if image.form == 4 then
+            which := usize(image.magnitude)
+            try write(b, at, if row.element == 7 then 2 else 1 end if, 0, image.magnitude - 1, 0)
+            offset += usize(try optimization.variant_payload_offset(w, shape))
+            parent = checking.variant_payload(w, shape, which)
+            layout = w.rows[parent]
+            layout.element = checking.variant_case_node(w, shape, which)
+        end if
+        for i in usize(0)..<image.count do
+            key := checking.child(w, layout.element, i + 1)
+            part := checking.field_type(w, parent, key)
+            next := offset + usize(checking.field_offset(w, layout, i + 1))
+            try field(h, b, next, part, base, hosted.member(h, base, start, i, top), false)
+        end for
+    elsif image.form == 6 then
+        width := usize(try optimization.array_stride(w, shape))
+        for i in usize(0)..<image.count do
+            child := h.t.descriptors[base.parts + image.offset + i]
+            copies := if i + 1 == image.count then usize(image.magnitude) else usize(1) end if
+            continue when copies == 0 or hosted.empty_body(h, base, row.element, child)
+            next := at + i * width
+            try field(h, b, next, row.element, base, child, false)
+            try repeat(b, next, width, copies)
+        end for
+    elsif image.form <> 0 then
+        width := if row.kind == checking.fixed_array then usize(w.rows[row.element].size) else usize(8) end if
+        try numeric(h, b, at, width, base.numbers + image.offset, image.count)
+        if (image.form == 2 or image.form == 3) and image.magnitude <> 0 and usize(row.length) > image.count then
+            next := at + image.count * width
+            try write(b, next, width, image.negative, image.magnitude, 0)
+            try repeat(b, next, width, usize(row.length) - image.count)
+        end if
+    elsif row.kind == checking.atoms and image.magnitude <> 0 then
+        try write(b, at, usize(row.size), 0, u128(h.names.holders[usize(image.magnitude) - 1]), 0)
+    elsif lowering.sh_carrier(row.kind) <> checking.fixed_array and row.kind <> checking.nominal and row.kind <> checking.variant_kind then
+        try write(b, at, usize(row.size), image.negative, image.magnitude, 0)
+    end if
+end field
+
+initialize: (h: hosted.context, b: wasm.buffer, d: hosted.datum) -> none ! failure =
+    r := h.t.items[d.id - 1]
+    row := h.w.rows[r.shape]
+    if r.text_width <> 0 then
+        try numeric(h, b, 0, r.text_width, r.image, r.image_count)
+    elsif r.view_present <> 0 then
+        try view(h, b, 0, r.shape, r.text_target, r.view_start, r.view_count)
+    elsif row.kind == checking.slice and d.target <> 0 then
+        try view(h, b, 0, r.shape, d.target, 0, u128(h.t.items[d.target - 1].image_count - 1))
+    elsif r.kind == checking.nominal then
+        mut root: lowering.image_part = zeroed
+        root.form = 5
+        root.count = h.w.store.items[row.element - 1].slots
+        base: hosted.tree = (parts: r.descriptors + root.count, numbers: r.image + root.count)
+        try field(h, b, 0, r.shape, base, root, true)
+    elsif r.descriptor_count <> 0 then
+        base: hosted.tree = (parts: r.descriptors + 1, numbers: r.image)
+        try field(h, b, 0, r.shape, base, h.t.descriptors[r.descriptors], false)
+    elsif r.kind == checking.fixed_array then
+        prefix := r.image_count - r.repeated
+        width := usize(try optimization.array_stride(h.w, r.shape))
+        try numeric(h, b, 0, width, r.image + r.repeated, prefix)
+        if r.repeated <> 0 and usize(row.length) > prefix then
+            value := h.t.images[r.image]
+            if value.magnitude <> 0 then
+                try write(b, prefix * width, width, value.negative, value.magnitude, 0)
+                try repeat(b, prefix * width, width, usize(row.length) - prefix)
+            end if
+        end if
+    else
+        try write(b, 0, usize(d.size), d.negative, d.magnitude, d.target)
+    end if
+    try wasm.unsigned(b, 0)
+end initialize

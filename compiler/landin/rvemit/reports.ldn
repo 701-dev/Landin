@@ -57,7 +57,7 @@ trap: (c: context) -> (name: []u8 from c) ! syntax.no_room =
         reason = 4
     elsif op == 33 or (op >= 38 and op <= 40) or op == 42 or op == 43 then
         reason = 1
-    elsif op == 7 or op == 11 or op == 20 or op == 21 or op == 46 or op == 47 or op == 5 then
+    elsif op == 7 or (op == 11 and v.extra == 0 and v.shape == 0) or op == 20 or op == 21 or op == 46 or op == 47 or op == 5 then
         reason = 0
     elsif op == 80 then
         reason = 3

@@ -22,7 +22,7 @@ put: (b: buffer, n: usize) -> none ! invalid =
     b.used[0] = i + 1
 end put
 
-append: (b: buffer, data: []u8) -> none ! invalid =
+public append: (b: buffer, data: []u8) -> none ! invalid =
     start: usize = length(b)
     fail invalid when lenof data > lenof b.bytes - start
     mut i: usize = 0
@@ -38,7 +38,7 @@ copy: (b: buffer, src: buffer) -> none ! invalid =
     try append(b, src.bytes[0..<stop])
 end copy
 
-unsigned: (b: buffer, n: usize) -> none ! invalid =
+public unsigned: (b: buffer, n: usize) -> none ! invalid =
     mut rest: usize = n
     while rest >= 128 do
         try put(b, 128 + (rest & 127))

@@ -2,7 +2,6 @@ import compiler/landin/checking
 import compiler/landin/debug
 import compiler/landin/hosted
 import compiler/landin/lowering
-import compiler/landin/modules
 import compiler/landin/syntax
 
 --  Logical x words carry operands and call results. Number the low
@@ -41,7 +40,7 @@ sum: (h: hosted.context, item: usize, v: lowering.instruction) -> none ! syntax.
     end if
     try hosted.append(o, "and x24, x24, x25\nsrli x24, x24, 31\nmv x20, x5\nli x21, 0\n")
     return when v.loose <> 0 or v.op >= 44
-    if v.kind == 13 or v.kind == 17 then
+    if (v.kind >= 11 and v.kind <= 13) or v.kind == 17 then
         try trap(h, item, "bnez x24, ")
     elsif subtract then
         try trap(h, item, "beqz x23, ")
@@ -52,8 +51,38 @@ end sum
 
 registers: [6][]u8 = ["x10", "x11", "x12", "x13", "x14", "x15"]
 
+word_width: (kind: usize) -> (bytes: u8) =
+    if kind == 6 or kind == 11 or kind == 20 then bytes = 1
+    elsif kind == 7 or kind == 12 then bytes = 2
+    else bytes = 4 end if
+end word_width
+
+--  Narrow logical words are zero extended on every write. Signed
+--  arithmetic sign extends them again just before use.
+store_word: (o: hosted.output, id: usize, kind: usize, source: []u8) -> none ! syntax.no_room =
+    width := word_width(kind)
+    try word(o, if width == 1 then "zext.b v" elsif width == 2 then "zext.h v" else "mv v" end if, id, source)
+end store_word
+
+extend: (o: hosted.output, kind: usize, dest: []u8, source: []u8) -> none ! syntax.no_room =
+    bits: []u8 = if word_width(kind) == 1 then "24" else "16" end if
+    try hosted.append(o, "slli ")
+    try hosted.append(o, dest)
+    try hosted.append(o, ", ")
+    try hosted.append(o, source)
+    try hosted.append(o, ", ")
+    try hosted.append(o, bits)
+    try hosted.append(o, if kind == 11 or kind == 12 then "\nsrai " else "\nsrli " end if)
+    try hosted.append(o, dest)
+    try hosted.append(o, ", ")
+    try hosted.append(o, dest)
+    try hosted.append(o, ", ")
+    try hosted.append(o, bits)
+    try hosted.append(o, "\n")
+end extend
+
 word_kind: (kind: usize) -> (yes: bool) =
-    yes = kind == 8 or kind == 13 or kind == 16 or kind == 17
+    yes = word_width(kind) < 4 or kind == 8 or kind == 13 or kind == 16 or kind == 17
 end word_kind
 
 instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction, next_id: usize, serial: []mut usize, fused: []mut usize) -> none ! syntax.no_room =
@@ -67,9 +96,9 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         return
     end if
     fail syntax.no_room when v.kind <> 1 and not (v.kind == 3 and op == lowering.call) and not word_kind(v.kind)
-    signed: bool = v.kind == 13 or v.kind == 17
+    signed: bool = (v.kind >= 11 and v.kind <= 13) or v.kind == 17
     args: []usize = h.t.operands[v.start..<v.start + v.count]
-    if op == lowering.number then
+    if op == lowering.number or op == lowering.truth then
         try hosted.append(o, "li x5, ")
         --  The logical immediate is the signed spelling of the word,
         --  including the upper half of the unsigned range.
@@ -86,21 +115,29 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         try word(o, "mv x5, v", r.values + usize(v.payload), "")
     elsif op == lowering.store then
         try word(o, "mv x5, v", args[0], "")
-        try word(o, "mv v", r.values + usize(v.payload), ", x5")
+        try store_word(o, r.values + usize(v.payload), h.t.slots[r.slot_base + usize(v.payload) - 1].kind, ", x5")
         return
     elsif op == lowering.read_datum or op == lowering.write_datum then
-        fail syntax.no_room when not word_kind(h.t.items[usize(v.payload) - 1].kind)
+        kind := h.t.items[usize(v.payload) - 1].kind
+        fail syntax.no_room when not word_kind(kind)
+        width := word_width(kind)
         try line(o, "la x6, ", hosted.name(h, usize(v.payload)), "")
         if op == lowering.write_datum then
             try word(o, "mv x5, v", args[0], "")
-            try hosted.append(o, "sw x5, 0(x6)\n")
+            try hosted.append(o, if width == 1 then "sb" elsif width == 2 then "sh" else "sw" end if)
+            try hosted.append(o, " x5, 0(x6)\n")
             return
         end if
-        try hosted.append(o, "lw x5, 0(x6)\n")
+        try hosted.append(o, if width == 1 then "lbu" elsif width == 2 then "lhu" else "lw" end if)
+        try hosted.append(o, " x5, 0(x6)\n")
     elsif op >= 38 and op <= 50 then
         inc serial[0]
         try word(o, "mv x5, v", args[0], "")
         try word(o, "mv x6, v", args[1], "")
+        if signed and word_width(v.kind) < 4 then
+            try extend(o, v.kind, "x5", "x5")
+            try extend(o, v.kind, "x6", "x6")
+        end if
         if op >= 42 and op <= 45 then
             try sum(h, item, v)
         elsif op == 46 or op == 47 then
@@ -123,7 +160,9 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
             --  The minimum signed word divided by -1 overflows. Its
             --  remainder is representable and needs no such branch.
             if signed and op == 39 then
-                try hosted.append(o, "li x7, -2147483648\nmv x20, x5\nmv x21, x7\n")
+                try hosted.append(o, "li x7, -")
+                try hosted.append(o, if v.kind == 11 then "128" elsif v.kind == 12 then "32768" else "2147483648" end if)
+                try hosted.append(o, "\nmv x20, x5\nmv x21, x7\n")
                 try step(h, "bne x20, x21, ", serial[0], "_divide")
                 try hosted.append(o, "mv x20, x6\nli x21, -1\n")
                 try trap(h, item, "beq x20, x21, ")
@@ -142,6 +181,11 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         else
             fail syntax.no_room
         end if
+        if word_width(v.kind) < 4 and v.loose == 0 and (op == 38 or op == 42 or op == 43) then
+            try extend(o, v.kind, "x30", "x5")
+            try hosted.append(o, "mv x20, x30\nmv x21, x5\n")
+            try trap(h, item, "bne x20, x21, ")
+        end if
     elsif op == lowering.call then
         fail syntax.no_room when v.extra <> 0 or v.count > lenof registers
         mut i: usize = 0
@@ -155,7 +199,7 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
         try hosted.append(o, hosted.name(h, usize(v.payload)))
         try amount(o, ", ", v.count)
         if word_kind(v.kind) then
-            try word(o, "mv v", id, ", x10")
+            try store_word(o, id, v.kind, ", x10")
         end if
         return
     elsif op == lowering.jump or op == lowering.branch then
@@ -190,7 +234,7 @@ instruction: (d: debug.context, item: usize, id: usize, v: lowering.instruction,
     else
         fail syntax.no_room
     end if
-    try word(o, "mv v", id, ", x5")
+    try store_word(o, id, v.kind, ", x5")
 end instruction
 
 --  Naked routines have no window, frame or compiler return. The
@@ -233,15 +277,14 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     o: hosted.output = h.o
     r: lowering.item = h.t.items[item - 1]
     name: []u8 = hosted.name(h, item)
-    node: syntax.node = checking.node(h.w, checking.declared(h.w, r.declaration))
-    if node.boot <> 0 then
-        try hosted.append(o, "\x00")
-    else
+    mut node: syntax.node = zeroed
+    if r.declaration <> 0 then node = checking.node(h.w, checking.declared(h.w, r.declaration)) end if
+    if node.boot == 0 then
         try hosted.append(o, "\t.section .text.landin_routine_")
         try hosted.decimal(o, u128(item))
         try hosted.append(o, ",\"ax\",@progbits\n")
     end if
-    if r.exposed <> 0 or node.machine <> 0 or modules.same(name, "start") then
+    if h.names.symbols[item - 1].visible or node.machine <> 0 then
         try line(o, "\t.globl ", name, "")
     end if
     try hosted.append(o, "\t.p2align 2\n")
@@ -266,7 +309,8 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     while i < r.parameters do
         try line(o, "mv x6, ", registers[i], "")
         inc i
-        try word(o, "mv v", r.values + lowering.parameter(h.t, r, i), ", x6")
+        slot := lowering.parameter(h.t, r, i)
+        try store_word(o, r.values + slot, h.t.slots[r.slot_base + slot - 1].kind, ", x6")
     end while
     mut fused: [1]usize = zeroed
     mut b: usize = 0
@@ -294,7 +338,7 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
     try debug.mark(d, o, "end", item, 0)
     --  Reserve the two stack-check labels before machine selection.
     serial[0] = serial[0] + 2
-    selected := select_body(o, mark, r.values + r.slots, serial) else begin
+    selected := select_body(o, mark, h.t, r, serial) else begin
         fail syntax.no_room
     end
     frame = selected

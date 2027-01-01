@@ -1,4 +1,4 @@
---  Private trusted input from wasm_reference. Integers are unsigned
+--  Input from wasm_ir or the comparison reader. Integers are unsigned
 --  base-128, strings have byte lengths. The body workspace is reused
 --  between routines. Its capacities are separate from engine limits.
 public reader: type = struct

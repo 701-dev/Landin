@@ -4,7 +4,7 @@ import compiler/landin/syntax
 
 --  Descendant indices are relative to the end of the descriptor roots.
 --  Numeric offsets skip the root fields' flat scalar images.
-tree: type = struct
+public tree: type = struct
     parts: usize
     numbers: usize
 end tree
@@ -26,7 +26,7 @@ view_image: (c: context, shape: usize, target: usize, first: u128, count: u128) 
     try scalar(c, word_bytes(c), 0, count)
 end view_image
 
-empty_body: (c: context, base: tree, shape: usize, d: lowering.image_part) -> (yes: bool) =
+public empty_body: (c: context, base: tree, shape: usize, d: lowering.image_part) -> (yes: bool) =
     r: checking.row = c.w.rows[shape]
     yes = false
     return when d.view <> 0 or d.target <> 0 or r.kind == checking.atoms or d.form == 4
@@ -129,7 +129,7 @@ end field_image
 
 --  A root field takes its scalar from the flat prefix. Keep array
 --  repetition counts, variant tags and slice lengths on the descriptor.
-member: (c: context, base: tree, first: usize, i: usize, top: bool) -> (d: lowering.image_part) =
+public member: (c: context, base: tree, first: usize, i: usize, top: bool) -> (d: lowering.image_part) =
     d = c.t.descriptors[first + i]
     if top and d.form == 0 and d.view == 0 then
         v: checking.value = c.t.images[base.numbers - (base.parts - first) + i]
@@ -161,7 +161,7 @@ fields: (c: context, base: tree, shape: usize, d: lowering.image_part, top: bool
         layout = w.rows[parent]
         layout.element = checking.variant_case_node(w, shape, which)
     elsif r.policy == 2 then
-        try packed_image(c, base, shape, first, d.count, top)
+        try scalar(c, r.size, 0, packed_bits(c, base, shape, first, d.count, top))
         return
     end if
     mut i: usize = 0
@@ -177,10 +177,10 @@ fields: (c: context, base: tree, shape: usize, d: lowering.image_part, top: bool
     try zeros(c.o, r.size - written, nested)
 end fields
 
-packed_image: (c: context, base: tree, shape: usize, first: usize, count: usize, top: bool) -> none ! syntax.no_room =
+public packed_bits: (c: context, base: tree, shape: usize, first: usize, count: usize, top: bool) -> (bits: u128) =
     w: checking.table = c.w
     r: checking.row = w.rows[shape]
-    mut bits: u128 = 0
+    bits = 0
     mut i: usize = 0
     while i < count do
         key: usize = checking.child(w, r.element, i + 1)
@@ -220,5 +220,4 @@ packed_image: (c: context, base: tree, shape: usize, first: usize, count: usize,
         end while
         inc i
     end while
-    try scalar(c, r.size, 0, bits)
-end packed_image
+end packed_bits

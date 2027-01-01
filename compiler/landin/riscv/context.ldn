@@ -42,6 +42,7 @@ public context: type = struct
     s: placement.workspace
     info: placement.usage
     speed: bool
+    keep_locals: bool
     pairs: bool
     slots: []mut place
     values: []mut place
