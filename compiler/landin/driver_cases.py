@@ -280,6 +280,12 @@ eat: (sink x: u32) -> (n: u32) = n = x end eat
         ('sink-operand', 't := true + gulp(make())'),
         ('sink-flow', 't := gulp(make()) + eat(s) + eat(s)'),
         ('sink-context', 't := identity(make())\n    u: bool = t'),
+        ('nested-call', 't: bool = mix(make(), eat(make()))'),
+        ('nested-sink', 't := identity(identity(make()))\n    u: bool = t'),
+        ('nested-flow', 't := mix(make(), mix(make(), 1)) + eat(s) + eat(s)'),
+        ('nested-inout', 't: bool = identity(t: u32, x: bump(x: r))'),
+        ('nested-duplicate', 't: bool = identity(identity(both(m, m)))'),
+        ('nested-conflict', 't: bool = mix(t: bool, x: eat(make()), n: 1)'),
         ('sink-result', 't := identity(make())\n    u := t.zz'),
         ('inout-typed', 't: bool = bump(r)'),
         ('inout-inferred', 't := bump(x: r)\n    u: bool = t'),
@@ -291,6 +297,7 @@ eat: (sink x: u32) -> (n: u32) = n = x end eat
 end box
 make: () -> (b: box) = b = (value: 4) end make
 eat: (sink b: box) -> (n: u32) = n = b.value end eat
+mix: (t: type, sink x: t, n: u32) -> (y: u32) = y = n end mix
 gulp: (t: type, sink x: t) -> (n: u32) = n = 1 end gulp
 identity: (t: type, sink x: t) -> (y: t) = y = x end identity
 bump: (t: type, inout x: t) -> (n: u32) = n = 1 end bump
@@ -300,6 +307,12 @@ pick: (r: u32, sink s: box) -> none =
     {body}
 end pick
 """.encode(), 1
+    yield 'generic-place-imported', ['check', library, '--root=.', 'main.ldn'], b"""import helpers
+one: () -> (v: u32) = v = 1 end one
+pick: () -> none =
+    t: bool = helpers.read(t: u32, x: helpers.take(one()))
+end pick
+""", 1
     for name, value in (('call', 'attempt() else none'),
                         ('operand', 'true + (attempt() else none)'),
                         ('array', '[attempt() else none, 1]')):
@@ -748,6 +761,16 @@ def prepare(work, name, data):
     work.mkdir()
     (work / 'tmp').mkdir()
     (work / 'main.ldn').write_bytes(data)
+    if name == 'generic-place-imported':
+        (work / 'helpers').mkdir()
+        (work / 'helpers/value.ldn').write_text("""public measure: type = concept (t: type)
+    size: (v: t) -> (n: u32)
+end measure
+public size32: (v: u32) -> (n: u32) = n = v end size32
+u32 is measure (size: size32)
+public read: (t: type is measure, sink x: t) -> (n: u32) = n = t.size(x) end read
+public take: (sink x: u32) -> (n: u32) = n = x end take
+""")
     if name == 'live-callers':
         shutil.copyfile(FIXTURES / 'runtime/caller-parameters/other.ldn', work / 'other.ldn')
     if name == 'lossy-path':

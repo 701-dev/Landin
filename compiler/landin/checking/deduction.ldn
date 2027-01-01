@@ -268,18 +268,54 @@ result_type: (w: table, key: usize, env: instance) -> (id: usize) ! syntax.no_ro
     end if
 end result_type
 
+--  Reports are sorted by source position. A nested call's place
+--  report may follow the mismatch between this argument and its
+--  parameter. Replace only that mismatch, preserving nested reports.
+pattern_failure: (w: table, env: instance, part: usize, p: usize, want: usize, explicit: usize) -> none ! syntax.no_room =
+    kind := w.store.items[part - 1].kind
+    return when kind == syntax.k_text_literal or kind == syntax.k_raw_literal
+    --  Lending an array to a slice uses ordinary argument diagnostics.
+    return when w.rows[want].kind == slice and (w.rows[part].lent <> 0 or w.rows[w.rows[part].typed].kind == fixed_array or kind == syntax.k_array_literal)
+    mut i := w.count[0]
+    while i > 0 do
+        dec i
+        context := w.contexts[i]
+        continue when w.issues[i].code <> 301 or context.primary <> part or context.secondary <> p
+        continue when context.job <> 0 and context.job <> w.count[active_view]
+        dec w.count[0]
+        while i < w.count[0] do
+            w.issues[i] = w.issues[i + 1]
+            w.contexts[i] = w.contexts[i + 1]
+            inc i
+        end while
+        pattern := child(w, p, 1)
+        at := lookup(w, env, pattern)
+        if at <> 0 and explicit <> 0 then
+            try report_values(w, 340, part, w.cells[at].site, false, false, context.actual, u64(at))
+        else
+            mut related := pattern
+            if w.store.items[pattern - 1].kind == syntax.k_array_type then
+                related = child(w, pattern, 1)
+            end if
+            try report_values(w, 340, part, related, false, false, u64(w.rows[part].typed), 0)
+        end if
+        return
+    end while
+end pattern_failure
+
 generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = 0
     env: instance = try parameters(w, routine, 4)
     mut chosen: usize = 0
     labeled: bool = w.store.items[key - 1].kind == syntax.k_labeled_application
-    mut before: usize = w.count[0]
     mut i: usize = 2
     mut explicit: usize = 0
     if labeled then
+        before := w.count[0]
         explicit = try check_labels_at_call(w, env, key)
         return when w.count[0] <> before
     end if
+    static_start := w.count[0]
     while labeled and i <= w.store.items[key - 1].slots do
         arg: usize = child(w, key, i)
         role: usize = w.meanings[arg - 1].role
@@ -294,6 +330,7 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
         end if
         inc i
     end while
+    return when w.count[0] <> static_start
     if explicit <> 0 then
         i = 0
         while i < env.arity do
@@ -308,7 +345,11 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
     --  D372: typed actuals bind first. A pending numeric literal
     --  then takes a bound scalar width of its family or its default.
     mut phase: usize = 0
-    while phase < 3 do
+    --  Only a failed pattern or an untyped argument prevents a call
+    --  from supplying its result. A nested call can diagnose a place
+    --  and still supply a type, as can an array with a bad element.
+    mut matched := true
+    while phase < 4 do
         i = 2
         mut n: usize = 0
         while i <= w.store.items[key - 1].slots do
@@ -367,46 +408,31 @@ generic_call: (w: table, key: usize, routine: usize) -> (id: usize) ! syntax.no_
                     end if
                     actual: usize = try expression(w, part, want, 0)
                     return when actual == 0
+                    --  deduce reports only structural conflicts.
+                    prior := w.count[0]
                     try deduce(w, env, pattern, actual, part)
+                    if w.count[0] <> prior then matched = false end if
                 elsif phase == 2 then
                     want: usize = try substitute(w, env, pattern)
-                    --  A place error does not invalidate the deduced type.
-                    --  Keep any earlier failure of contextual typing visible.
-                    typed_so_far := w.count[0] == before
-                    try argument_place(w, key, routine, 1, i, part, p)
-                    if typed_so_far then before = w.count[0] end if
-                    actual: usize = try contextual(w, part, want, p, true)
-                    --  Lending an array to a slice is checked as an ordinary
-                    --  argument. A mismatched view is a pattern failure.
-                    actual_kind := w.store.items[part - 1].kind
-                    loan := w.rows[want].kind == slice and (w.rows[part].lent <> 0 or w.rows[w.rows[part].typed].kind == fixed_array or actual_kind == syntax.k_array_literal)
-                    text := actual_kind == syntax.k_text_literal or actual_kind == syntax.k_raw_literal
-                    if actual == 0 and not loan and not text and w.count[0] == before + 1 and w.issues[before].code == 301 then
-                        w.count[0] = before
-                        mut related: usize = pattern
-                        at: usize = lookup(w, env, pattern)
-                        if at <> 0 and explicit <> 0 then
-                            related = w.cells[at].site
-                            try report_values(w, 340, part, related, false, false, w.contexts[before].actual, u64(at))
-                            return
-                        elsif w.store.items[pattern - 1].kind == syntax.k_array_type then
-                            related = child(w, pattern, 1)
-                        end if
-                        try report_values(w, 340, part, related, false, false, u64(w.rows[part].typed), 0)
-                        return
+                    if try contextual(w, part, want, p, true) == 0 then
+                        matched = false
+                        try pattern_failure(w, env, part, p, want, explicit)
                     end if
+                elsif phase == 3 then
+                    --  Only a matched signature imposes place requirements.
+                    try argument_place(w, key, routine, 1, i, part, p)
                 end if
             end if
             inc i
         end while
-        return when w.count[0] <> before
+        return when not matched
         if not labeled and written_position(w, routine, n + 1, 1) <> 0 then
             try report(w, 327, key, routine, false, false)
             return
         end if
         if phase == 1 then
             chosen = try enqueue(w, env, key)
-            return when chosen == 0 or w.count[0] <> before
+            return when chosen == 0
             --  Inference still instantiates the generic and checks its
             --  constraints and body. Only a live caller needs an edge.
             if w.work[chosen].call_site == 0 then
