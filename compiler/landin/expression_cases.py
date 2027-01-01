@@ -228,6 +228,8 @@ n: usize = offsetof q.g
     for name, binding, helper in (
         ("none", "x := g()", "g: () -> none = return end g"),
         ("none-chain", "x := g() y := x", "g: () -> none = return end g"),
+        ("array-none", "x := [g()]", "g: () -> none = return end g"),
+        ("array-none-chain", "x := g() y := [x]", "g: () -> none = return end g"),
         ("none-argument", "x := g(1)", "g: (a: i32) -> none = return end g"),
         ("none-generic", "x := g(3)", "g: (t: type, v: t) -> none = return end g"),
     ):

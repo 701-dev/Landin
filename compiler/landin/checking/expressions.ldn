@@ -747,7 +747,7 @@ contextual: (w: table, key: usize, want: usize, owner: usize, parameter: bool) -
         return
     end if
     if owner <> 0 and (w.rows[id].kind == 3 or r.diverges <> 0) then
-        return when w.count[inferring_binding] == declaration_only and w.store.items[owner - 1].kind == syntax.k_binding
+        return when w.count[inferring_binding] == declaration_only and w.store.items[owner - 1].kind == syntax.k_binding and child(w, owner, 2) == key
         try report(w, 331, key, owner, false, false)
         id = 0
     elsif w.rows[id].kind == atoms and w.rows[want].kind == atoms and subset(w, id, want) then
