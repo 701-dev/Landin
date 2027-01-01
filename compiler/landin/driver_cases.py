@@ -693,6 +693,8 @@ end unused
             yield f'{target}-{name}', flags, program, 0
             yield f'{target}-{name}-lines', [*flags, '--debug=lines'], program, 0
         yield f'{target}-start', [*flags, '--firmware-entry=start'], private, 0
+        yield f'{target}-build-report', [
+            *flags, '--firmware-entry=start', '--build-report=build.json'], private, 0
         yield f'{target}-ram-layout', [*flags, '--firmware-layout=ram'], mixed, 0
         # The selected root follows two pruned routines. Number it after
         # pruning and use the handler's atom ranks for overflow and return.
@@ -774,6 +776,14 @@ end main
     for target in ('linux-x86-64', 'linux-arm64', 'darwin-arm64', 'freebsd-x86-64',
                    'freebsd-arm64', 'windows-x86-64', 'windows-arm64'):
         args = [*hosted, '--target=' + target]
+        if target in ('freebsd-arm64', 'windows-arm64'):
+            yield target + '-inlined-slice', [
+                *args, '--optimize=speed', '--specialize=auto'], source('runtime/static-origin-satisfies-from'), 0
+        if target == 'windows-arm64':
+            yield target + '-switch-tls', [*args, '--debug=full'], source('runtime/stack-switch-frames'), 0
+        if target.startswith('freebsd-'):
+            yield target + '-threads', ['compile', library, '--target=' + target, '--dry-run',
+                                        'main.ldn', '-o', 'program'], source('runtime/dense-threaded'), 0
         yield target + '-stack-trap', args, source('runtime/stack-prepare-too-small-traps'), 0
         yield target + '-reciprocals', [*args, '--optimize=speed'], source(
             'runtime/division-by-constants-agrees-with-division'), 0

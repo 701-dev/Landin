@@ -448,7 +448,8 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
 end storage
 
 slice_address: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
-    element: optimization.byte_extent = try optimization.extent(c.h.w, v.shape)
+    shape := lowering.instruction_shape(c.h.w, c.h.t, c.plan.r, v)
+    element: optimization.byte_extent = try optimization.extent(c.h.w, shape)
     if v.op == 8 then
         try immediate(c, "x9", element.alignment)
     else

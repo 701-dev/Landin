@@ -47,7 +47,7 @@ fact_value: (names: scanning.table, facts: target, name: usize) -> (v: value) ! 
     if same(word, "word_size") then
         v = positive(integer, facts.bits)
     elsif same(word, "cache_line") then
-        v = positive(integer, 0)
+        v = positive(integer, facts.cache_line)
     elsif same(word, "arch") then
         v = positive(machine, facts.arch)
     elsif same(word, "os") then

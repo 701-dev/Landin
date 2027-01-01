@@ -13,7 +13,16 @@ import core/text
 
 --  The frontend supplies a checked profile, derived script and absolute
 --  input/search paths. The original output spelling belongs to the caller.
+public measurement: type = struct
+    profile: linked_firmware.report_profile
+    stage_name: []u8
+    out: hosted.output
+    suffix: []u8
+end measurement
+
 public board: type = struct
+    report: []measurement
+    report_path: []u8
     derived: []u8
     profile: firmware.profile
     device: []u8
@@ -75,13 +84,27 @@ post_link: (fs: any files.filesystem, inout w: work, plan: toolchain.request, ta
     end if
     w.outputs.size = used[0]
     fail publication.refused when used[0] <> 0
+    mut metadata: [16384]u8 = zeroed
+    mut fields := text.over(metadata)
     if target.profile.boot == firmware.esp then
-        mut fields := text.over(w.outputs.why)
         n := try esp_image.make(elf, target.rom, target.binary, fields)
         try write(fs, w, 4, target.binary[0..<n])
         r := fs.request(files.snapshot, publication.stage(w.outputs, 4), "", 0, target.binary)
         fail publication.refused when r.status <> files.ok
         try esp_image.read_back(target.binary[0..<r.size], w.data[0..<read.size], target.rom)
+    end if
+    --  Measure the actual staged ELF and map before committing any output.
+    if lenof target.report > 0 then
+        m := target.report[0]
+        fault: hosted.output = (bytes: w.outputs.why, used: used[0..<1])
+        mut members: [8192]linked_firmware.member = zeroed
+        valid := try linked_firmware.measure(fs, publication.stage(w.outputs, 0), publication.stage(w.outputs, 3),
+            m.profile, m.stage_name, text.used(fields), w.data, members, m.out, fault)
+        w.outputs.size = used[0]
+        fail publication.refused when not valid
+        try hosted.append(m.out, m.suffix)
+        result := fs.request(files.write, target.report_path, m.out.bytes[0..<m.out.used[0]], 0, w.outputs.why)
+        fail publication.refused when result.status <> files.ok
     end if
 end post_link
 

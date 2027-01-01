@@ -138,12 +138,18 @@ body_image: (c: context, p: datum) -> none ! syntax.no_room =
     end if
 end body_image
 
-object: (c: context, p: datum) -> none ! syntax.no_room =
-    try emit_object(c, p, false)
-end object
+--  RV32 and Xtensa share the hosted data order, but the device
+--  selects each input section, including the pushed BSS section.
+public data_sections: type = concept (provider: type)
+    select_data: (self: provider, id: usize, kind: usize, push: bool) -> none ! syntax.no_room
+end data_sections
 
---  Firmware can select a named region or section before the definition.
+--  Cortex-M selects its section before the definition.
 public emit_object: (c: context, p: datum, placed: bool) -> none ! syntax.no_room =
+    try object(c, p, placed, [])
+end emit_object
+
+object: (c: context, p: datum, placed: bool, sections: []any data_sections) -> none ! syntax.no_room =
     r: lowering.item = c.t.items[p.id - 1]
     o: output = c.o
     label: []u8 = name(c, p.id)
@@ -151,6 +157,8 @@ public emit_object: (c: context, p: datum, placed: bool) -> none ! syntax.no_roo
     byte_aligned: bool = c.arm or riscv_or_xtensa(c)
     if not placed and byte_aligned and reserve and not thumb_target(c) then
         try section(c, written_data, p.id, false)
+    elsif lenof sections > 0 then
+        try sections[0].select_data(p.id, p.kind, false)
     elsif not placed then
         try section(c, p.kind, p.id, false)
     end if
@@ -166,7 +174,9 @@ public emit_object: (c: context, p: datum, placed: bool) -> none ! syntax.no_roo
         if not placed and reserve and thumb_target(c) then
             try section(c, p.kind, p.id, false)
         end if
-        if reserve and not thumb_target(c) then
+        if reserve and lenof sections > 0 then
+            try sections[0].select_data(p.id, p.kind, true)
+        elsif reserve and not thumb_target(c) then
             try section(c, p.kind, p.id, true)
         end if
         try amount(o, ".balign ", u128(p.align))
@@ -201,9 +211,13 @@ public emit_object: (c: context, p: datum, placed: bool) -> none ! syntax.no_roo
     if reserve and byte_aligned and not thumb_target(c) then
         try directive(o, ".popsection")
     end if
-end emit_object
+end object
 
 public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.no_room | invalid =
+    thread = try append_placed_data(c, work, [])
+end append_data
+
+public append_placed_data: (c: context, work: []mut datum, sections: []any data_sections) -> (thread: bool) ! syntax.no_room | invalid =
     rank_atoms(c)
     mut count: usize = 0
     thread = false
@@ -221,7 +235,7 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
     if c.arm then
         i = 0
         while i < count do
-            try object(c, work[i])
+            try object(c, work[i], false, sections)
             inc i
         end while
     else
@@ -231,7 +245,7 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
             i = 0
             while i < count do
                 if work[i].kind == constant_data then
-                    try object(c, work[i])
+                    try object(c, work[i], false, sections)
                 end if
                 inc i
             end while
@@ -242,7 +256,7 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
         while i < count do
             p: datum = work[i]
             if p.kind == written_data or (riscv_or_xtensa(c) and p.kind == constant_data) then
-                try object(c, p)
+                try object(c, p, false, sections)
             elsif p.kind >= reserved then
                 --  Smallest first, with declaration order breaking ties.
                 mut j: usize = saved
@@ -257,14 +271,14 @@ public append_data: (c: context, work: []mut datum) -> (thread: bool) ! syntax.n
         end while
         i = 0
         while i < saved do
-            try object(c, work[i])
+            try object(c, work[i], false, sections)
             inc i
         end while
     end if
     if c.arm or riscv_or_xtensa(c) then
         try evidence(c, c.names.tried)
     end if
-end append_data
+end append_placed_data
 
 public finish_data: (c: context, thread: bool) -> none ! syntax.no_room =
     if c.coff then

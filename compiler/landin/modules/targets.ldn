@@ -10,6 +10,7 @@ public target: type = struct
     arm: bool
     thumb2: bool
     vfp: bool
+    cache_line: usize
     --  Zero off RISC-V. Otherwise one plus the level index used by
     --  the selector, with RV64GC at one and RV32IMC at seven.
     riscv: usize
@@ -26,7 +27,7 @@ public linux_x86_64: (names: scanning.table) -> (facts: target) ! scanning.full 
     system: usize = try scanning.intern(names, "linux")
     abi: usize = try scanning.intern(names, "c_sysv_lp64")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 64, x86_level: 3, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, c_runtime: false, mode: mode)
+    facts = (bits: 64, x86_level: 3, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, cache_line: 0, riscv: 0, hosted: 1, arch: arch, system: system, abi: abi, c_runtime: false, mode: mode)
 end linux_x86_64
 
 public linux_arm64: (names: scanning.table) -> (facts: target) ! scanning.full =
@@ -43,7 +44,7 @@ public rv32: (names: scanning.table) -> (facts: target) ! scanning.full =
     system: usize = try scanning.intern(names, "freestanding")
     abi: usize = try scanning.intern(names, "c_riscv_ilp32")
     mode: usize = try scanning.intern(names, "debug")
-    facts = (bits: 32, x86_level: 0, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, c_runtime: false, mode: mode)
+    facts = (bits: 32, x86_level: 0, arm_level: 0, dsp: false, salt: false, arm: false, thumb2: false, vfp: false, cache_line: 0, riscv: 7, hosted: 0, arch: arch, system: system, abi: abi, c_runtime: false, mode: mode)
 end rv32
 
 public linux_rv64: (names: scanning.table) -> (facts: target) ! scanning.full =
@@ -176,6 +177,6 @@ feature: (facts: target, word: []u8) -> (v: value) =
     elsif same(word, "salt") then
         v = boolean(facts.salt)
     elsif same(word, "cache") then
-        v = boolean(false)
+        v = boolean(facts.cache_line <> 0)
     end if
 end feature

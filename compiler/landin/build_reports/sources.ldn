@@ -48,12 +48,12 @@ public recorded_name: (o: hosted.output, path: []u8, logical: []u8) -> none ! sy
     try hosted.recorded_name(o, path, logical)
 end recorded_name
 
-source_rows: (o: hosted.output, f: files) -> none ! syntax.no_room | locations.outside =
+source_rows: (o: hosted.output, f: files, previous: usize) -> none ! syntax.no_room | locations.outside =
     for i in usize(0)..<lenof f.slots do
         s := try snapshot(f, i + 1)
-        if i > 0 then try hosted.append(o, ",\n") end if
+        if previous + i > 0 then try hosted.append(o, ",\n") end if
         try hosted.append(o, "{\"source\": ")
-        try hosted.decimal(o, u128(s.id))
+        try hosted.decimal(o, u128(previous + s.id))
         try hosted.append(o, ",\"path_hex\":\"")
         try encoded(o, s.name)
         try hosted.append(o, "\",\"sha256\":\"")

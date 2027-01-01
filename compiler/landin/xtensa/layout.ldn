@@ -9,20 +9,20 @@ import compiler/landin/syntax
 --  only objects whose address escapes placement have a frame home.
 --  Reuse homes of equal width after the last read in sequence order,
 --  then number the surviving homes in value order.
-layout: (plan: frames.context) -> (extent: usize, assembly: bool) ! syntax.no_room =
+layout: (plan: frames.context, stats: []mut usize) -> (extent: usize, assembly: bool) ! syntax.no_room =
     if plan.r.values + plan.r.slots > 4096 then
-        (extent: n, assembly: has_assembly) := try sized_layout(locals: 32768, results: 98304, mentions: 262144, plan: plan)
+        (extent: n, assembly: has_assembly) := try sized_layout(locals: 32768, results: 98304, mentions: 262144, plan: plan, stats: stats)
         extent = n
         assembly = has_assembly
     else
-        (extent: n, assembly: has_assembly) := try sized_layout(locals: 4096, results: 4096, mentions: 32768, plan: plan)
+        (extent: n, assembly: has_assembly) := try sized_layout(locals: 4096, results: 4096, mentions: 32768, plan: plan, stats: stats)
         extent = n
         assembly = has_assembly
     end if
 end layout
 
 sized_layout: (fixed locals: usize, fixed results: usize, fixed mentions: usize,
-               plan: frames.context) -> (extent: usize, assembly: bool) ! syntax.no_room =
+               plan: frames.context, stats: []mut usize) -> (extent: usize, assembly: bool) ! syntax.no_room =
     r := plan.r
     mut nodes: [locals]optimization.node = zeroed
     mut spans: [locals]optimization.interval = zeroed
@@ -86,6 +86,8 @@ sized_layout: (fixed locals: usize, fixed results: usize, fixed mentions: usize,
         end if
     end for
     f := try frames.layout(plan, count, 0, 2147483647)
+    stats[0] = homes
+    stats[1] = f.spill_total
     extent = f.size
 end sized_layout
 

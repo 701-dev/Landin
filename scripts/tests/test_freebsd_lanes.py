@@ -106,6 +106,30 @@ class FreeBSDControls(unittest.TestCase):
             self.assertEqual(lane.lld, str(root / 'ld.lld-19'))
             self.assertIn('-fuse-ld=' + str(root / 'ld.lld-19'), lane.driver.read_text())
 
+    def test_complete_debugger_needs_each_trap_switch_and_debug_profile_once(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GITHUB_SHA=''):
+            prepared = Path(tmp)
+            args = SimpleNamespace(prepared=prepared, arch='arm64', kind='debugger', output=prepared / 'out')
+            bundle = prepared / 'bundle'
+            bundle.mkdir()
+            labels = [f'{kind}-{o}-{s}' for kind in ('debug', 'switch', 'trap')
+                      for o, s in LANE.PROFILES] + ['dap']
+            for name in labels:
+                (bundle / name).write_text(name)
+            payload = prepared / 'payload.tar.gz'
+            payload.write_bytes(b'payload')
+            hashes = {name: LANE.sha(bundle / name) for name in labels}
+            rows = [dict(label=name, executable_sha256=hashes[name]) for name in labels]
+            manifest = dict(arch=args.arch, kind=args.kind, scope='complete', status='emitted',
+                            sysroot_release=LANE.LOCK['release'], source_root=str(ROOT.resolve()),
+                            refine_sha256='0' * 64, bundle_sha256=hashes, payload_sha256=LANE.sha(payload))
+            for bad in (rows[:8] + rows[-1:], rows + rows[-2:-1], rows[:-2] + rows[-1:] * 2):
+                (prepared / 'prepared.json').write_text(json.dumps(dict(manifest, results=bad)))
+                with self.assertRaisesRegex(ValueError, 'prepared debugger profiles incomplete'):
+                    LANE.load_prepared(args)
+            (prepared / 'prepared.json').write_text(json.dumps(dict(manifest, results=rows)))
+            self.assertEqual(LANE.load_prepared(args)[1]['results'], rows)
+
     def test_prepared_execution_refuses_missing_architecture_profiles(self):
         with tempfile.TemporaryDirectory() as tmp:
             prepared = Path(tmp)

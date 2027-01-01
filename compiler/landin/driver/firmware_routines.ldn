@@ -1,3 +1,5 @@
+import compiler/landin/build_reports
+import compiler/landin/machine_counts
 import compiler/landin/abi
 import compiler/landin/checking
 import compiler/landin/cortex
@@ -98,9 +100,27 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
         else
             try firmware.item_section(f, sections[i - 1], sections)
         end if
+        first := h.o.used[0]
         frame := try thumb.routine_in(h, d, c, i, serial, parts, entry.staging, area, true, handler, codes)
         measured.sizes[i - 1] = frame.homes
         measured.depths[i - 1] = frame.stack
+        if measured.reporting then
+            mut row: build_reports.routine = zeroed
+            row.item = i
+            if machine <> 2 then
+                row.frame_bytes = u64(frame.homes)
+                row.stack_bytes = u64(frame.stack)
+                row.save_bytes = u64(frame.saves)
+                row.spill_bytes = u64(frame.spill_bytes)
+                row.spill_count = frame.spills
+                for reg in state do
+                    if reg.held then inc row.register_count end if
+                end for
+                machine_counts.firmware(row, machine_counts.thumb, h.o.bytes[first..<h.o.used[0]])
+            end if
+            measured.rows[measured.count] = row
+            inc measured.count
+        end if
         if stage then try firmware.stage_end(f) end if
     end for
     try thumb.clear_return(h, serial[1])

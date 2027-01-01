@@ -292,7 +292,7 @@ show_riscv: (w: checking.table, t: lowering.table, nodes: []mut optimization.nod
                         area = try rv_calls(c, args, parts)
                     end if
                     entry: bool = program and r.c_abi == 0 and symbols[i - 1].path == 0 and modules.same(hosted.name(h, i), "main")
-                    homes: usize = try rvemit.emit(c, d, reports, entry, near, i, stacks == 2, serial, args, parts, compacted)
+                    homes: usize = try rvemit.emit(c, d, reports, entry, near, i, stacks == 2, serial, args, parts, compacted, false)
                     if bare then
                         number(84)
                         number(i)

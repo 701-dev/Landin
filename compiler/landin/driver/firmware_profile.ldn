@@ -17,10 +17,11 @@ import core/text/scanning
 --  same configuration machinery without adding its declarations to the
 --  application's scopes. Its source snapshots remain protected at link.
 emit_firmware: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
-                nodes: []mut optimization.node, objective: usize, app: directive_context, d: device)
+                nodes: []mut optimization.node, options_used: optimization.pipeline_options, instances: []optimization.specialization,
+                copies: optimization.copy_work, app: directive_context, d: device)
                -> (status: i32) ! failure =
     if d.named.id <> 0 then
-        status = try firmware_image(host, assembly_bytes, r, w, t, nodes, objective, app, app, d, "")
+        status = try firmware_image(host, assembly_bytes, r, w, t, nodes, options_used, instances, copies, app, app, d, "")
         return
     end if
     mut path: [8192]u8 = zeroed
@@ -97,7 +98,7 @@ emit_firmware: (host: context, assembly_bytes: []mut u8, r: request, w: checking
     try configuration_reports(host, cfg, fs)
     fail refused when progress[0].errors <> 0
     description: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
-    status = try firmware_image(host, assembly_bytes, selected, w, t, nodes, objective, app, description, reference, logical)
+    status = try firmware_image(host, assembly_bytes, selected, w, t, nodes, options_used, instances, copies, app, description, reference, logical)
 end emit_firmware
 
 region_index: (regions: []firmware.region, name: []u8) -> (index: usize) ! failure =
@@ -117,13 +118,12 @@ device_profile: (c: directive_context, d: device, regions: []mut firmware.region
     fail invalid when count > lenof slots
     core := try field_text(c, d.core, 1)
     if modules.same(core, "sifive-e31") then cpu = firmware.e31
-    elsif modules.same(core, "hazard3") then cpu = firmware.hazard3
     elsif modules.same(core, "esp-rv32imc") then cpu = firmware.c3
     elsif modules.same(core, "esp-rv32imac-clic") then cpu = firmware.c5
     elsif modules.same(core, "xtensa-lx6") then cpu = firmware.lx6
     elsif modules.same(core, "xtensa-lx7") then cpu = firmware.lx7
     else
-        (cpu: selected, count: vectors) := try cortex_vectors(c, d, slots)
+        (cpu: selected, count: vectors) := try external_vectors(c, d, slots)
         cpu = selected
         count = vectors
     end if
@@ -147,18 +147,19 @@ device_profile: (c: directive_context, d: device, regions: []mut firmware.region
         stack: stack, reserved: reserved, ram: false, esp_memory: false)
 end device_profile
 
-cortex_vectors: (c: directive_context, d: device, slots: []mut bool) -> (cpu: usize, count: usize) ! failure =
+external_vectors: (c: directive_context, d: device, slots: []mut bool) -> (cpu: usize, count: usize) ! failure =
     count = try dimension(c, d.vectors, 1)
     fail invalid when count < 16 or count > lenof slots
+    --  Hazard3 dispatches external IRQs at the same offset as Cortex-M.
     for site in d.interrupts[0..<d.irqs] do
         irq := try dimension(c, site, 2)
         fail invalid when irq >= count - 16
         slots[irq + 16] = true
     end for
     cpu = firmware.m0
-    cores: [6][]u8 = ["cortex-m0", "cortex-m0plus", "cortex-m3", "cortex-m4", "cortex-m7", "cortex-m33"]
+    cores: [7][]u8 = ["cortex-m0", "cortex-m0plus", "cortex-m3", "cortex-m4", "cortex-m7", "cortex-m33", "hazard3"]
     core := try field_text(c, d.core, 1)
     for i in usize(0)..<lenof cores do
         if modules.same(core, cores[i]) then cpu = i end if
     end for
-end cortex_vectors
+end external_vectors

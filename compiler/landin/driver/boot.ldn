@@ -1,9 +1,9 @@
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
-import core/text/scanning
+import core/mem
 
-check_boot: (c: directive_context, r: request, d: device, core: []u8) -> none ! failure =
+check_boot: (host: context, c: directive_context, r: request, d: device, core: []u8) -> none ! failure =
     o := c.errors
     boot := try field_text(c, d.boot, 1)
     if d.stage.id <> 0 then
@@ -23,7 +23,7 @@ check_boot: (c: directive_context, r: request, d: device, core: []u8) -> none ! 
             try earlier_site(c, d.boot)
             try end_problem(c, d.stage, false, "D587, D653: an rp2040-boot2 image begins with a second stage, and a vector-table one may run one before reset; remove this routine, or select a boot kind that runs it")
         elsif modules.among(boot, "vector-table esp-app-image") then
-            try reset_stage(c, r, d.stage)
+            try reset_stage(host, c, r, d.stage)
         end if
     elsif modules.same(boot, "rp2040-boot2") then
         try hosted.append(o, "error[L0537]: an rp2040-boot2 image begins with a second stage, and this description holds none")
@@ -49,7 +49,7 @@ end letter
 
 --  A naked stage consists of a single assembler.block call. Classify
 --  whole assembly words, leaving malformed bodies to routine checking.
-reset_stage: (c: directive_context, r: request, stage: directive_site) -> none ! failure =
+reset_stage: (host: context, c: directive_context, r: request, stage: directive_site) -> none ! failure =
     declaration := directive_node(c, stage)
     rv := modules.same(r.plan.target, "rv32")
     xt := modules.same(r.plan.target, "xtensa")
@@ -57,9 +57,16 @@ reset_stage: (c: directive_context, r: request, stage: directive_site) -> none !
         s: directive_site = (source: stage.source, id: j)
         n := directive_node(c, s)
         continue when n.first < declaration.first or n.kind <> syntax.k_call or n.slots <> 2
-        id := try literal_id(c, try part_at(c, s, 2))
-        return when id == 0
-        data := try scanning.spelling(c.cfg.names, id)
+        literal := directive_node(c, try part_at(c, s, 2))
+        return when literal.kind <> syntax.k_text_literal and literal.kind <> syntax.k_raw_literal
+        --  Assembly is arbitrary source text, not a path or a name. Decoding
+        --  only removes delimiters, indentation and escape spelling.
+        mut storage := mem.empty_storage(item: u8)
+        mem.reserve_storage(storage, host.memory, literal.limit - literal.first) else begin fail syntax.no_room end
+        defer mem.release_storage(storage, host.memory)
+        bytes := mem.spare_bytes(storage)
+        used := try decode_bytes(try snapshot_at(c, s), literal, bytes)
+        data := bytes[0..<used]
         mut reset := false
         mut i: usize = 0
         while i < lenof data do

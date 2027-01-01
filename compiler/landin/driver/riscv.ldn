@@ -1,4 +1,6 @@
+import compiler/landin/firmware
 import compiler/landin/build_reports
+import compiler/landin/machine_counts
 import compiler/landin/abi
 import compiler/landin/checking
 import compiler/landin/debug
@@ -21,7 +23,7 @@ rv_values: usize = 98304
 --  A firmware description can bound every PC-relative call in the image.
 riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: usize,
                  reports: rvemit.report_table, main: usize, near: bool, stacks: usize,
-                 reachable: []usize, measure: bool, inout measured: handler_frames) -> none ! failure =
+                 sections: []firmware.placement, measure: bool, inout measured: handler_frames) -> none ! failure =
     h := d.h
     w := h.w
     t := h.t
@@ -55,7 +57,7 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
     mut args: [1024]riscv.carrier = zeroed
     for i in usize(1)..t.used[0] do
         r := t.items[i - 1]
-        continue when r.blocks == 0 or r.datum <> 0 or (lenof reachable > 0 and reachable[i - 1] == 0)
+        continue when r.blocks == 0 or r.datum <> 0
         fail syntax.no_room when r.values > lenof values or r.slots > lenof slots or r.blocks > lenof loops
         live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<lenof mentions])
         s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
@@ -70,8 +72,14 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
             fail invalid
         end
         fail invalid when not fits
-        homes := try rvemit.emit(c, d, reports, i == main, near, i, stacks == 2, serial, args, parts, compacted)
-        if measure and not rvemit.naked(w, r) then
+        if lenof sections > 0 then
+            stage := r.declaration <> 0 and w.store.items[checking.declared(w, r.declaration) - 1].boot <> 0
+            try firmware.routine_section(sections[0], i, stage)
+        end if
+        first := h.o.used[0]
+        homes := try rvemit.emit(c, d, reports, i == main, near, i, stacks == 2, serial, args, parts, compacted, lenof sections > 0)
+        mut row: build_reports.routine = zeroed
+        if (measure or measured.reporting) and not rvemit.naked(w, r) then
             frame := try riscv.layout(c, homes, riscv.maximum)
             mut area: usize = 0
             for id in usize(1)..r.values do
@@ -85,6 +93,22 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
             end for
             measured.sizes[i - 1] = frame.size
             measured.depths[i - 1] = riscv.record_bytes + frame.size + area
+            if measured.reporting then
+                row.frame_bytes = u64(frame.size)
+                row.stack_bytes = u64(measured.depths[i - 1])
+                row.save_bytes = u64(frame.save_total)
+                row.spill_bytes = u64(frame.spill_total)
+                row.spill_count = homes
+                for reg in state do
+                    if reg.held then inc row.register_count end if
+                end for
+            end if
+        end if
+        if measured.reporting then
+            row.item = i
+            machine_counts.firmware(row, machine_counts.rv, h.o.bytes[first..<h.o.used[0]])
+            measured.rows[measured.count] = row
+            inc measured.count
         end if
         if debug.enabled(d) and w.target.bits == 64 and not rvemit.naked(w, r) then
             try rvemit.remember(c, d, i, homes)
@@ -93,8 +117,16 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
     end for
 end riscv_routines
 
-machine_data: (h: hosted.context) -> none ! failure =
+machine_data: (h: hosted.context, sections: []firmware.placement) -> none ! failure =
     mut work: [item_capacity]hosted.datum = zeroed
+    if lenof sections > 0 then
+        providers: [1]any hosted.data_sections = [any(addr sections[0])]
+        _ = hosted.append_placed_data(h, work, providers) else (reason)
+            fail syntax.no_room when reason == syntax.no_room
+            fail invalid
+        end
+        return
+    end if
     thread := hosted.append_data(h, work) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
@@ -103,7 +135,7 @@ machine_data: (h: hosted.context) -> none ! failure =
 end machine_data
 
 riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize, main: usize,
-             handler: usize, codes: []usize, near: bool, reachable: []usize,
+             handler: usize, codes: []usize, near: bool, sections: []firmware.placement,
              measure: bool, inout measured: handler_frames) -> none ! failure =
     h := d.h
     program := h.w.target.bits == 64
@@ -114,8 +146,8 @@ riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize,
     mut totals: [3]usize = [0, 5, 0]
     table: hosted.output = (bytes: text[0..<1048576], used: totals[2..<3])
     reports: rvemit.report_table = (enabled: program or handler <> 0, handler: handler, codes: codes, units: h.w.units, edges: edges[0..<131072], strings: strings[0..<16384], bytes: table, counts: totals[0..<2])
-    try riscv_routines(d, nodes, objective, reports, main, near, stacks, reachable, measure, measured)
-    try machine_data(h)
+    try riscv_routines(d, nodes, objective, reports, main, near, stacks, sections, measure, measured)
+    try machine_data(h, sections)
     if stacks <> 0 then try rvemit.stack_helpers(d, reports) end if
     try rvemit.pair_helpers(h, debug.enabled(d))
     try rvemit.reporter(d, reports)

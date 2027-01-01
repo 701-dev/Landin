@@ -100,13 +100,19 @@ public json: (o: hosted.output, r: toolchain.request, f: files, w: checking.tabl
         try hosted.append(o, ",\"firmware\":")
         try hosted.append(o, firmware)
     end if
+    try origins(o, r, f, w, t, e, [])
+end json
+
+public origins: (o: hosted.output, r: toolchain.request, f: files, w: checking.table,
+                 t: lowering.table, e: evidence, description: []files) -> none ! syntax.no_room | locations.outside =
     if modules.among(r.target, "windows-x86-64 windows-arm64") then
         try hosted.append(o, ",\"link\":\"kernel32\"")
     elsif not toolchain.firmware(r) and not modules.same(r.target, "wasm32") then
         try word(o, ",\"link\":\"", if r.static_link then "static" else "libc" end if)
     end if
     try hosted.append(o, ",\"sources\":[\n")
-    try source_rows(o, f)
+    try source_rows(o, f, 0)
+    if lenof description > 0 then try source_rows(o, description[0], lenof f.slots) end if
     try hosted.append(o, "],\"items\":[\n")
     for i in usize(0)..<lenof e.items do
         if i > 0 then try hosted.append(o, ",\n") end if
@@ -134,4 +140,4 @@ public json: (o: hosted.output, r: toolchain.request, f: files, w: checking.tabl
         end for
     end for
     try hosted.append(o, "]}\n")
-end json
+end origins

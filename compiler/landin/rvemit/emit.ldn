@@ -251,12 +251,14 @@ end attempt
 --  Every retry replaces just this routine and restarts its label counter.
 --  Allocation sees the first pass's writes. Verify them again after
 --  placement and once more after reducing the set of saved registers.
-public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, near: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8) -> (homes: usize) ! syntax.no_room =
+public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, near: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8, placed: bool) -> (homes: usize) ! syntax.no_room =
     h: hosted.context = d.h
     fail syntax.no_room when lenof serial < 2
-    try hosted.append(h.o, "\t.section .text.landin_routine_")
-    try hosted.decimal(h.o, u128(item))
-    try hosted.append(h.o, ",\"ax\",@progbits\n")
+    if not placed then
+        try hosted.append(h.o, "\t.section .text.landin_routine_")
+        try hosted.decimal(h.o, u128(item))
+        try hosted.append(h.o, ",\"ax\",@progbits\n")
+    end if
     start: usize = h.o.used[0]
     first: usize = serial[0]
     homes = try riscv.homes_for(p, p.plan.reference, false)

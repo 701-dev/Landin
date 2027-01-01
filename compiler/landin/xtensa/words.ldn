@@ -30,6 +30,7 @@ emission: type = struct
     native: hosted.output
     plan: frames.context
     item: usize
+    stats: []mut usize
     extent: usize
     assembly: bool
     shared: bool
@@ -368,23 +369,24 @@ public routine: (d: debug.context, item: usize, serial: []mut usize) -> (frame: 
 end routine
 
 public routine_with_handler: (d: debug.context, item: usize, serial: []mut usize, handler: usize, codes: []usize) -> (frame: usize) ! syntax.no_room =
-    frame = try emit_routine(d, item, serial, handler, codes, rvemit.stack_usage(d.h) == 2, 1)
+    mut stats: [3]usize = zeroed
+    frame = try emit_routine(d, item, serial, handler, codes, rvemit.stack_usage(d.h) == 2, 1, stats[0..<3], false)
 end routine_with_handler
 
 public emit_routine: (d: debug.context, item: usize, serial: []mut usize, handler: usize, codes: []usize,
-                      prepared: bool, objective: usize) -> (frame: usize) ! syntax.no_room =
+                      prepared: bool, objective: usize, stats: []mut usize, placed: bool) -> (frame: usize) ! syntax.no_room =
     r := d.h.t.items[item - 1]
     if r.values + r.slots > 4096 then
-        frame = try sized_routine(locals: 32768, results: 98304, offsets: 131072, d: d, item: item, serial: serial, handler: handler, codes: codes, prepared: prepared, objective: objective)
+        frame = try sized_routine(locals: 32768, results: 98304, offsets: 131072, d: d, item: item, serial: serial, handler: handler, codes: codes, prepared: prepared, objective: objective, stats: stats, placed: placed)
     else
-        frame = try sized_routine(locals: 4096, results: 4096, offsets: 32768, d: d, item: item, serial: serial, handler: handler, codes: codes, prepared: prepared, objective: objective)
+        frame = try sized_routine(locals: 4096, results: 4096, offsets: 32768, d: d, item: item, serial: serial, handler: handler, codes: codes, prepared: prepared, objective: objective, stats: stats, placed: placed)
     end if
 end emit_routine
 
 --  Only the large path reserves the full frame workspace.
 sized_routine: (fixed locals: usize, fixed results: usize, fixed offsets: usize,
                 d: debug.context, item: usize, serial: []mut usize, handler: usize, codes: []usize,
-                prepared: bool, objective: usize) -> (frame: usize) ! syntax.no_room =
+                prepared: bool, objective: usize, stats: []mut usize, placed: bool) -> (frame: usize) ! syntax.no_room =
     h := d.h
     r := h.t.items[item - 1]
     mut cells: [locals]frames.location = zeroed
@@ -395,11 +397,11 @@ sized_routine: (fixed locals: usize, fixed results: usize, fixed offsets: usize,
     fail syntax.no_room when r.values > lenof defs or r.slots > lenof cells
     work: frames.frame_workspace = (spills: spills[0..<lenof spills], saves: [], slot_fields: starts[0..<lenof starts], field_offsets: fields[0..<lenof fields])
     plan: frames.context = (w: h.w, t: h.t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: work, reference: objective == 0)
-    frame = try emit_plan(d, item, serial, handler, codes, prepared, plan)
+    frame = try emit_plan(d, item, serial, handler, codes, prepared, plan, stats, placed)
 end sized_routine
 
 emit_plan: (d: debug.context, item: usize, serial: []mut usize, handler: usize, codes: []usize,
-            prepared: bool, plan: frames.context) -> (frame: usize) ! syntax.no_room =
+            prepared: bool, plan: frames.context, stats: []mut usize, placed: bool) -> (frame: usize) ! syntax.no_room =
     mut edges: [8192]panic_edge = zeroed
     mut used: [5]usize = zeroed
     mut bytes: [1048576]u8 = zeroed
@@ -410,7 +412,7 @@ emit_plan: (d: debug.context, item: usize, serial: []mut usize, handler: usize, 
     name: []u8 = hosted.name(h, item)
     mut node: syntax.node = zeroed
     if r.declaration <> 0 then node = checking.node(h.w, checking.declared(h.w, r.declaration)) end if
-    if node.boot == 0 then
+    if not placed and node.boot == 0 then
         try hosted.append(o, "\t.section .text.landin_routine_")
         try hosted.decimal(o, u128(item))
         try hosted.append(o, ",\"ax\",@progbits\n")
@@ -432,12 +434,12 @@ emit_plan: (d: debug.context, item: usize, serial: []mut usize, handler: usize, 
     --  Resolve them in the instantiation which supplied their types.
     defer lowering.inst_end(h.w, h.t)
     fail syntax.no_room when not lowering.origin_view(h.w, h.t, r, 0)
-    (extent, assembly) := try layout(plan)
+    (extent, assembly) := try layout(plan, stats)
     mut exits: usize = 0
     for v in h.t.values[r.value_base..<r.value_base + r.values] do
         if v.op == 78 or v.op == 79 then inc exits end if
     end for
-    p: emission = (h: h, native: native, plan: plan, item: item, extent: extent, assembly: assembly, shared: exits > 1,
+    p: emission = (stats: stats, h: h, native: native, plan: plan, item: item, extent: extent, assembly: assembly, shared: exits > 1,
         prepared: prepared, handler: handler, codes: codes, serial: serial, edges: edges[0..<lenof edges], used: used[0..<4])
     mark: usize = o.used[0]
     used[3] = mark

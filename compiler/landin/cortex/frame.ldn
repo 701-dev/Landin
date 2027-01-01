@@ -93,6 +93,8 @@ end store_depth
 --  and incoming core staging. Low saves and the frame record precede
 --  r11. Interrupts on a prepared-stack program also keep the old limit.
 public frame: type = struct
+    spills: usize
+    spill_bytes: usize
     leaf: bool
     kept: usize
     margin: usize
@@ -113,6 +115,8 @@ public finish: (c: context, f: frames.frame, staging: usize, outgoing: usize, ca
         result.margin = 528
     end if
     return when c.machine == 2
+    result.spills = f.spill_count
+    result.spill_bytes = f.spill_total
     result.staged = staging
     result.outgoing = outgoing
     result.doubles = saved(c, true)

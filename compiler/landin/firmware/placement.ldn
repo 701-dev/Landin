@@ -1,3 +1,4 @@
+import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
 
@@ -15,6 +16,28 @@ public item: type = struct
     alignment: usize
     push: bool
 end item
+
+public placement: type = struct
+    image: context
+    items: []item
+end placement
+
+select_data: (self: placement, id: usize, kind: usize, push: bool) -> none ! syntax.no_room =
+    mut part := self.items[id - 1]
+    part.kind = kind
+    part.push = push
+    try item_section(self.image, part, self.items)
+end select_data
+
+placement is hosted.data_sections (select_data: select_data)
+
+public routine_section: (p: placement, id: usize, stage: bool) -> none ! syntax.no_room =
+    if stage then
+        try stage_start(p.image)
+    else
+        try item_section(p.image, p.items[id - 1], p.items)
+    end if
+end routine_section
 
 --  Retention applies to every contributor to a named input section.
 retained: (a: item, items: []item) -> (yes: bool) =

@@ -4,7 +4,7 @@ import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/syntax
 
-check_device: (c: directive_context, r: request, d: device) -> none ! failure =
+check_device: (host: context, c: directive_context, r: request, d: device) -> none ! failure =
     o := c.errors
     core := try field_text(c, d.core, 1)
     if d.core.id <> 0 then
@@ -83,7 +83,7 @@ check_device: (c: directive_context, r: request, d: device) -> none ! failure =
         end if
         try peripherals(c, d, core, requested)
     end if
-    try check_boot(c, r, d, core)
+    try check_boot(host, c, r, d, core)
     if modules.among(r.plan.target, "cortex-m0 rv32 xtensa") then try check_regions(c, d) end if
     if modules.same(r.plan.target, "cortex-m0") and d.named.id <> 0 and d.vectors.id <> 0 then
         try check_vectors(c, d, core)
@@ -210,7 +210,7 @@ end check_regions
 
 check_vectors: (c: directive_context, d: device, core: []u8) -> none ! failure =
     mut slots: [512]bool = zeroed
-    (cpu, count) := try cortex_vectors(c, d, slots)
+    (cpu, count) := try external_vectors(c, d, slots)
     o := c.errors
     for t in c.cfg.store.trees[0..<c.cfg.g.used[0].files] do
         for i in usize(1)..t.nodes do

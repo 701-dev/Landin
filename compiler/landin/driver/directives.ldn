@@ -49,9 +49,14 @@ literal_id: (c: directive_context, s: directive_site) -> (id: usize) ! failure =
 end literal_id
 
 decoded_literal: (names: scanning.table, snap: sources.snapshot, n: syntax.node) -> (id: usize) ! failure =
-    mut cursor := checking.text_open(snap.text, n.first, n.limit, n.kind == syntax.k_raw_literal)
     mut data: [8192]u8 = zeroed
-    mut j: usize = 0
+    j := try decode_bytes(snap, n, data)
+    id = try scanning.intern(names, data[0..<j])
+end decoded_literal
+
+decode_bytes: (snap: sources.snapshot, n: syntax.node, data: []mut u8) -> (j: usize) ! failure =
+    mut cursor := checking.text_open(snap.text, n.first, n.limit, n.kind == syntax.k_raw_literal)
+    j = 0
     while cursor.pos < cursor.stop do
         cursor = checking.text_next(snap.text, cursor)
         fail invalid when cursor.fault <> 0
@@ -64,8 +69,7 @@ decoded_literal: (names: scanning.table, snap: sources.snapshot, n: syntax.node)
             j = j + size
         end if
     end while
-    id = try scanning.intern(names, data[0..<j])
-end decoded_literal
+end decode_bytes
 
 site_label: (c: directive_context, s: directive_site, brief: bool, message: []u8) -> none ! failure =
     snap := try snapshot_at(c, s)
@@ -161,9 +165,10 @@ device: type = struct
 end device
 
 -- The device description can be imported after a binding which asserts
--- its calling convention. Read its top-level float unit before evaluating
+-- its calling convention. Read its top-level hardware facts before evaluating
 -- fixed expressions. Full directive validation still follows configuration.
-described_float: (c: directive_context) -> (present: bool) ! failure =
+described_features: (c: directive_context) -> (vfp: bool, cache_line: usize) ! failure =
+    mut cache_owner: usize = 0
     mut device_owner: usize = 0
     mut float_owner: usize = 0
     cfg := c.cfg
@@ -175,21 +180,25 @@ described_float: (c: directive_context) -> (present: bool) ! failure =
             continue when item.kind <> syntax.k_tool_directive
             call := try part_at(c, site, 1)
             invocation := directive_node(c, call)
-            continue when invocation.slots <> 2
+            continue when invocation.slots < 2
             member := try part_at(c, call, 1)
             receiver := directive_node(c, try part_at(c, member, 1))
             continue when not modules.same(try scanning.spelling(cfg.names, receiver.name), "compiler")
             selected := directive_node(c, member)
             name := try scanning.spelling(cfg.names, selected.name)
             owner := cfg.g.files[t.source - 1].owner
-            if modules.same(name, "device") then device_owner = owner
+            if invocation.slots == 3 and modules.same(name, "cache") and modules.same(try field_text(c, site, 1), "armv7-m-l1") then
+                cache_owner = owner
+            elsif invocation.slots <> 2 then continue
+            elsif modules.same(name, "device") then device_owner = owner
             elsif modules.same(name, "float_unit") and modules.same(try field_text(c, site, 1), "fpv5-d16") then
                 float_owner = owner
             end if
         end for
     end for
-    present = device_owner <> 0 and device_owner == float_owner
-end described_float
+    cache_line = if device_owner <> 0 and device_owner == cache_owner then 32 else 0 end if
+    vfp = device_owner <> 0 and device_owner == float_owner
+end described_features
 
 --  Only the configuration pass knows which tool directives were active.
 --  Take ownership of its unknown-builtin report for description directives
@@ -291,7 +300,7 @@ validate_directives: (host: context, r: request, cfg: modules.request, fs: modul
         end for
     end for
     if d.stack.id <> 0 then r.reservation[0] = try dimension(c, d.stack, 3) end if
-    try check_device(c, r, d)
+    try check_device(host, c, r, d)
     vfp = d.float_unit.id <> 0
 end validate_directives
 

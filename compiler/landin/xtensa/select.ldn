@@ -138,6 +138,8 @@ compact_body: (e: emission, mark: usize) -> (frame: usize) ! syntax.no_room | xt
         globals: [], live: [], incoming: [], nodes: [], heads: [])
     fits := e.serial[0] - 1
     p := xtplace.fallback(r, w)
+    e.stats[1] += p.low
+    e.stats[2] = p.registers
     frame = (p.low + e.extent + 48 + 15) / 16 * 16
     mut body: [67108864]u8 = zeroed
     out: hosted.output = (bytes: body[0..<lenof body], used: counts[2..<3])
@@ -205,6 +207,8 @@ placed_body: (fixed rows: usize, fixed homes: usize, fixed pairs: usize, fixed i
     p := xtplace.place(r, w) else begin
         fail syntax.no_room
     end
+    e.stats[1] += p.low
+    e.stats[2] = p.registers
     frame = (p.low + e.extent + 48 + 15) / 16 * 16
     try prologue(e, p, frame, serial[0] - 1)
     mut mode: usize = xtmachine.scratch
