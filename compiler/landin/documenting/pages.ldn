@@ -1,3 +1,6 @@
+import core/arena
+import core/mem
+import compiler/landin/generator_tables
 import compiler/landin/hosted
 import compiler/landin/modules
 import compiler/landin/projects
@@ -22,16 +25,37 @@ page: type = struct
     path: []u8
     content: []u8
 end page
-mut units: [10000]unit = [of (package: 0, path: "", dir: "", first: 0, limit: 0)]
-mut items: [65536]item = [of (name: "", summary: "", section: "")]
-mut pages: [10257]page = [of (path: "", content: "")]
+mut units: []mut unit = []
+mut items: []mut item = []
+mut pages: []mut page = []
 mut total: usize = 0
 mut declarations: usize = 0
 mut count: usize = 0
 mut bytes: []mut u8 = []
 mut used: [1]usize = zeroed
 
+--  These tables hold slices. Repeating the empty string in static
+--  initializers costs a relocation per slice, even in unrelated commands.
+--  Reserve zero-filled storage and initialize it on entry to the command.
+mut table_bytes: [12 * 1024 * 1024]u8 = zeroed
+
+prepare_tables: () -> none ! mem.out_of_memory =
+    mut state: arena.space = zeroed
+    memory := arena.over(state, addr table_bytes[0], lenof table_bytes)
+    blank_links: reference = (file: "", source: "", first: 0, limit: 0, holder: "", target: 0, section: "")
+    try generator_tables.fill(memory, links, 65536, blank_links)
+    blank_issues: issue = (source: 0, first: 0, limit: 0, holder: "", problem: "")
+    try generator_tables.fill(memory, issues, 8192, blank_issues)
+    blank_units: unit = (package: 0, path: "", dir: "", first: 0, limit: 0)
+    try generator_tables.fill(memory, units, 10000, blank_units)
+    blank_items: item = (name: "", summary: "", section: "")
+    try generator_tables.fill(memory, items, 65536, blank_items)
+    blank_pages: page = (path: "", content: "")
+    try generator_tables.fill(memory, pages, 10257, blank_pages)
+end prepare_tables
+
 public discover: (h: projects.host) -> (n: usize) ! projects.failure =
+    prepare_tables() else begin fail syntax.no_room end
     total = 0
     bytes = projects.page_storage()
     count = 0
