@@ -277,7 +277,7 @@ fused: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
     else
         mut spare: []u8 = "%xmm1"
         mut size: []u8 = "$16"
-        if vector_upper(c) then
+        if c.upper then
             spare = "%ymm1"
             size = "$32"
         end if

@@ -41,7 +41,6 @@ instruction: (c: context, id: usize, shared: bool) -> none ! syntax.no_room =
             c.state[7] = id
             return
         end if
-        return when vex_load(c, id)
         try deliver(c, id, try home(c, usize(v.payload)))
         if v.kind == 8 then
             s: lowering.slot = slot(c, usize(v.payload))
@@ -113,6 +112,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     --  Queue rare conversion paths by their first and last values.
     --  The last cell names the high product whose low half is in %rax.
     mut state: [14]usize = zeroed
+    mut copied: [1]xmm_copy = zeroed
     mut text: [131072]u8 = zeroed
     mut uses: [value_capacity]usize = zeroed
     mut reached: [value_capacity]usize = zeroed
@@ -123,7 +123,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     --  At most four distinct edge reasons per value.
     mut traps: [4 * value_capacity]u32 = zeroed
     fail syntax.no_room when plan.r.values > lenof uses or plan.r.slots > lenof refs
-    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, checks: prepares_stack and not early, reports: reports, traps: traps[0..<lenof traps], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<14])
+    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, copied: copied[0..<1], upper: vector_upper(h, plan, level), checks: prepares_stack and not early, reports: reports, traps: traps[0..<lenof traps], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<14])
     h.names.scratch.used[0] = 0
     first: usize = h.o.used[0]
     if plan.reference and not debug.enabled(d) then
@@ -290,7 +290,7 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
         try debug.row(d, h.o, item, 0)
         try ins(c, "movq %rbp, %rsp")
         if reports.enabled then
-            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4, vector_upper(c))
+            try trap_sites.call(d, reports, h.o, plan.r.source, plan.r.first, 4, c.upper)
         else
             try ins(c, "ud2")
         end if

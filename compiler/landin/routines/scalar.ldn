@@ -50,20 +50,24 @@ mnemonic: (op: usize) -> (s: []u8) =
     end if
 end mnemonic
 
---  A VEX operation can read the slot directly as its first source
---  when its output overwrites the single-use copy.
-vex_load: (c: context, id: usize) -> (yes: bool) =
-    yes = false
-    return when c.level < 3 or c.plan.reference or id >= c.plan.r.values
-    v := inst(c, id)
-    return when v.op <> lowering.load or (v.kind <> 18 and v.kind <> 19) or v.lanes <> 0
-    next := inst(c, id + 1)
-    return when next.op <> 38 and next.op <> 39 and next.op <> 42 and next.op <> 43
-    return when not feeds(c, id, next.op) or c.plan.slots[usize(v.payload) - 1].kind <> 3
-    x := c.plan.values[id - 1]
-    y := c.plan.values[id]
-    yes = x.kind == 3 and y.kind == 3 and x.reg == y.reg
-end vex_load
+--  Fuse an immediately preceding copy into the three-operand form.
+--  A label, debug row or any other intervening output ends adjacency.
+--  Both inputs can name the copied register.
+vex_arithmetic: (c: context, name: []u8, lhs: []u8, rhs: []u8, target: []u8) -> none ! syntax.no_room =
+    o := c.h.o
+    copy := c.copied[0]
+    mut left: []u8 = lhs
+    mut right: []u8 = rhs
+    if copy.finish <> 0 and copy.finish == o.used[0] and modules.same(lhs, target) then
+        if modules.same(o.bytes[copy.target..<copy.target_end], target) then
+            left = try cat(c, o.bytes[copy.source..<copy.source_end], "")
+            if modules.same(rhs, target) then right = left end if
+            o.used[0] = copy.start
+            c.copied[0].finish = 0
+        end if
+    end if
+    try binary(c, try cat(c, "v", name), right, try join(c, left, ", ", target))
+end vex_arithmetic
 
 scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room =
     fail syntax.no_room when v.count == 0
@@ -122,8 +126,7 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
         if op == 36 then
             try binary(c, try cat(c, "sqrt", tail), try val(c, a), "%xmm0")
         else
-            mut lhs: []u8 = try val(c, a)
-            if vex_load(c, a) then lhs = try home(c, usize(left.payload)) end if
+            lhs: []u8 = try val(c, a)
             rhs: []u8 = try val(c, operand(c, id, 2))
             dst: []u8 = try val(c, id)
             mut target: []u8 = "%xmm0"
@@ -134,7 +137,7 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
             --  copying it to the destination before the operation.
             name := try cat(c, mnemonic(op), tail)
             if c.level >= 3 and xmm(lhs) then
-                try binary(c, try cat(c, "v", name), rhs, try join(c, lhs, ", ", target))
+                try vex_arithmetic(c, name, lhs, rhs, target)
             else
                 try carry(c, n, lhs, target)
                 try binary(c, name, rhs, target)

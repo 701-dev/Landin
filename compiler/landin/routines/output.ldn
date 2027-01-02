@@ -7,6 +7,17 @@ import compiler/landin/syntax
 import compiler/landin/trap_sites
 import compiler/landin/x86
 
+--  Keep the span of the last aligned register copy. Its operands in
+--  the output survive the per-instruction scratch reset.
+public xmm_copy: type = struct
+    start: usize
+    finish: usize
+    source: usize
+    source_end: usize
+    target: usize
+    target_end: usize
+end xmm_copy
+
 --  Operand spellings live until the current instruction is complete.
 --  Traps go to a separate buffer in first-use order, after the exits.
 public context: type = struct
@@ -18,6 +29,8 @@ public context: type = struct
     item: usize
     level: usize
     checks: bool
+    upper: bool
+    copied: []mut xmm_copy
     depth: []mut usize
     pooled: []mut bool
     uses: []mut usize
@@ -140,6 +153,7 @@ end xmm
 --  VEX arithmetic reads the old destination as a separate operand.
 --  Memory moves and integer transfers have only two operands.
 binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
+    start := c.h.o.used[0]
     try hosted.append(c.h.o, "\t")
     if not c.plan.reference then
         if (modules.same(op, "movq") or modules.same(op, "movw") or modules.same(op, "movb")) and is_reg(a) and modules.same(a, b) then
@@ -162,13 +176,18 @@ binary: (c: context, op: []u8, a: []u8, b: []u8) -> none ! syntax.no_room =
     end if
     try hosted.append(c.h.o, op)
     try hosted.append(c.h.o, " ")
+    source := c.h.o.used[0]
     try hosted.append(c.h.o, a)
     try hosted.append(c.h.o, ", ")
     if merge then
         try hosted.append(c.h.o, b)
         try hosted.append(c.h.o, ", ")
     end if
+    target := c.h.o.used[0]
     try raw(c, b)
+    if c.level >= 3 and xmm(a) and xmm(b) and (modules.same(op, "movaps") or modules.same(op, "movapd")) and not modules.same(a, b) then
+        c.copied[0] = (start: start, finish: c.h.o.used[0], source: source, source_end: source + lenof a, target: target, target_end: target + lenof b)
+    end if
 end binary
 
 move: (c: context, size: usize, src: []u8, dst: []u8) -> none ! syntax.no_room =
@@ -225,7 +244,7 @@ end carry
 panic_value: (c: context, id: usize, reason: usize) -> none ! syntax.no_room =
     if c.reports.enabled then
         v: lowering.instruction = inst(c, id)
-        try trap_sites.call(c.d, c.reports, c.h.o, v.source, v.first, reason, vector_upper(c))
+        try trap_sites.call(c.d, c.reports, c.h.o, v.source, v.first, reason, c.upper)
     else
         try ins(c, "ud2")
     end if

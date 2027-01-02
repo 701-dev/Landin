@@ -6,12 +6,12 @@ import compiler/landin/syntax
 
 --  A VEX write to an XMM register clears its upper half. A spare
 --  register must therefore be saved whole if any vector uses that half.
-vector_upper: (c: context) -> (yes: bool) =
+vector_upper: (h: hosted.context, plan: frames.context, level: usize) -> (yes: bool) =
     yes = false
-    return when c.level < 3
+    return when level < 3
     mut id: usize = 1
-    while id <= c.plan.r.values do
-        v: lowering.instruction = inst(c, id)
+    while id <= plan.r.values do
+        v: lowering.instruction = h.t.values[plan.r.value_base + id - 1]
         if v.lanes <> 0 and v.lanes * frames.size(v.lane_type) == 32 then
             yes = true
             return
@@ -138,7 +138,7 @@ vector_apply: (c: context, id: usize, v: lowering.instruction, into: []u8, mov: 
         if wide then
             held = "%ymm1"
         end if
-        if wide or vector_upper(c) then
+        if wide or c.upper then
             whole = "%ymm1"
         end if
         y: []u8 = try val(c, operand(c, id, 2))

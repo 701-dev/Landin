@@ -115,6 +115,19 @@ reserve: (c: context, bytes: usize) -> none ! syntax.no_room =
     try reserve_area(c, bytes, try cat(c, "call_", try num(c, c.state[0])), true)
 end reserve
 
+--  An indirect call may reach foreign code even with the native ABI.
+--  Only a known, compiler-generated body can accept live upper lanes.
+call_target: (c: context, id: usize, target: usize, indirect: bool) -> none ! syntax.no_room =
+    if c.upper and (indirect or c.h.t.items[target - 1].foreign <> 0 or hosted.naked(c.h, target)) then
+        try ins(c, "vzeroupper")
+    end if
+    if indirect then
+        try unary(c, "call", try cat(c, "*", try val(c, operand(c, id, 1))))
+    else
+        try unary(c, "call", sym(c, target))
+    end if
+end call_target
+
 invoke: (c: context, id: usize) -> none ! syntax.no_room =
     v: lowering.instruction = inst(c, id)
     target: usize = usize(v.payload)
@@ -150,11 +163,7 @@ invoke: (c: context, id: usize) -> none ! syntax.no_room =
             try carry(c, n, try val(c, arg), try c_stack(c, (i - 7) * 8))
         end if
     end while
-    if skip <> 0 then
-        try unary(c, "call", try cat(c, "*", try val(c, operand(c, id, 1))))
-    else
-        try unary(c, "call", sym(c, target))
-    end if
+    try call_target(c, id, target, skip <> 0)
     if v.extra <> 0 then
         try binary(c, "movl", "%r10d", try home(c, v.extra))
     end if
@@ -382,7 +391,7 @@ epilogue: (c: context, remember: bool, pending: usize) -> none ! syntax.no_room 
         try ins(c, ".cfi_remember_state")
     end if
     if pending <> 0 then try debug.row(c.d, c.h.o, c.item, pending) end if
-    if vector_upper(c) and (c.plan.r.c_abi <> 0 or c.h.names.symbols[c.item - 1].visible) then
+    if c.upper and (c.plan.r.c_abi <> 0 or c.h.names.symbols[c.item - 1].visible) then
         try ins(c, "vzeroupper")
     end if
     try preserve(c, true)
