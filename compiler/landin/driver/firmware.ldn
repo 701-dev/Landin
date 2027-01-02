@@ -274,7 +274,7 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
             for i in usize(1)..t.used[0] do
                 hosted.identify(h, i, t.items[i - 1], roots)
             end for
-            try riscv_body(d, nodes, objective, roots.main_item, handler, codes, near, placement, measure, measured)
+            try riscv_body(host.memory, d, nodes, objective, roots.main_item, handler, codes, near, placement, measure, measured)
         elsif xt then
             mut serial: [1]usize = zeroed
             for i in usize(1)..t.used[0] do

@@ -40,6 +40,7 @@ check_device: (host: context, c: directive_context, r: request, d: device) -> no
             try hosted.append(o, "error[L0399]: this is not a core refine builds for")
             try end_problem(c, try argument(c, d.core, 1), false, "D542: compiler.core names \"cortex-m0\", \"cortex-m0plus\", \"cortex-m3\", \"cortex-m4\", \"cortex-m7\", \"cortex-m33\", \"hazard3\", \"sifive-e31\", \"esp-rv32imc\", \"esp-rv32imac-clic\", \"xtensa-lx6\" or \"xtensa-lx7\"")
         end if
+        article: []u8 = if modules.same(family, "xtensa") or modules.among(core, "esp-rv32imc esp-rv32imac-clic") then "an " else "a " end if
         requested := r.plan.level
         allowed := modules.same(level, requested)
             or (modules.same(family, "rv32") and modules.same(requested, "rv32imc"))
@@ -47,7 +48,8 @@ check_device: (host: context, c: directive_context, r: request, d: device) -> no
             or (modules.same(family, "cortex-m0") and (modules.same(requested, "armv6-m")
                 or (not modules.same(level, "armv6-m") and modules.same(requested, "armv7-m"))))
         if not modules.same(family, r.plan.target) then
-            try hosted.append(o, "error[L0515]: this description is for a ")
+            try hosted.append(o, "error[L0515]: this description is for ")
+            try hosted.append(o, article)
             try hosted.append(o, core)
             try hosted.append(o, ", and this build is for ")
             try hosted.append(o, r.plan.target)
@@ -60,7 +62,8 @@ check_device: (host: context, c: directive_context, r: request, d: device) -> no
             try hosted.append(o, ", or import no description on this target\n")
             fail refused
         elsif not allowed and not modules.among(try field_text(c, d.named, 1), "constrained-reference riscv-reference") then
-            try hosted.append(o, "error[L0515]: this description's core is a ")
+            try hosted.append(o, "error[L0515]: this description's core is ")
+            try hosted.append(o, article)
             try hosted.append(o, core)
             try hosted.append(o, ", an ")
             try hosted.append(o, level)
@@ -68,7 +71,8 @@ check_device: (host: context, c: directive_context, r: request, d: device) -> no
             try hosted.append(o, requested)
             try hosted.append(o, ", which it does not execute\n")
             try site_label(c, d.core, false, "")
-            try hosted.append(o, "  = note: D543: a ")
+            try hosted.append(o, "  = note: D543: ")
+            try hosted.append(o, article)
             try hosted.append(o, core)
             if modules.same(family, "xtensa") then
                 try hosted.append(o, " executes its exact chip configuration, --level=")

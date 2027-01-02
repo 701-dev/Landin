@@ -73,7 +73,7 @@ preview: (host: context, r: request, request_plan: toolchain.request, companion:
     end if
     try toolchain.link_arguments(v, plan)
     try show_command(o, chosen, bytes[first..<counts[1]])
-    if generated and not firmware and lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
+    if generated and not r.keep_asm and not firmware and lenof plan.identity == 0 then try action(o, "remove ", plan.assembly) end if
 end preview
 
 show_command: (o: hosted.output, chosen: []u8, bytes: []u8) -> none ! syntax.no_room =
@@ -103,6 +103,7 @@ assembly_operand: (host: context, r: request) -> (status: i32) ! failure =
         elsif lenof r.stack > 0 then "--stack-report"
         elsif r.panic then "--panic-map"
         elsif lenof r.firmware_entry > 0 then "--firmware-entry"
+        elsif r.keep_asm then "--keep-asm"
         elsif lenof r.settings > 0 then "--option"
         else "" end if
     if lenof description > 0 then

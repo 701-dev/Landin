@@ -60,15 +60,16 @@ end range_check
 bit_transfer: (c: context, id: usize, v: lowering.instruction, a: usize, source: usize) -> none ! syntax.no_room =
     if v.op == 37 then
         if floating(v.kind) then
-            try load(c, a, "x9")
-            try ins(c, "fmov s17, w9")
-            try binary(c, "fcvt", fp16(v.kind), "h17")
-            try fp_save(c, id, v.kind)
+            reg := try read(c, a, "x9", false)
+            try binary(c, "fmov", "s17", try reg_view(c, reg, false))
+            try binary(c, "fcvt", try fp_target(c, id, v.kind), "h17")
+            try fp_finish(c, id, v.kind)
         else
-            try fp_load(c, a, fp16(source))
-            try binary(c, "fcvt", "h17", fp16(source))
-            try ins(c, "fmov w9, s17")
-            try save(c, id, "x9")
+            reg := try fp_operand(c, a, fp16(source))
+            dest := try target(c, id, "x9")
+            try binary(c, "fcvt", "h17", reg)
+            try binary(c, "fmov", try reg_view(c, dest, false), "s17")
+            try deliver(c, id, dest, true)
         end if
     elsif floating(v.kind) then
         reg := try read(c, a, "x9", false)

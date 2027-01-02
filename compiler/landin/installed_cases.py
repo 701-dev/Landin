@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -57,7 +58,8 @@ def package(refine, out):
 def relocate(refine, build_dir, out, implementation):
     """Keep the original build and verify every file after unpacking."""
     archive = out / f'{implementation}.tar.gz'
-    subprocess.run([ROOT / 'scripts/package.sh', build_dir / BIN, archive], check=True)
+    subprocess.run([ROOT / 'scripts/package.sh', build_dir / BIN, archive],
+                   check=True, env={**os.environ, "COPYFILE_DISABLE": "1"})
     binaries = [BIN, *(TOOLS / f'refine-{name}' for name in SPLITS)]
     expected = {p: build_dir / p for p in binaries}
     for namespace in NAMESPACES:

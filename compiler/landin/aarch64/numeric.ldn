@@ -21,15 +21,18 @@ check_fit: (c: context, id: usize, kind: usize, reason: []u8) -> none ! syntax.n
 end check_fit
 
 shift: (c: context, id: usize, v: lowering.instruction, done: []u8) -> none ! syntax.no_room =
-    ready: []u8 = try cat(c, done, "_shift")
-    if signed(v.kind) then
-        try ternary(c, "tbnz", "x10", "#63", try trap_label(c, id, "range"))
+    guarded := c.plan.reference or not v.within_width
+    if guarded then
+        ready: []u8 = try cat(c, done, "_shift")
+        if signed(v.kind) then
+            try ternary(c, "tbnz", "x10", "#63", try trap_label(c, id, "range"))
+        end if
+        try binary(c, "cmp", "x10", try imm(c, width(c, id) * 8))
+        try unary(c, "b.lo", ready)
+        try ins(c, "mov x9, #0")
+        try unary(c, "b", done)
+        try raw(c, try cat(c, ready, ":"))
     end if
-    try binary(c, "cmp", "x10", try imm(c, width(c, id) * 8))
-    try unary(c, "b.lo", ready)
-    try ins(c, "mov x9, #0")
-    try unary(c, "b", done)
-    try raw(c, try cat(c, ready, ":"))
     if v.op == 46 then
         try ins(c, "lsl x9, x9, x10")
     elsif signed(v.kind) then
@@ -37,7 +40,7 @@ shift: (c: context, id: usize, v: lowering.instruction, done: []u8) -> none ! sy
     else
         try ins(c, "lsr x9, x9, x10")
     end if
-    try raw(c, try cat(c, done, ":"))
+    if guarded then try raw(c, try cat(c, done, ":")) end if
 end shift
 
 divide: (c: context, id: usize, v: lowering.instruction, done: []u8) -> none ! syntax.no_room =

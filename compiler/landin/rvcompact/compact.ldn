@@ -1,3 +1,4 @@
+import core/mem
 import compiler/landin/hosted
 import compiler/landin/syntax
 
@@ -85,6 +86,9 @@ end large
 --  Debug labels and line records can outnumber instructions. Keep
 --  the whole routine together so forward references and back edges
 --  see the same frame state on either side of the old line limit.
+expanded_rows: type = [1572864]line
+
+--  Standalone comparison callers have no allocator.
 expanded: (source: []u8, target: []mut u8, keep: bool, wide: bool) -> (used: usize) ! syntax.no_room =
     mut rows: [786432]line = zeroed
     used = try run(source, target, keep, wide, rows[0..<lenof rows])
@@ -92,7 +96,7 @@ end expanded
 
 --  One routine, in disjoint input and output buffers. The caller
 --  selects register pairs for XLEN 32 and keeps stores for debug.
-public compact: (source: []u8, target: []mut u8, keep: bool, pairs: bool) -> (used: usize) ! syntax.no_room =
+public compact: (memory: []any mem.allocator, source: []u8, target: []mut u8, keep: bool, pairs: bool) -> (used: usize) ! syntax.no_room =
     mut rows: [1024]line = zeroed
     mut count: usize = 0
     mut i: usize = 0
@@ -102,7 +106,12 @@ public compact: (source: []u8, target: []mut u8, keep: bool, pairs: bool) -> (us
         end if
         inc i
     end while
-    if i < lenof source then
+    if i < lenof source and lenof memory > 0 then
+        block := (mem.allocate(memory[0], sizeof expanded_rows, alignof expanded_rows) else begin fail syntax.no_room end)
+        defer mem.release(memory[0], block, sizeof expanded_rows)
+        pool: ptr mut expanded_rows = ptr(usize(block))
+        used = try run(source, target, keep, not pairs, pool.val[0..<lenof pool.val])
+    elsif i < lenof source then
         used = try expanded(source, target, keep, not pairs)
     elsif count > 1024 or (count == 1024 and source[i - 1] <> 10) then
         used = try large(source, target, keep, not pairs)

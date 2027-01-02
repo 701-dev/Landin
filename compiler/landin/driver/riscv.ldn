@@ -1,3 +1,4 @@
+import core/mem
 import compiler/landin/firmware
 import compiler/landin/build_reports
 import compiler/landin/machine_counts
@@ -15,13 +16,9 @@ import compiler/landin/placement
 import compiler/landin/riscv
 import compiler/landin/syntax
 
---  Bound per-routine values independently of the unit pool so the
---  largest debug compaction and allocation grids fit together.
-rv_values: usize = 98304
-
 --  Both RISC-V targets use the same allocator, emitter and compactor.
 --  A firmware description can bound every PC-relative call in the image.
-riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: usize,
+riscv_routines: (memory: any mem.allocator, d: debug.context, nodes: []mut optimization.node, objective: usize,
                  reports: rvemit.report_table, main: usize, near: bool, stacks: usize,
                  sections: []firmware.placement, measure: bool, inout measured: handler_frames) -> none ! failure =
     h := d.h
@@ -36,23 +33,23 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
     mut slots: [32768]placement.slot_use = zeroed
-    mut values: [rv_values]placement.value_use = zeroed
-    mut sequence: [rv_values]usize = zeroed
-    mut calls: [rv_values + 1]usize = zeroed
+    mut values: [firmware_values]placement.value_use = zeroed
+    mut sequence: [firmware_values]usize = zeroed
+    mut calls: [firmware_values + 1]usize = zeroed
     mut cells: [32768]frames.location = zeroed
-    mut defs: [rv_values]frames.location = zeroed
-    mut spills: [rv_values]frames.spill_extent = zeroed
+    mut defs: [firmware_values]frames.location = zeroed
+    mut spills: [firmware_values]frames.spill_extent = zeroed
     mut saves: [24]usize = zeroed
     mut starts: [32768]usize = zeroed
     mut fields: [131072]usize = zeroed
-    frame_work: frames.frame_workspace = (spills: spills[0..<rv_values], saves: saves[0..<24], slot_fields: starts[0..<32768], field_offsets: fields[0..<131072])
+    frame_work: frames.frame_workspace = (spills: spills[0..<firmware_values], saves: saves[0..<24], slot_fields: starts[0..<32768], field_offsets: fields[0..<131072])
     mut state: [64]riscv.register_state = zeroed
     mut locals: [32768]riscv.place = zeroed
-    mut results: [rv_values]riscv.place = zeroed
+    mut results: [firmware_values]riscv.place = zeroed
     mut gaps: [32768]riscv.gap = zeroed
     mut used: [32768]bool = zeroed
-    mut closes: [rv_values]usize = zeroed
-    mut masks: [rv_values + 1]u64 = zeroed
+    mut closes: [firmware_values]usize = zeroed
+    mut masks: [firmware_values + 1]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
     mut args: [1024]riscv.carrier = zeroed
     for i in usize(1)..t.used[0] do
@@ -77,7 +74,8 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
             try firmware.routine_section(sections[0], i, stage)
         end if
         first := h.o.used[0]
-        homes := try rvemit.emit(c, d, reports, i == main, near, i, stacks == 2, serial, args, parts, compacted, lenof sections > 0)
+        providers: [1]any mem.allocator = [memory]
+        homes := try rvemit.emit_with_memory(providers, c, d, reports, i == main, near, i, stacks == 2, serial, args, parts, compacted, lenof sections > 0)
         mut row: build_reports.routine = zeroed
         if (measure or measured.reporting) and not rvemit.naked(w, r) then
             frame := try riscv.layout(c, homes, riscv.maximum)
@@ -134,7 +132,7 @@ machine_data: (h: hosted.context, sections: []firmware.placement) -> none ! fail
     try hosted.finish_data(h, thread)
 end machine_data
 
-riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize, main: usize,
+riscv_body: (memory: any mem.allocator, d: debug.context, nodes: []mut optimization.node, objective: usize, main: usize,
              handler: usize, codes: []usize, near: bool, sections: []firmware.placement,
              measure: bool, inout measured: handler_frames) -> none ! failure =
     h := d.h
@@ -146,7 +144,7 @@ riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize,
     mut totals: [3]usize = [0, 5, 0]
     table: hosted.output = (bytes: text[0..<1048576], used: totals[2..<3])
     reports: rvemit.report_table = (enabled: program or handler <> 0, handler: handler, codes: codes, units: h.w.units, edges: edges[0..<131072], strings: strings[0..<16384], bytes: table, counts: totals[0..<2])
-    try riscv_routines(d, nodes, objective, reports, main, near, stacks, sections, measure, measured)
+    try riscv_routines(memory, d, nodes, objective, reports, main, near, stacks, sections, measure, measured)
     try machine_data(h, sections)
     if stacks <> 0 then try rvemit.stack_helpers(d, reports) end if
     try rvemit.pair_helpers(h, debug.enabled(d))
@@ -176,7 +174,7 @@ emit_rv64: (host: context, assembly_bytes: []mut u8, r: request, w: checking.tab
     end if
     measure := handler <> 0 and prepares_stack(t)
     mut measured: handler_frames = zeroed
-    try riscv_body(d, nodes, options.objective, roots.main_item, handler, codes, false, [], measure, measured)
+    try riscv_body(host.memory, d, nodes, options.objective, roots.main_item, handler, codes, false, [], measure, measured)
     if measure then try check_frames(host, r, h, measured) end if
     if modules.same(r.mode, "check") then
         status = try check_report(host, r, w, w.units, t)

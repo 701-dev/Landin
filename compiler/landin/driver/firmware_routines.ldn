@@ -39,6 +39,10 @@ outgoing_area: (c: cortex.context, parts: []mut abi.target_part) -> (area: usize
     end for
 end outgoing_area
 
+--  The unoptimized 24,000-increment routine has 144,004 values.
+--  Keep the per-routine tables smaller than the whole unit pool.
+firmware_values: usize = 163840
+
 cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
                   sections: []firmware.item, reachable: []mut usize, nodes: []mut optimization.node, objective: usize,
                   ordered: bool, handler: usize, codes: []usize, errors: hosted.output, inout measured: handler_frames) -> none ! failure =
@@ -49,20 +53,20 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
     mut slots: [32768]placement.slot_use = zeroed
-    mut values: [73728]placement.value_use = zeroed
-    mut sequence: [73728]usize = zeroed
-    mut calls: [73729]usize = zeroed
+    mut values: [firmware_values]placement.value_use = zeroed
+    mut sequence: [firmware_values]usize = zeroed
+    mut calls: [firmware_values + 1]usize = zeroed
     mut cells: [32768]frames.location = zeroed
-    mut defs: [73728]frames.location = zeroed
-    mut spills: [73728]frames.spill_extent = zeroed
+    mut defs: [firmware_values]frames.location = zeroed
+    mut spills: [firmware_values]frames.spill_extent = zeroed
     mut saves: [24]usize = zeroed
     mut starts: [32768]usize = zeroed
     mut fields: [131072]usize = zeroed
-    frame_work: frames.frame_workspace = (spills: spills[0..<73728], saves: saves[0..<24], slot_fields: starts[0..<lenof starts], field_offsets: fields[0..<131072])
+    frame_work: frames.frame_workspace = (spills: spills[0..<firmware_values], saves: saves[0..<24], slot_fields: starts[0..<lenof starts], field_offsets: fields[0..<131072])
     mut state: [32]cortex.register_state = zeroed
     mut locals: [32768]cortex.place = zeroed
-    mut results: [73728]cortex.place = zeroed
-    mut masks: [73729]u64 = zeroed
+    mut results: [firmware_values]cortex.place = zeroed
+    mut masks: [firmware_values + 1]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
     prepared := cortex.prepares(t)
     for i in usize(1)..t.used[0] do

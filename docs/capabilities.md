@@ -451,8 +451,8 @@ The README has [the commands in brief](../README.md#refine-in-brief),
   with what a later comparison needs: a first line recording the target,
   level, optimization and specialization, each routine's module and, for a
   generic instance, its template and item, and the IR's metadata. The
-  compile leaves only the executable; `--keep-asm` keeps the assembly
-  beside it.
+  ordinary hosted compile leaves only the executable. With `-o OUT`,
+  `--keep-asm` keeps the assembly beside it as `OUT.s`.
   `--toolchain DRIVER` overrides the target's native compiler driver, and
   `--linker NAME` selects the native linker through that driver; `run`
   takes both too.

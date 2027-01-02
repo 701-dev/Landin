@@ -127,8 +127,9 @@ end declare_widths
 --  a graph and operand arrays proportional to the expanded assembly.
 compact_body: (e: emission, mark: usize) -> (frame: usize) ! syntax.no_room | xtmachine.invalid =
     o := e.h.o
-    mut widths: [262144]u8 = zeroed
-    mut words: [262176]xtplace.word = zeroed
+    --  Two words for each of 163840 values and 32768 slots.
+    mut widths: [393216]u8 = zeroed
+    mut words: [393248]xtplace.word = zeroed
     mut lines: [1]xtplace.line = zeroed
     mut counts: [3]usize = zeroed
     total := 2 * (e.plan.r.values + e.plan.r.slots)

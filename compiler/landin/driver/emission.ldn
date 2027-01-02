@@ -52,7 +52,11 @@ check_link: (host: context, r: request, w: checking.table, t: lowering.table) ->
     defer mem.release(host.memory, pool, sizeof symbol_storage)
     storage: ptr mut symbol_storage = ptr(usize(pool))
     storage.val.used = zeroed
-    c := try symbols_for(w, t, storage.val, [])
+    --  Static refusals are composed before any checking warnings.
+    mut message := mem.empty_storage(item: u8)
+    mem.reserve_storage(message, host.memory, lenof host.errors.bytes) else begin fail syntax.no_room end
+    defer mem.release_storage(message, host.memory)
+    c := try symbols_for(w, t, storage.val, mem.spare_bytes(message))
     _ = try verify_entry(c, r, host.errors)
     try static_imports(c, r, host.errors)
 end check_link
@@ -301,6 +305,6 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
     mut missing: [1]usize = zeroed
     status = driver_outputs.finish(host.fs, host.tools, host.adapter, plan,
         r.protected, r.source, c.o.bytes[0..<c.o.used[0]],
-        docs, any(addr watch), r.mode, r.args, missing, host.errors)
+        docs, any(addr watch), r.mode, r.keep_asm, r.args, missing, host.errors)
     if missing[0] <> 0 then try missing_library(w, plan, inputs, missing[0] - 1, host.errors) end if
 end publish

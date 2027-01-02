@@ -106,11 +106,12 @@ select_integer: (c: context, id: usize, v: lowering.instruction) -> (done: bool)
             operation = "add"
         end if
         narrow: bool = checked and adding and bits < 32
+        c.state[8] = 0
         if op == 44 or op == 45 then
             c.state[8] = flag_reader(c, id, v)
             c.state[9] = op
         end if
-        if (checked and not narrow) or c.state[8] > id then
+        if (checked and not narrow) or c.state[8] <> 0 then
             operation = try cat(c, operation, "s")
         end if
         try ternary(c, operation, into, left, right)

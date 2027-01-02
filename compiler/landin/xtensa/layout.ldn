@@ -11,7 +11,7 @@ import compiler/landin/syntax
 --  then number the surviving homes in value order.
 layout: (plan: frames.context, stats: []mut usize) -> (extent: usize, assembly: bool) ! syntax.no_room =
     if plan.r.values + plan.r.slots > 4096 then
-        (extent: n, assembly: has_assembly) := try sized_layout(locals: 32768, results: 98304, mentions: 262144, plan: plan, stats: stats)
+        (extent: n, assembly: has_assembly) := try sized_layout(locals: 32768, results: 163840, mentions: 262144, plan: plan, stats: stats)
         extent = n
         assembly = has_assembly
     else

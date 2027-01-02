@@ -1,3 +1,4 @@
+import core/mem
 import compiler/landin/debug
 import compiler/landin/modules
 import compiler/landin/abi
@@ -255,10 +256,14 @@ attempt: (p: riscv.context, d: debug.context, reports: report_table, entry: bool
     end while
 end attempt
 
+public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, near: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8, placed: bool) -> (homes: usize) ! syntax.no_room =
+    homes = try emit_with_memory([], p, d, reports, entry, near, item, prepared, serial, args, parts, temp, placed)
+end emit
+
 --  Every retry replaces just this routine and restarts its label counter.
 --  Allocation sees the first pass's writes. Verify them again after
 --  placement and once more after reducing the set of saved registers.
-public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: bool, near: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8, placed: bool) -> (homes: usize) ! syntax.no_room =
+public emit_with_memory: (memory: []any mem.allocator, p: riscv.context, d: debug.context, reports: report_table, entry: bool, near: bool, item: usize, prepared: bool, serial: []mut usize, args: []mut riscv.carrier, parts: []mut abi.target_part, temp: []mut u8, placed: bool) -> (homes: usize) ! syntax.no_room =
     h: hosted.context = d.h
     fail syntax.no_room when lenof serial < 2
     if not placed then
@@ -296,7 +301,7 @@ public emit: (p: riscv.context, d: debug.context, reports: report_table, entry: 
     if finish - start > lenof temp and lenof h.o.bytes - finish > lenof temp then
         target = h.o.bytes[finish..<lenof h.o.bytes]
     end if
-    used: usize = try rvcompact.compact(h.o.bytes[start..<finish], target, debug.enabled(d), p.pairs)
+    used: usize = try rvcompact.compact(memory, h.o.bytes[start..<finish], target, debug.enabled(d), p.pairs)
     h.o.used[0] = start
     try hosted.append(h.o, target[0..<used])
-end emit
+end emit_with_memory

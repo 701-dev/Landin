@@ -39,6 +39,7 @@ request: type = struct
     analysis: []mut editor_analysis
     ram: bool
     dry: bool
+    keep_asm: bool
     panic: bool
     color: bool
     verbose: bool
@@ -179,7 +180,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut reservation: [1]usize = [4096]
     mut r: request = (plan: p, source: "", operands: [], roots: [], library: "", settings: [], protected: protected,
         mode: "exe", build_mode: "debug", optimize: "size", specialize: "auto", firmware_entry: "", reservation: reservation[0..<1], stack: "", build: "", stage: "", watch: watch,
-        args: [], cpu: 0, project: project, tests_of: tests_of, doc: doc, analysis: [], ram: false, dry: false, panic: false, color: forced_color(args), verbose: false)
+        args: [], cpu: 0, project: project, tests_of: tests_of, doc: doc, analysis: [], ram: false, dry: false, keep_asm: false, panic: false, color: forced_color(args), verbose: false)
     mut command: []u8 = ""
     mut misplaced: []u8 = ""
     mut misplaced_value: []u8 = ""
@@ -330,7 +331,8 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             elsif identity and modules.same(key, "--library") then r.library = value
             elsif identity then continue
             elsif modules.same(key, "--firmware-layout") then r.ram = modules.same(value, "ram")
-            elsif modules.among(key, "--keep-asm --depfile")
+            elsif modules.same(key, "--keep-asm") then r.keep_asm = true
+            elsif modules.same(key, "--depfile")
               or modules.among(key, other_flags) or modules.among(key, other_values) then
                 continue
             elsif modules.same(key, "--check") then format_check = true
@@ -490,21 +492,21 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         status = try project_command(host, command, operands[0..<files_given], forwarded[0..<saved], values[0..<saved], protected, verbose)
         return
     end if
+    if r.keep_asm and not modules.same(r.mode, "exe") then
+        try usage(errors, "--keep-asm", " describes an executable, which --emit=exe writes; --emit=asm writes the assembly alone")
+    end if
     if modules.same(r.mode, "linker-script") then
-        requirements: [4][]u8 = ["--keep-asm", "--debug", "--panic-map", "--stack-report"]
+        requirements: [3][]u8 = ["--debug", "--panic-map", "--stack-report"]
         for flag in requirements do
             for key in seen[0..<count] do
                 continue when not modules.same(key, flag)
-                if modules.same(flag, "--keep-asm") then
-                    try usage(errors, flag, " describes an executable, which --emit=exe writes; --emit=asm writes the assembly alone")
-                end if
                 try usage(errors, flag, " describes machine code, and --emit=linker-script writes a profile's script alone")
             end for
         end for
     end if
     for key in seen[0..<count] do
         continue when modules.same(key, "--firmware-layout")
-        if modules.among(key, "--keep-asm --depfile") or modules.among(key, other_flags) or modules.among(key, other_values) then
+        if modules.same(key, "--depfile") or modules.among(key, other_flags) or modules.among(key, other_values) then
             try usage(errors, "unsupported option: ", key)
         end if
     end for
@@ -548,7 +550,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     direct := toolchain.wasm(p)
     firmware_target := toolchain.firmware(p)
     assembly := lenof r.source >= 2 and modules.same(r.source[lenof r.source - 2..<lenof r.source], ".s")
-    if direct and (modules.same(r.mode, "asm") or assembly or lenof p.driver > 0 or lenof p.linker > 0) then
+    if direct and (r.keep_asm or modules.same(r.mode, "asm") or assembly or lenof p.driver > 0 or lenof p.linker > 0) then
         try hosted.append(errors, "error[L0500]: ")
         try hosted.append(errors, p.target)
         try hosted.append(errors, " emits a binary module directly\n  = note: compile Landin source without assembly or linker options: refine compile --target=")
