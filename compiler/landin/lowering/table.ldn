@@ -50,7 +50,6 @@ public item: type = struct
     removed: usize
     hidden: usize
     text_width: usize
-    text_bucket: usize
     text_next: usize
     text_key: usize
     text_target: usize
@@ -158,6 +157,7 @@ public instruction: type = struct
 end instruction
 
 public table: type = struct
+    text_heads: []mut usize
     items: []mut item
     sites: []mut copy_site
     bindings: []mut source_binding

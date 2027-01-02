@@ -118,7 +118,7 @@ pool_units: (w: checking.table, t: table, key: usize, create: bool, n: usize, wi
         hash = hash *% 257 +% usize(byte)
     end for
     bucket := hash % lenof t.items
-    id = t.items[bucket].text_bucket
+    id = t.text_heads[bucket]
     while id <> 0 do
         old: item = t.items[id - 1]
         if old.text_width == width and old.image_count == units then
@@ -153,9 +153,8 @@ pool_units: (w: checking.table, t: table, key: usize, create: bool, n: usize, wi
     made.image = first
     made.image_count = units
     made.text_key = key
-    made.text_next = t.items[bucket].text_bucket
-    t.items[bucket].text_bucket = id
-    made.text_bucket = t.items[id - 1].text_bucket
+    made.text_next = t.text_heads[bucket]
+    t.text_heads[bucket] = id
     t.items[id - 1] = made
     t.used[image_end] = first + units
     t.used[entries] = id
@@ -190,7 +189,8 @@ end scan_range
 
 scan_live: (w: checking.table, t: table, literals: bool) -> none ! syntax.no_room | unsupported =
     if literals then
-        for slot in usize(0)..<lenof t.items do t.items[slot].text_bucket = 0 end for
+        fail syntax.no_room when lenof t.text_heads < lenof t.items
+        for slot in usize(0)..<lenof t.items do t.text_heads[slot] = 0 end for
     end if
     try scan_range(w, t, 1, checking.text_nodes(w), literals)
     last: usize = t.used[entries]

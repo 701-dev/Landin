@@ -10,6 +10,13 @@ public cell: type = struct
     target: usize
 end cell
 
+public job_index: type = struct
+    first_call: usize
+    ranked: usize
+    indexed: bool
+    specialized: bool
+end job_index
+
 public instance: type = struct
     routine: usize
     call_site: usize
@@ -26,10 +33,6 @@ public instance: type = struct
     incomplete: bool
     deducing: bool
     next_instance: usize
-    first_call: usize
-    indexed: bool
-    ranked: usize
-    specialized: bool
     discovery: usize
     settled: usize
     blocked: usize
@@ -59,7 +62,6 @@ public selection: type = struct
     dynamic: usize
     erased: usize
     next_call: usize
-    bucket: usize
     next_site: usize
     related: usize
     propagate: usize
@@ -102,6 +104,7 @@ persist: (w: table, r: row) -> (id: usize) ! syntax.no_room =
     id = w.count[high] + 1
     fail syntax.no_room when id >= lenof w.rows
     w.count[high] = id
+    w.indexes[id] = zeroed
     w.rows[id] = r
 end persist
 
@@ -423,17 +426,16 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         return
     end if
     tag := nominal_key(w, env)
-    i = if tag == 0 then w.count[nodes] + 1 else w.rows[tag].first_application end if
+    i = if tag == 0 then w.count[nodes] + 1 else w.indexes[tag].first_application end if
     while i <> 0 and i <= w.count[high] do
         prior: row = w.rows[i]
         if prior.kind == nominal and prior.progress <> 3 and prior.owner == index and same_tuple(w, prior.actuals, env.actuals, env.arity) then
             id = i
             return
         end if
-        i = if tag == 0 then i + 1 else prior.next_application end if
+        i = if tag == 0 then i + 1 else w.indexes[i].next_application end if
     end while
     mut r: row = zeroed
-    if tag <> 0 then r.next_application = w.rows[tag].first_application end if
     r.destination = key
     r.kind = nominal
     r.owner = index
@@ -443,7 +445,10 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     r.arity = env.arity
     r.fields = try reserve(w, w.store.items[body - 1].slots)
     id = try persist(w, r)
-    if tag <> 0 then w.rows[tag].first_application = id end if
+    if tag <> 0 then
+        w.indexes[id].next_application = w.indexes[tag].first_application
+        w.indexes[tag].first_application = id
+    end if
     if w.count[registered] <> 0 then
         try type_constraints(w, r, key)
     end if

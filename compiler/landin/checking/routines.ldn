@@ -51,7 +51,7 @@ assembly_names: (w: table) -> none =
                 if sort == 0 or sort == 4 then
                     decl := declared(w, j)
                     slot := asm_bucket(word(w, decl), lenof heads)
-                    w.rows[decl].fact_head = heads[slot]
+                    w.indexes[decl].fact_head = heads[slot]
                     heads[slot] = decl
                 end if
                 dec j
@@ -79,7 +79,7 @@ assembly_names: (w: table) -> none =
                     w.rows[decl].assembly_named = true
                     reach(w, decl)
                 end if
-                decl = w.rows[decl].fact_head
+                decl = w.indexes[decl].fact_head
             end while
         end while
     end for
@@ -87,8 +87,8 @@ assembly_names: (w: table) -> none =
         for head in heads do
             mut decl := head
             while decl <> 0 do
-                next := w.rows[decl].fact_head
-                w.rows[decl].fact_head = 0
+                next := w.indexes[decl].fact_head
+                w.indexes[decl].fact_head = 0
                 decl = next
             end while
         end for

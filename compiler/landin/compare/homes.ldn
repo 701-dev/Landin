@@ -30,7 +30,7 @@ show_homes: (w: checking.table, t: lowering.table, seen: []mut usize, queue: []m
     mut values: [73728]lowering.instruction = zeroed
     mut operands: [65536]usize = zeroed
     mut used: [32]usize = zeroed
-    dest: lowering.table = (sites: t.sites, bindings: t.bindings, carriers: t.carriers, items: items[0..<512], slots: slots[0..<16384], blocks: blocks[0..<32768], values: values[0..<73728], operands: operands[0..<65536], assembly_parts: t.assembly_parts, used: used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    dest: lowering.table = (sites: t.sites, bindings: t.bindings, carriers: t.carriers, items: items[0..<512], slots: slots[0..<16384], blocks: blocks[0..<32768], values: values[0..<73728], operands: operands[0..<65536], assembly_parts: t.assembly_parts, used: used[0..<32], text_heads: t.text_heads, text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
     mut ids: [73728]usize = zeroed
     mut uses: [73728]usize = zeroed
     mut edits: [73728]usize = zeroed

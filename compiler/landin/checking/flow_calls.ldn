@@ -6,11 +6,11 @@ call_signature: (w: table, call: usize) -> (routine: usize) =
     --  During expression checking the call graph is still open. Once
     --  closed, follow only the two buckets, in selection order.
     caller := w.count[active_view]
-    if w.work[0].indexed and w.count[calls] > 0 then
+    if w.job_indexes[0].indexed and w.count[calls] > 0 then
         mut best: usize = 0
         sites: [2]usize = [call, head]
         for site in sites do
-            mut at := w.selections[call_bucket(w, caller, site)].bucket
+            mut at := w.call_heads[call_bucket(w, caller, site)]
             while at <> 0 and (best == 0 or at < best) do
                 edge := w.selections[at]
                 if edge.caller == caller and edge.site == site then

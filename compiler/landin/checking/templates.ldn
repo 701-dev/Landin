@@ -7,26 +7,26 @@ unique_fields: (w: table, body: usize) -> none ! syntax.no_room =
     count := w.store.items[body - 1].slots
     for i in usize(1)..count do
         field := child(w, body, i)
-        w.rows[field].field_head = 0
-        w.rows[field].field_position = i
+        w.indexes[field].field_head = 0
+        w.indexes[field].field_position = i
     end for
     for i in usize(1)..count do
         field := child(w, body, i)
         name := w.store.items[field - 1].name
         continue when name == 0
         slot := child(w, body, 1 + name % count)
-        mut prior := w.rows[slot].field_head
+        mut prior := w.indexes[slot].field_head
         while prior <> 0 and w.store.items[prior - 1].name <> name do
-            prior = w.rows[prior].field_next
+            prior = w.indexes[prior].field_next
         end while
         if prior <> 0 then
             try report(w, 309, field, prior, true, true)
         else
-            w.rows[field].field_next = w.rows[slot].field_head
-            w.rows[slot].field_head = field
+            w.indexes[field].field_next = w.indexes[slot].field_head
+            w.indexes[slot].field_head = field
         end if
     end for
-    w.rows[body].indexed_fields = true
+    w.indexes[body].indexed_fields = true
 end unique_fields
 
 --  Prove only the C layout faults independent of the actual tuple.

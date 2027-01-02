@@ -27,7 +27,7 @@ initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
     k: usize = w.store.items[root - 1].kind
     return when k <> syntax.k_named_return and k <> syntax.k_binding
     index_state(w, state)
-    mut i := w.rows[root].fact_head
+    mut i := w.indexes[root].fact_head
     mut count: u64 = 0
     while i > 1 do
         f: fact = w.facts[i]
@@ -247,7 +247,7 @@ note_store: (w: table, state: usize, part: usize) -> (set: usize) ! syntax.no_ro
     id := w.rows[path].typed
     return when w.rows[id].kind <> nominal or not carries(w, id, false, 0)
     index_state(w, state)
-    mut i := w.rows[root].fact_head
+    mut i := w.indexes[root].fact_head
     while i > 1 do
         f := w.facts[i]
         return when f.tag == self_store and f.place == root and covers_path(w, f.source, path)
@@ -264,7 +264,7 @@ field_source: (w: table, state: usize, root: usize, key: usize) -> (path: usize)
     return when w.store.items[root - 1].kind == syntax.k_parameter
     path = key
     index_state(w, state)
-    mut i := w.rows[root].fact_head
+    mut i := w.indexes[root].fact_head
     while i > 1 do
         f := w.facts[i]
         if f.tag == self_store and f.place == root and covers_path(w, f.source, path) then
@@ -287,7 +287,7 @@ lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mo
     mut i: usize = state
     if not contains_tag(w, state, payload_read) and not contains_tag(w, state, walked_loan) then
         slot := loan_bucket(w, part)
-        if not contains_tag(w, state, loan_ref) or (slot <> 0 and w.facts[state].general == 0 and w.rows[slot].field_loans == 0) then
+        if not contains_tag(w, state, loan_ref) or (slot <> 0 and w.facts[state].general == 0 and w.indexes[slot].field_loans == 0) then
             i = 0
         end if
     end if

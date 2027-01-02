@@ -91,7 +91,7 @@ origins: (w: table, state: usize, root: usize) -> (set: usize) ! syntax.no_room 
     first := w.facts[0].next + 1
     set = 0
     index_state(w, state)
-    mut i := w.rows[root].fact_head
+    mut i := w.indexes[root].fact_head
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag >= frame_ref and f.tag <= payload_read and f.place == root then
@@ -158,7 +158,7 @@ end traversal_alias
 alias_backing: (w: table, state: usize, root: usize) -> (refs: usize) ! syntax.no_room =
     refs = 0
     index_state(w, state)
-    mut i := w.rows[root].fact_head
+    mut i := w.indexes[root].fact_head
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == alias_storage and f.place == root then
@@ -209,8 +209,8 @@ write_place: (w: table, state: usize, part: usize, refs: usize, site: usize, ali
     index_state(w, state)
     --  Only a loop-local declaration can also kill a loan whose
     --  holder belongs to another chain.
-    by_root := root <> 0 and not (whole and w.store.items[part - 1].kind == syntax.k_binding and w.rows[root].borrowed <> 0)
-    mut i := if by_root then w.rows[root].fact_head else state end if
+    by_root := root <> 0 and not (whole and w.store.items[part - 1].kind == syntax.k_binding and w.indexes[root].borrowed <> 0)
+    mut i := if by_root then w.indexes[root].fact_head else state end if
     while i > 1 do
         f: fact = w.facts[i]
         mut keep: bool = true

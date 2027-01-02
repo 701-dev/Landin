@@ -267,7 +267,7 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
     --  inside deferred arms. Reserve their symbols in that order.
     mut position: usize = 1
     while position <= w.count[checking.jobs] do
-        i = w.work[position].ranked
+        i = w.job_indexes[position].ranked
         if i == 0 then
             break
         end if
@@ -316,6 +316,8 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
     try inst_tables(w, t)
     --  Reachability is complete. Reuse its job marks for the first
     --  unbound item of each job, preserving inst_target's search order.
+    --  No liveness query may follow this point. Slot zero stays reserved
+    --  for the pending list.
     for j in usize(1)..w.count[checking.jobs] do t.live_jobs[j] = 0 end for
     for j in usize(0)..<t.used[entries] do
         r := t.items[j]
@@ -431,7 +433,7 @@ end recovery_arm
 --  settles their arms. Visit those sites in discovery order. Specialized
 --  bodies use the order of selections in their completed instance view.
 instance_recoveries: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
-    mut i := w.work[job].first_call
+    mut i := w.job_indexes[job].first_call
     while i <> 0 do
         edge: checking.selection = w.selections[i]
         if edge.caller == job then
@@ -447,7 +449,7 @@ end instance_recoveries
 instance_recovery: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
     yes = false
     site: syntax.node = w.store.items[key - 1]
-    mut i := w.work[job].first_call
+    mut i := w.job_indexes[job].first_call
     while i <> 0 do
         edge: checking.selection = w.selections[i]
         if edge.caller == job then
@@ -465,8 +467,8 @@ instance_recovery: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
 end instance_recovery
 
 instance_calls: (w: checking.table, t: table, job: usize, region: usize, recovered: bool) -> none ! syntax.no_room | unsupported =
-    return when not w.work[job].specialized
-    mut i := w.work[job].first_call
+    return when not w.job_indexes[job].specialized
+    mut i := w.job_indexes[job].first_call
     while i <> 0 do
         edge: checking.selection = w.selections[i]
         direct: bool = edge.target <> 0 and w.work[edge.target].arity <> 0

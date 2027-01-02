@@ -28,7 +28,7 @@ inst_template: (w: checking.table, key: usize) -> (yes: bool) =
 end inst_template
 
 inst_job: (w: checking.table, key: usize) -> (job: usize) =
-    job = w.rows[key].ordinary_job
+    job = w.indexes[key].ordinary_job
 end inst_job
 
 inst_swap: (w: checking.table, job: usize) -> none =
@@ -68,7 +68,7 @@ end inst_end
 inst_edge: (w: checking.table, job: usize, key: usize) -> (s: checking.selection) =
     s = zeroed
     return when w.count[checking.calls] == 0
-    mut i := w.selections[checking.call_bucket(w, job, key)].bucket
+    mut i := w.call_heads[checking.call_bucket(w, job, key)]
     while i <> 0 do
         if w.selections[i].caller == job and w.selections[i].site == key then
             s = w.selections[i]
@@ -106,7 +106,7 @@ end inst_fixed
 
 public inst_need: (w: checking.table, job: usize, pos: usize) -> (yes: bool) =
     yes = false
-    mut i := w.work[job].first_call
+    mut i := w.job_indexes[job].first_call
     while i <> 0 do
         s: checking.selection = w.selections[i]
         if s.caller == job and s.position == pos and s.dynamic == 0 and s.entry <> 0 then
@@ -252,7 +252,7 @@ inst_walk: (w: checking.table, t: table, job: usize) -> none ! unsupported =
         end if
         inc i
     end while
-    i = w.work[job].first_call
+    i = w.job_indexes[job].first_call
     while i <> 0 do
         s: checking.selection = w.selections[i]
         if s.caller == job then

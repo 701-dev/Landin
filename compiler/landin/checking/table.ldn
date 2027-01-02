@@ -16,12 +16,9 @@ public nominal: usize = 24
 public fixed_array: usize = 25
 public callable: usize = 27
 
-public row: type = struct
-    actuals: usize
-    arity: usize
-    fields: usize
-    atom_source: usize
-    initializer_seen: usize
+--  Recursive checking may publish links while a descriptor is copied
+--  out for layout. Keep indexes keyed by identity across row writes.
+public row_index: type = struct
     field_head: usize
     field_position: usize
     field_next: usize
@@ -33,6 +30,14 @@ public row: type = struct
     next_application: usize
     first_instance: usize
     indexed_fields: bool
+end row_index
+
+public row: type = struct
+    actuals: usize
+    arity: usize
+    fields: usize
+    atom_source: usize
+    initializer_seen: usize
     --  Ordinary body or declaration-only inferred call, by syntax node.
     discovery_job: usize
     source: usize
@@ -127,6 +132,9 @@ public table: type = struct
     evidence: []mut conformance
     selections: []mut selection
     cells: []mut cell
+    indexes: []mut row_index
+    job_indexes: []mut job_index
+    call_heads: []mut usize
     rows: []mut row
     issues: []mut modules.issue
     contexts: []mut issue_context
@@ -534,6 +542,7 @@ end start_layout
 declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     fail syntax.no_room when lenof w.count < count_slots or lenof w.caller_fills == 0 or lenof w.rows == 0 or lenof w.work == 0 or lenof w.evidence == 0 or lenof w.cells == 0
     mut slot: usize = 0
+    fail syntax.no_room when lenof w.indexes < lenof w.rows or lenof w.job_indexes < lenof w.work or lenof w.call_heads < lenof w.selections
     w.caller_fills[0] = 0
     while slot < count_slots do
         w.count[slot] = 0
@@ -541,10 +550,12 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
     end while
     empty: instance = zeroed
     w.work[0] = empty
+    w.job_indexes[0] = zeroed
     none_found: conformance = zeroed
     w.evidence[0] = none_found
     mut blank: row = zeroed
     w.rows[0] = blank
+    w.indexes[0] = zeroed
     mut source: usize = 1
     while source <= files do
         t: syntax.tree = w.store.trees[source - 1]
@@ -553,6 +564,7 @@ declarations: (w: table, files: usize) -> none ! syntax.no_room | unsupported =
         mut i: usize = 1
         while i <= t.nodes do
             w.rows[t.start + i] = blank
+            w.indexes[t.start + i] = zeroed
             inc i
         end while
         inc source

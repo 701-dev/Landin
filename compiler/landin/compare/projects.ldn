@@ -73,10 +73,11 @@ resolve_project: (r: modules.request, slots: []sources.record, lines: []usize, h
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
     mut scopes: [4096]resolution.scope = zeroed
+    mut heads: [4096]usize = zeroed
     mut decls: [4096]resolution.declaration = zeroed
     mut facts: [4096]resolution.meaning = zeroed
     mut imports: [4096]resolution.binding = zeroed
-    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: r.g.reports, imports: imports[0..<4096])
+    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<4096], heads: heads[0..<4096], declarations: decls[0..<4096], nodes: facts[0..<4096], reports: r.g.reports, imports: imports[0..<4096])
     used: resolution.counts = zeroed
     if r.g.used[0].errors <> 0 then
         if header <= 65524 then

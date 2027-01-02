@@ -18,9 +18,6 @@ public declaration: type = struct
     name: usize
     inside: usize
     previous: usize
-    --  Bucket heads occupy the independent head column of the whole
-    --  table. The other link follows collisions in declaration order.
-    bucket: usize
     collision: usize
     sort: usize
     traversal: usize
@@ -58,6 +55,7 @@ end counts
 
 public table: type = struct
     scopes: []mut scope
+    heads: []mut usize
     declarations: []mut declaration
     nodes: []mut meaning
     reports: []mut modules.issue
@@ -102,7 +100,7 @@ end bucket_for
 here: (data: table, inside: usize, name: usize) -> (id: usize) =
     id = 0
     return when lenof data.declarations == 0
-    id = data.declarations[bucket_for(data, inside, name)].bucket
+    id = data.heads[bucket_for(data, inside, name)]
     while id <> 0 do
         item: declaration = data.declarations[id - 1]
         return when item.inside == inside and item.name == name
@@ -224,11 +222,10 @@ declare_one: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! synta
     mut owner: scope = w.data.scopes[inside - 1]
     sort: usize = declaration_sort(item.kind, owner.kind)
     slot := bucket_for(w.data, inside, item.name)
-    fresh: declaration = (bucket: w.data.declarations[n.declarations].bucket,
-        collision: w.data.declarations[slot].bucket, source: t.source, node: id, name: item.name, inside: inside, previous: owner.head, sort: sort, traversal: 0, exported: item.exported)
+    fresh: declaration = (collision: w.data.heads[slot], source: t.source, node: id, name: item.name, inside: inside, previous: owner.head, sort: sort, traversal: 0, exported: item.exported)
     w.data.declarations[n.declarations] = fresh
     inc n.declarations
-    w.data.declarations[slot].bucket = n.declarations
+    w.data.heads[slot] = n.declarations
     owner.head = n.declarations
     w.data.scopes[inside - 1] = owner
     mut fact: meaning = w.data.nodes[t.start + id - 1]
