@@ -205,11 +205,14 @@ expression: (b: builder, key: usize, scope: usize) -> (value: usize) ! syntax.no
         a: usize = try expression(b, left, scope)
         return when current(b) == 0
         mut held: usize = distinct_carrier(w, left)
+        mut shape: usize = w.rows[left].typed
         if held == 0 then
             held = sh_carrier(type_at(w, left))
+        else
+            shape = checking.distinct_part(w, shape)
         end if
         saved: usize = try save(b, left, held, a)
-        spill_type(b, saved, w.rows[left].typed)
+        spill_type(b, saved, shape)
         right: usize = try expression(b, checking.child(w, key, 2), scope)
         return when current(b) == 0
         try scalar(kind)

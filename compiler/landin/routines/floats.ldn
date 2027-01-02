@@ -140,7 +140,7 @@ emit_pool: (h: hosted.context, pooled: []bool) -> none ! syntax.no_room =
         mut n: usize = 0
         mut i: usize = 0
         while i < lenof pooled do
-            if pooled[i] and h.t.values[i].kind == kind then
+            if pooled[i] and h.t.values[i].op == lowering.number and h.t.values[i].kind == kind then
                 fail syntax.no_room when n >= lenof heap
                 bits: usize = usize(h.t.values[i].payload)
                 mut at: usize = n

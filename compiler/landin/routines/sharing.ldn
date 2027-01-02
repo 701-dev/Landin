@@ -62,10 +62,12 @@ end escapes
 same_shape: (h: hosted.context, a: lowering.item, b: lowering.item, x: usize, y: usize) -> (yes: bool) =
     left := lowering.inst_view_key(h.w, h.t, a.job, x)
     right := lowering.inst_view_key(h.w, h.t, b.job, y)
-    --  All slices carry the same pointer and length. Sharing still
-    --  requires identical instructions after register allocation.
-    yes = left == right or (h.w.rows[left].kind == checking.slice and h.w.rows[right].kind == checking.slice)
-        or (h.w.rows[left].kind == checking.fixed_array and verifier.matches_signature(h.w, left, right))
+    --  Slices carry a pointer and length, erased values a pointer and
+    --  evidence table. Distinct descriptors within either family have
+    --  one ABI. Sharing also requires identical final instructions.
+    kind := h.w.rows[left].kind
+    yes = left == right or ((kind == checking.slice or kind == checking.erased_type) and h.w.rows[right].kind == kind)
+        or (kind == checking.fixed_array and verifier.matches_signature(h.w, left, right))
 end same_shape
 
 compatible: (h: hosted.context, a: lowering.item, b: lowering.item) -> (yes: bool) =

@@ -246,7 +246,15 @@ read_place_same_scalar: (w: checking.table, t: lowering.table, r: lowering.item,
     y: usize = read_place_job(t, other, b)
     left: usize = checking.atom_origin(w, lowering.inst_view_key(w, t, x, a.shape))
     right: usize = checking.atom_origin(w, lowering.inst_view_key(w, t, y, b.shape))
-    if left == right or a.signature <> 0 then
+    if left == right and a.receiver_pointee == b.receiver_pointee then
+        yes = true
+    elsif w.rows[left].kind == checking.pointer and w.rows[right].kind == checking.pointer then
+        --  A through wrapper inherits its provider's parameter list, but
+        --  its unprojected receiver still points at the holder.
+        first := if a.receiver_pointee <> 0 then a.receiver_pointee else lowering.inst_view_key(w, t, x, w.rows[left].element) end if
+        second := if b.receiver_pointee <> 0 then b.receiver_pointee else lowering.inst_view_key(w, t, y, w.rows[right].element) end if
+        yes = checking.agrees(w, first, second)
+    elsif a.signature <> 0 then
         yes = true
     elsif w.rows[left].kind == checking.atoms or w.rows[right].kind == checking.atoms then
         --  Equality of members permits assignment, but forwarding
@@ -255,8 +263,6 @@ read_place_same_scalar: (w: checking.table, t: lowering.table, r: lowering.item,
         yes = w.rows[left].fields <> 0 and w.rows[left].fields == w.rows[right].fields and w.rows[left].kind == w.rows[right].kind
     elsif left == 0 or right == 0 then
         yes = (left == 0 or w.rows[left].kind == a.kind) and (right == 0 or w.rows[right].kind == b.kind)
-    elsif w.rows[left].kind == checking.pointer and w.rows[right].kind == checking.pointer then
-        yes = checking.agrees(w, lowering.inst_view_key(w, t, x, w.rows[left].element), lowering.inst_view_key(w, t, y, w.rows[right].element))
     else
         yes = checking.agrees(w, left, right)
     end if

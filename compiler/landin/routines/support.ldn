@@ -215,6 +215,9 @@ public support_reporting: (h: hosted.context, symbols_on: bool, objective: usize
                 source: lowering.instruction = h.t.values[r.value_base + arg - 1]
                 decode32 = decode32 or source.kind == 18
                 decode64 = decode64 or source.kind == 19
+            elsif v.op == 33 and pooled[r.value_base + j] then
+                single = single or v.kind == 18
+                double = double or v.kind == 19
             elsif v.op == 70 and v.lane_op == 33 then
                 single = single or v.lane_type == 18
                 double = double or v.lane_type == 19

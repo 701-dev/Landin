@@ -1,5 +1,6 @@
 import compiler/landin/hosted
 import compiler/landin/lowering
+import compiler/landin/modules
 import compiler/landin/syntax
 
 value_label: (c: context, id: usize) -> (s: []u8 from c) ! syntax.no_room =
@@ -68,7 +69,7 @@ shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room
         end if
         try binary(c, cmp, try imm(c, n * 8), reg)
         try unary(c, "jb", ready)
-        try save(c, id, "$0")
+        try binary(c, try cat(c, "mov", suffix(n)), "$0", try val(c, id))
         try unary(c, "jmp", done)
         try raw(c, try cat(c, ready, ":"))
     end if
@@ -79,7 +80,7 @@ shift: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_room
         try load(c, a)
         try binary(c, try cat(c, op, suffix(n)), "%cl", reg)
     end if
-    try save(c, id, reg)
+    try binary(c, try cat(c, "mov", suffix(n)), reg, try val(c, id))
     if not within then
         try raw(c, try cat(c, done, ":"))
     end if
@@ -267,28 +268,41 @@ fused: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
     n: usize = width(c, id)
     x: []u8 = try val(c, operand(c, id, 1))
     y: []u8 = try val(c, operand(c, id, 2))
-    try carry(c, n, try val(c, operand(c, id, 3)), "%xmm0")
-    --  Either factor may already occupy %xmm1. Borrow it only when
-    --  both factors are in memory, and preserve a live vector whole.
+    z := try val(c, operand(c, id, 3))
+    into := try val(c, id)
+    --  Loading the addend must leave both factors intact.
+    mut sum: []u8 = "%xmm0"
+    if xmm(into) and not modules.same(x, into) and not modules.same(y, into) then
+        sum = into
+    end if
+    try carry(c, n, z, sum)
     if xmm(x) then
-        try binary(c, op, y, try cat(c, x, ", %xmm0"))
+        try binary(c, op, y, try join(c, x, ", ", sum))
     elsif xmm(y) then
-        try binary(c, op, x, try cat(c, y, ", %xmm0"))
+        try binary(c, op, x, try join(c, y, ", ", sum))
     else
-        mut spare: []u8 = "%xmm1"
+        --  Two memory factors need a spare distinct from both the
+        --  result and addend. Preserve its upper lanes across a VEX write.
+        mut index: usize = 1
+        mut temp: []u8 = "%xmm1"
+        while modules.same(temp, into) or modules.same(temp, z) do
+            inc index
+            temp = try cat(c, "%xmm", try num(c, index))
+        end while
+        mut spare: []u8 = temp
         mut size: []u8 = "$16"
         if c.upper then
-            spare = "%ymm1"
+            spare = try cat(c, "%ymm", try num(c, index))
             size = "$32"
         end if
         try binary(c, "subq", size, "%rsp")
         try binary(c, "vmovdqu", spare, "(%rsp)")
-        try carry(c, n, x, "%xmm1")
-        try binary(c, op, y, "%xmm1, %xmm0")
+        try carry(c, n, x, temp)
+        try binary(c, op, y, try join(c, temp, ", ", sum))
         try binary(c, "vmovdqu", "(%rsp)", spare)
         try binary(c, "addq", size, "%rsp")
     end if
-    try carry(c, n, "%xmm0", try val(c, id))
+    try carry(c, n, sum, into)
 end fused
 
 half: (c: context, id: usize, kind: usize) -> none ! syntax.no_room =
@@ -335,7 +349,10 @@ power_divide: (c: context, id: usize, v: lowering.instruction, a: usize, divisor
     end while
     if not signed(v.kind) and amount > 0 and gp(c, id) and (not remainder or amount <= 31) then
         into: []u8 = try val(c, id)
-        try carry(c, n, try val(c, a), into)
+        left := try val(c, a)
+        if not modules.same(left, into) then
+            try binary(c, try cat(c, "mov", suffix(n)), left, into)
+        end if
         if remainder then
             try binary(c, try cat(c, "and", suffix(n)), try imm(c, usize(divisor.payload - 1)), into)
         else

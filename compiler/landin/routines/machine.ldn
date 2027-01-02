@@ -281,6 +281,7 @@ machine: (c: context, id: usize) -> none ! syntax.no_room =
     elsif op == 13 then
         try binary(c, "movq", try val(c, operand(c, id, 1)), "%rdi")
         try binary(c, "movq", try val(c, operand(c, id, 2)), "%rsi")
+        if c.upper then try ins(c, "vzeroupper") end if
         try unary(c, "call", try runtime_name(c.h, "stack_switch"))
         return
     elsif op >= 8 and op <= 11 then

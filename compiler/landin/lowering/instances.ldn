@@ -763,6 +763,9 @@ inst_through: (b: builder) -> none ! syntax.no_room | unsupported =
         convention := w.store.items[param - 1].convention
         slot_id := try inst_slot(b, key, shape, convention == 1)
         b.code.slots[row.slot_base + slot_id - 1].convention = convention
+        if projection[i] == 2 then
+            b.code.slots[row.slot_base + slot_id - 1].receiver_pointee = c.represented
+        end if
         inc i
         inc j
     end while

@@ -380,7 +380,11 @@ storage: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_ro
             end if
             return
         elsif v.op == 18 or v.op == 19 then
-            shape = p.shape
+            --  Reading a distinct value's representation transports its
+            --  carrier. The typed spill reload validates the atom set.
+            if v.mode <> 1 or v.base <> 1 or v.path <> 0 or checking.distinct_part(c.h.w, frames.slot_shape(c.plan, slot(c, v.root))) == 0 then
+                shape = p.shape
+            end if
             place = try memory(c, p)
         elsif v.op == 20 or v.op == 21 then
             if v.mode == 2 and v.base == 0 then
