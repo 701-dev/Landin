@@ -99,7 +99,14 @@ gaps: (c: context, block: usize) -> none ! syntax.no_room =
             cell: frames.location = c.plan.slots[i]
             value: lowering.slot = slot(c, i + 1)
             c.tick[1] = 1
-            try home(c, s.save_in == block, frames.target_size(c.plan, value.kind), cell.reg, cell.offset)
+            size := frames.target_size(c.plan, value.kind)
+            if cell.offset <= 2032 or size > c.word then
+                try home(c, s.save_in == block, size, cell.reg, cell.offset)
+            else
+                --  At a block boundary x5 is free for a distant slot.
+                try address(c, 5, cell.offset)
+                try memory(c, s.save_in == block, size, cell.reg, 5, "0")
+            end if
             c.tick[1] = 0
         end if
         inc i

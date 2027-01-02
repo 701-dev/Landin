@@ -215,7 +215,7 @@ leave: (c: context, id: usize) -> none ! syntax.no_room =
         end if
         if result.low <> 0 then
             try load(c, result.source, result.low)
-            if c.entry then
+            if c.entry and not c.p.pairs then
                 try two(c, "sext.w", 10, 10)
             end if
         end if
