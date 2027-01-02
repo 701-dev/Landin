@@ -1,3 +1,4 @@
+import core/mem
 import compiler/landin/firmware
 import compiler/landin/build_reports
 import compiler/landin/machine_counts
@@ -17,7 +18,7 @@ import compiler/landin/syntax
 
 --  Both RISC-V targets use the same allocator, emitter and compactor.
 --  A firmware description can bound every PC-relative call in the image.
-riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: usize,
+riscv_routines: (memory: any mem.allocator, d: debug.context, nodes: []mut optimization.node, objective: usize,
                  reports: rvemit.report_table, main: usize, near: bool, stacks: usize,
                  sections: []firmware.placement, measure: bool, inout measured: handler_frames) -> none ! failure =
     h := d.h
@@ -73,7 +74,8 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
             try firmware.routine_section(sections[0], i, stage)
         end if
         first := h.o.used[0]
-        homes := try rvemit.emit(c, d, reports, i == main, near, i, stacks == 2, serial, args, parts, compacted, lenof sections > 0)
+        providers: [1]any mem.allocator = [memory]
+        homes := try rvemit.emit_with_memory(providers, c, d, reports, i == main, near, i, stacks == 2, serial, args, parts, compacted, lenof sections > 0)
         mut row: build_reports.routine = zeroed
         if (measure or measured.reporting) and not rvemit.naked(w, r) then
             frame := try riscv.layout(c, homes, riscv.maximum)
@@ -130,7 +132,7 @@ machine_data: (h: hosted.context, sections: []firmware.placement) -> none ! fail
     try hosted.finish_data(h, thread)
 end machine_data
 
-riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize, main: usize,
+riscv_body: (memory: any mem.allocator, d: debug.context, nodes: []mut optimization.node, objective: usize, main: usize,
              handler: usize, codes: []usize, near: bool, sections: []firmware.placement,
              measure: bool, inout measured: handler_frames) -> none ! failure =
     h := d.h
@@ -142,7 +144,7 @@ riscv_body: (d: debug.context, nodes: []mut optimization.node, objective: usize,
     mut totals: [3]usize = [0, 5, 0]
     table: hosted.output = (bytes: text[0..<1048576], used: totals[2..<3])
     reports: rvemit.report_table = (enabled: program or handler <> 0, handler: handler, codes: codes, units: h.w.units, edges: edges[0..<131072], strings: strings[0..<16384], bytes: table, counts: totals[0..<2])
-    try riscv_routines(d, nodes, objective, reports, main, near, stacks, sections, measure, measured)
+    try riscv_routines(memory, d, nodes, objective, reports, main, near, stacks, sections, measure, measured)
     try machine_data(h, sections)
     if stacks <> 0 then try rvemit.stack_helpers(d, reports) end if
     try rvemit.pair_helpers(h, debug.enabled(d))
@@ -172,7 +174,7 @@ emit_rv64: (host: context, assembly_bytes: []mut u8, r: request, w: checking.tab
     end if
     measure := handler <> 0 and prepares_stack(t)
     mut measured: handler_frames = zeroed
-    try riscv_body(d, nodes, options.objective, roots.main_item, handler, codes, false, [], measure, measured)
+    try riscv_body(host.memory, d, nodes, options.objective, roots.main_item, handler, codes, false, [], measure, measured)
     if measure then try check_frames(host, r, h, measured) end if
     if modules.same(r.mode, "check") then
         status = try check_report(host, r, w, w.units, t)
