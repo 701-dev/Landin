@@ -169,6 +169,13 @@ combine: (c: context, first: usize) -> none ! syntax.no_room =
         end if
         i = other.next_body
     end while
+    remember_body(c, bucket)
+end combine
+
+--  Reference and optimized emission are mutually exclusive. Both
+--  sharing tests must return the earliest matching routine.
+remember_body: (c: context, bucket: usize) -> none =
+    h := c.h
     tail := h.names.symbols[bucket].last_body
     if tail == 0 then
         h.names.symbols[bucket].first_body = c.item
@@ -176,4 +183,4 @@ combine: (c: context, first: usize) -> none ! syntax.no_room =
         h.names.symbols[tail - 1].next_body = c.item
     end if
     h.names.symbols[bucket].last_body = c.item
-end combine
+end remember_body
