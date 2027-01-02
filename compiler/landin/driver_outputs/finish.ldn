@@ -50,7 +50,7 @@ public link_operand: (fs: any files.filesystem, tools: any processes.runner, h: 
     mut cleanup: [16384]u8 = zeroed
     mut w := link_work(buffers, inputs, linked, why, cleanup)
     status = 0
-    build_image(fs, tools, h, w, plan, empty_board(why[0..<0])) else (e)
+    build_image(fs, tools, h, w, plan, empty_board(why[0..<0]), false) else (e)
         _ = e
         status = 1
         if not w.outputs.committed then try failure(errors, plan, w, w.outputs) end if
@@ -99,11 +99,11 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
     paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
     together: companions = (host: h, fs: fs, image: w.outputs.entries,
         extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
-    try build_image(fs, tools, any(addr together), w, plan, target)
+    try build_image(fs, tools, any(addr together), w, plan, target, true)
 end emit
 
 build_image: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-              inout w: linking.work, request: toolchain.request, board: linking.board) -> none ! linking.failure =
+              inout w: linking.work, request: toolchain.request, board: linking.board, emitted: bool) -> none ! linking.failure =
     mut plan := request
     mut cwd: [8192]u8 = zeroed
     if plan.debug and modules.among(plan.target, "windows-arm64 windows-x86-64") then
@@ -111,7 +111,11 @@ build_image: (fs: any files.filesystem, tools: any processes.runner, h: any publ
         fail publication.refused when directory.status <> files.ok
         plan.directory = cwd[0..<directory.size]
     end if
-    try linking.build(fs, tools, h, w, plan, board)
+    if emitted then
+        try linking.build_emitted(fs, tools, h, w, plan, board)
+    else
+        try linking.build(fs, tools, h, w, plan, board)
+    end if
 end build_image
 
 publish_stage: (fs: any files.filesystem, h: any publication.adapter,

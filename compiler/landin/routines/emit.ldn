@@ -101,6 +101,33 @@ public emit: (d: debug.context, plan: frames.context, frame: frames.frame, alloc
 end emit
 
 public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.frame, allocation: x86.context, item: usize, level: usize, prepares_stack: bool, depth: []mut usize, pooled: []mut bool, reports: trap_sites.table) -> none ! syntax.no_room =
+    mut text: [131072]u8 = zeroed
+    mut memory: [131072]u8 = zeroed
+    mut uses: [value_capacity]usize = zeroed
+    mut reached: [value_capacity]usize = zeroed
+    mut refs: [32768]usize = zeroed
+    mut traps: [4 * value_capacity]u32 = zeroed
+    buffers: emission_buffers = (text: text[0..<lenof text],
+        memory: memory[0..<lenof memory],
+        uses: uses[0..<lenof uses],
+        reached: reached[0..<lenof reached],
+        refs: refs[0..<lenof refs],
+        traps: traps[0..<lenof traps])
+    try emit_using(d, plan, frame, allocation, item, level, prepares_stack, depth, pooled, reports, buffers)
+end emit_reporting
+
+--  One allocation serves all routines. Scratch strings and queued
+--  traps are written before use. Counts and marks start empty.
+public emission_buffers: type = struct
+    text: []mut u8
+    memory: []mut u8
+    uses: []mut usize
+    reached: []mut usize
+    refs: []mut usize
+    traps: []mut u32
+end emission_buffers
+
+public emit_using: (d: debug.context, plan: frames.context, frame: frames.frame, allocation: x86.context, item: usize, level: usize, prepares_stack: bool, depth: []mut usize, pooled: []mut bool, reports: trap_sites.table, buffers: emission_buffers) -> none ! syntax.no_room =
     h: hosted.context = d.h
     name: []u8 = hosted.name(h, item)
     --  Linux startup runs before the thread pointer is installed.
@@ -113,17 +140,17 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     --  The last cell names the high product whose low half is in %rax.
     mut state: [14]usize = zeroed
     mut copied: [1]xmm_copy = zeroed
-    mut text: [131072]u8 = zeroed
-    mut uses: [value_capacity]usize = zeroed
-    mut reached: [value_capacity]usize = zeroed
-    mut memory: [131072]u8 = zeroed
-    addresses: hosted.output = (bytes: memory[0..<131072], used: state[9..<10])
-    mut refs: [32768]usize = zeroed
-    forward: hosted.output = (bytes: text[0..<131072], used: state[5..<6])
+    addresses: hosted.output = (bytes: buffers.memory, used: state[9..<10])
+    forward: hosted.output = (bytes: buffers.text, used: state[5..<6])
     --  At most four distinct edge reasons per value.
-    mut traps: [4 * value_capacity]u32 = zeroed
-    fail syntax.no_room when plan.r.values > lenof uses or plan.r.slots > lenof refs
-    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, copied: copied[0..<1], upper: vector_upper(h, plan, level), checks: prepares_stack and not early, reports: reports, traps: traps[0..<lenof traps], forward: forward, pooled: pooled, depth: depth, uses: uses[0..<plan.r.values], addresses: addresses, reached: reached[0..<plan.r.values], refs: refs[0..<plan.r.slots], state: state[0..<14])
+    fail syntax.no_room when plan.r.values > lenof buffers.uses or plan.r.slots > lenof buffers.refs
+        or plan.r.values > lenof buffers.reached or plan.r.values > lenof buffers.traps / 4
+    c: context = (d: d, h: h, plan: plan, frame: frame, allocation: allocation, item: item, level: level, copied: copied[0..<1], upper: vector_upper(h, plan, level), checks: prepares_stack and not early, reports: reports, traps: buffers.traps[0..<lenof buffers.traps], forward: forward, pooled: pooled, depth: depth, uses: buffers.uses[0..<plan.r.values], addresses: addresses, reached: buffers.reached[0..<plan.r.values], refs: buffers.refs[0..<plan.r.slots], state: state[0..<14])
+    for i in usize(0)..<plan.r.values do
+        c.uses[i] = 0
+        c.reached[i] = 0
+    end for
+    for i in usize(0)..<plan.r.slots do c.refs[i] = 0 end for
     h.names.scratch.used[0] = 0
     first: usize = h.o.used[0]
     if plan.reference and not debug.enabled(d) then
@@ -308,4 +335,4 @@ public emit_reporting: (d: debug.context, plan: frames.context, frame: frames.fr
     if not plan.reference and not debug.enabled(d) then
         try combine(c, first)
     end if
-end emit_reporting
+end emit_using

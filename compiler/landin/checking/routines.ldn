@@ -6,11 +6,9 @@ import compiler/landin/modules
 --  and every body is a root. Mark before walking recursive calls.
 reach: (w: table, key: usize) -> none =
     return when key == 0 or w.rows[key].reached <> 0
-    mut r: row = w.rows[key]
-    r.reached = 1
-    w.rows[key] = r
+    w.rows[key].reached = 1
     if w.store.items[key - 1].recovery <> 0 then
-        reach(w, w.store.trees[r.source - 1].start + w.store.items[key - 1].recovery)
+        reach(w, w.store.trees[w.rows[key].source - 1].start + w.store.items[key - 1].recovery)
     end if
     index: usize = w.meanings[key - 1].bound
     if index <> 0 and w.declarations[index - 1].sort <= 4 then
@@ -24,15 +22,42 @@ reach: (w: table, key: usize) -> none =
     end while
 end reach
 
+--  An assembly spelling may have a platform underscore. Put both
+--  spellings in one bucket and test the original bytes at each hit.
+asm_bucket: (text: []u8, size: usize) -> (slot: usize) =
+    slot = 0
+    for ch in text do
+        if ch <> 95 then slot = slot *% 16777619 +% usize(ch) end if
+    end for
+    slot = slot % size
+end asm_bucket
+
 --  Assembly words are collected from the syntax forest before
 --  configuration selects declarations. A placeholder can name a
 --  routine even in an alternative implementation of the block.
 assembly_names: (w: table) -> none =
     mut data: [32769]u8 = zeroed
+    mut heads: [4096]usize = zeroed
+    mut indexed := false
     for key in usize(1)..text_nodes(w) do
-        n := w.store.items[key - 1]
-        continue when n.kind <> syntax.k_call or n.slots < 2
+        continue when w.store.items[key - 1].kind <> syntax.k_call or w.store.items[key - 1].slots < 2
         continue when not modules.same(target_member(w, child(w, key, 1), "assembler"), "block")
+        if not indexed then
+            --  Borrow the unused flow heads until the end of this
+            --  reachability pass. No type or flow walk has started.
+            mut j := lenof w.declarations
+            while j > 0 do
+                sort := w.declarations[j - 1].sort
+                if sort == 0 or sort == 4 then
+                    decl := declared(w, j)
+                    slot := asm_bucket(word(w, decl), lenof heads)
+                    w.indexes[decl].fact_head = heads[slot]
+                    heads[slot] = decl
+                end if
+                dec j
+            end while
+            indexed = true
+        end if
         count := asm_decode(w, child(w, key, 2), data[0..<lenof data])
         continue when count > lenof data
         mut i: usize = 0
@@ -47,18 +72,27 @@ assembly_names: (w: table) -> none =
                 inc i
                 continue
             end if
-            for j in usize(1)..lenof w.declarations do
-                sort := w.declarations[j - 1].sort
-                continue when sort <> 0 and sort <> 4
-                decl := declared(w, j)
+            mut decl := heads[asm_bucket(data[start..<i], lenof heads)]
+            while decl <> 0 do
                 name := word(w, decl)
                 if modules.same(name, data[start..<i]) or (data[start] == 95 and modules.same(name, data[start + 1..<i])) then
                     w.rows[decl].assembly_named = true
                     reach(w, decl)
                 end if
-            end for
+                decl = w.indexes[decl].fact_head
+            end while
         end while
     end for
+    if indexed then
+        for head in heads do
+            mut decl := head
+            while decl <> 0 do
+                next := w.indexes[decl].fact_head
+                w.indexes[decl].fact_head = 0
+                decl = next
+            end while
+        end for
+    end if
 end assembly_names
 
 roots: (w: table, owners: []modules.file) -> none =

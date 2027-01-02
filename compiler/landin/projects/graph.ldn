@@ -10,7 +10,7 @@ edge: type = struct
     replacement: []u8
     locked: []u8
 end edge
-mut edges: [16384]edge = [of (source: 0, target: 0, written: "", replacement: "", locked: "")]
+mut edges: []mut edge = []
 mut links: usize = 0
 
 public allowed: (source: usize, target: usize) -> (yes: bool) =

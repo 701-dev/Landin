@@ -9,6 +9,11 @@ public fact: type = struct
     site: usize
     field: usize
     next: usize
+    --  Private links for the currently indexed flow edge.
+    previous: usize
+    pending: usize
+    tags: usize
+    general: usize
 end fact
 
 assigned_path: usize = 1
@@ -54,7 +59,7 @@ push_field: (w: table, set: usize, tag: usize, place: usize, source: usize, site
     at = cursor.next
     fail syntax.no_room when at >= lenof w.facts
     w.facts[0] = cursor
-    f: fact = (tag: tag, place: place, source: source, site: site, field: field, next: set)
+    f: fact = (previous: 0, pending: 0, tags: 0, general: 0, tag: tag, place: place, source: source, site: site, field: field, next: set)
     w.facts[at] = f
 end push_field
 
@@ -166,6 +171,29 @@ overlaps: (w: table, a: usize, b: usize) -> (yes: bool) =
     yes = covers_path(w, a, b) or covers_path(w, b, a)
 end overlaps
 
+--  Only state lists contain assignment facts. At a join test the
+--  private prefix in order, then search just this place in the shared
+--  suffix. The newly built prefix may still be reversed by restore_order.
+assigned_in: (w: table, set: usize, common: usize, f: fact) -> (yes: bool) =
+    mut i := set
+    yes = true
+    while i <> common do
+        g := w.facts[i]
+        return when g.tag == assigned_path and covers_path(w, g.place, f.place)
+        i = g.next
+    end while
+    if common > 1 then
+        index_state(w, common)
+        i = w.indexes[fact_root(w, f)].fact_head
+        while i > 1 do
+            g := w.facts[i]
+            return when g.tag == assigned_path and covers_path(w, g.place, f.place)
+            i = g.previous
+        end while
+    end if
+    yes = false
+end assigned_in
+
 has_fact: (w: table, set: usize, f: fact) -> (yes: bool) =
     mut i: usize = set
     yes = true
@@ -220,7 +248,9 @@ merge_facts: (w: table, a: usize, b: usize) -> (set: usize) ! syntax.no_room =
         end if
         while i <> common do
             f: fact = w.facts[i]
-            if (f.tag <> assigned_path or has_fact(w, other, f)) and not has_fact(w, set, f) then
+            retain := if f.tag == assigned_path then assigned_in(w, other, common, f) and not assigned_in(w, set, common, f)
+                else not has_fact(w, set, f) end if
+            if retain then
                 set = try push_field(w, set, f.tag, f.place, f.source, f.site, f.field)
             end if
             i = f.next
@@ -252,3 +282,73 @@ public loan_path: (w: table, key: usize) -> (path: usize) =
         i = path_parent(w, i)
     end while
 end loan_path
+
+--  Index only published state lists, never value, cleanup or scratch
+--  lists. Moving between edges undoes the old prefix down to their
+--  shared tail, then applies the new prefix oldest first. Thus a place
+--  chain always visits exactly the original subsequence in its order.
+fact_root: (w: table, f: fact) -> (root: usize) =
+    root = f.place
+    if f.tag == assigned_path or f.tag == spent then
+        while path_parent(w, root) <> 0 do root = path_parent(w, root) end while
+        root = place_root(w, root)
+    end if
+end fact_root
+
+--  Only a single ordinary field can exclude loans of sibling fields.
+--  A reference-bearing sibling can itself point into the locked field.
+loan_bucket: (w: table, path: usize) -> (slot: usize) =
+    slot = 0
+    return when path == 0 or w.store.items[path - 1].kind <> syntax.k_member_selection
+    parent := path_parent(w, path)
+    return when parent == 0 or path_parent(w, parent) <> 0 or through_view(w, path)
+    --  Hash only into initialized syntax slots. Persistent descriptors
+    --  acquire their own index entries as the checker allocates them.
+    slot = 1 + w.store.items[path - 1].name % w.count[nodes]
+end loan_bucket
+
+index_state: (w: table, state: usize) -> none =
+    mut old := w.facts[0].pending
+    mut fresh := state
+    if fresh == 0 then fresh = 1 end if
+    return when old == fresh
+    w.facts[0].pending = fresh
+    mut add: usize = 0
+    while old <> fresh do
+        if old > fresh then
+            f := w.facts[old]
+            w.indexes[fact_root(w, f)].fact_head = f.previous
+            if f.tag == loan_ref then
+                dec w.indexes[place_root(w, f.source)].borrowed
+                dec w.indexes[f.pending].field_loans
+            end if
+            old = f.next
+        else
+            w.facts[fresh].pending = add
+            add = fresh
+            fresh = w.facts[fresh].next
+        end if
+    end while
+    while add <> 0 do
+        mut f := w.facts[add]
+        next := f.pending
+        root := fact_root(w, f)
+        f.previous = w.indexes[root].fact_head
+        w.indexes[root].fact_head = add
+        f.tags = w.facts[f.next].tags | (usize(1) << f.tag)
+        f.general = w.facts[f.next].general
+        if f.tag == loan_ref then
+            inc w.indexes[place_root(w, f.source)].borrowed
+            f.pending = loan_bucket(w, f.source)
+            inc w.indexes[f.pending].field_loans
+            if f.pending == 0 or carries(w, w.rows[f.source].typed, false, 0) then f.general = 1 end if
+        end if
+        w.facts[add] = f
+        add = next
+    end while
+end index_state
+
+contains_tag: (w: table, state: usize, tag: usize) -> (yes: bool) =
+    index_state(w, state)
+    yes = state > 1 and (w.facts[state].tags & (usize(1) << tag)) <> 0
+end contains_tag

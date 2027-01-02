@@ -55,7 +55,7 @@ manifest_issue: type = struct
     size: usize
     message: []u8
 end manifest_issue
-mut issues: [65536]manifest_issue = [of (first: 0, size: 0, message: "")]
+mut issues: []mut manifest_issue = []
 mut found: usize = 0
 
 earlier: (unused: bool, a: manifest_issue, b: manifest_issue) -> (yes: bool) =

@@ -90,7 +90,7 @@ compare_pipeline: (w: checking.table, t: lowering.table, units: []modules.unit, 
     mut inl_used: [32]usize = zeroed
     mut inl_sites: [4096]lowering.copy_site = zeroed
     mut inl_bindings: [4096]lowering.source_binding = zeroed
-    inl_dest: lowering.table = (sites: inl_sites[0..<4096], bindings: inl_bindings[0..<4096], carriers: carriers[0..<6145], items: inl_items[0..<512], slots: inl_slots[0..<16384], blocks: inl_blocks[0..<32768], values: inl_values[0..<73728], operands: inl_operands[0..<65536], assembly_parts: inl_assembly[0..<1024], used: inl_used[0..<32], text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
+    inl_dest: lowering.table = (sites: inl_sites[0..<4096], bindings: inl_bindings[0..<4096], carriers: carriers[0..<6145], items: inl_items[0..<512], slots: inl_slots[0..<16384], blocks: inl_blocks[0..<32768], values: inl_values[0..<73728], operands: inl_operands[0..<65536], assembly_parts: inl_assembly[0..<1024], used: inl_used[0..<32], text_heads: t.text_heads, text_work: t.text_work, images: t.images, descriptors: t.descriptors, symbols: t.symbols, variant_aliases: t.variant_aliases, aliases: t.aliases, locals: t.locals, rests: t.rests, paths: t.paths, cleanups: t.cleanups, witnesses: t.witnesses, live_jobs: t.live_jobs, providers: t.providers)
     mut inl_facts: [512]optimization.copy_facts = zeroed
     mut inl_plans: [73728]usize = zeroed
     mut inl_rows: [16384]optimization.copy_decision = zeroed

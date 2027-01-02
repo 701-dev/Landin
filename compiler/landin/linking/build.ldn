@@ -111,7 +111,7 @@ end post_link
 public failure: type = fault | syntax.no_room | esp_image.read_error
 
 run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
-      inout w: work, request: toolchain.request, target: board) -> none ! failure =
+      inout w: work, request: toolchain.request, target: board, emitted: bool) -> none ! failure =
     mut plan := request
     firmware_link := toolchain.firmware(plan)
     darwin := modules.same(plan.target, "darwin-arm64")
@@ -124,7 +124,11 @@ run: (fs: any files.filesystem, tools: any processes.runner, h: any publication.
     checked: toolchain.vector = (bytes: w.data, used: dry[0..<1])
     try toolchain.link_arguments(checked, plan)
     w.diag.phase = "inputs"
-    try inspect(fs, w.protected, w.scanned, plan.assembly, true, 0, w.data)
+    --  The driver already scanned its generated text before staging it.
+    --  Charge only external inputs to the recursive scan budget.
+    if not emitted then
+        try inspect(fs, w.protected, w.scanned, plan.assembly, true, 0, w.data)
+    end if
     --  The tool starts in a private working directory. Retain the
     --  caller's script spelling for inspection and diagnostics only.
     mut script: [16384]u8 = zeroed
@@ -213,11 +217,23 @@ end run
 --  belong to the caller. A cleanup failure never erases a tool failure.
 public build: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                inout w: work, plan: toolchain.request, target: board) -> none ! failure =
+    try build_input(fs, tools, h, w, plan, target, false)
+end build
+
+--  Only for a private stage written from the same bytes passed to
+--  assembly_inputs, with its protected inputs and scan state intact.
+public build_emitted: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+               inout w: work, plan: toolchain.request, target: board) -> none ! failure =
+    try build_input(fs, tools, h, w, plan, target, true)
+end build_emitted
+
+build_input: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+               inout w: work, plan: toolchain.request, target: board, emitted: bool) -> none ! failure =
     fail toolchain.invalid when w.outputs.count <> 0 or w.outputs.committed
-    run(fs, tools, h, w, plan, target) else (e)
+    run(fs, tools, h, w, plan, target, emitted) else (e)
         publication.finish(h, w.outputs, w.protected)
         fail e
     end
     publication.finish(h, w.outputs, w.protected)
     fail publication.refused when w.outputs.state <> publication.clean
-end build
+end build_input

@@ -164,11 +164,13 @@ invalidate_payloads: (w: table, e: edge, part: usize, dest: usize, locked: bool)
         end if
     end if
     mut i: usize = e.state
+    if not contains_tag(w, e.state, payload_ref) and not contains_tag(w, e.state, alias_storage)
+      and (not locked or not contains_tag(w, e.state, payload_read)) then i = 0 end if
     while i > 1 do
         f: fact = w.facts[i]
         borrows: bool = f.tag == payload_ref or (f.tag == alias_storage and f.field == payload_ref)
         if (borrows or (locked and f.tag == payload_read)) and replaces_payload(w, part, f, dest, anchor) then
-            pending: fact = (tag: payload_invalidated, place: f.place, source: f.source, site: part, field: 0, next: 0)
+            pending: fact = (previous: 0, pending: 0, tags: 0, general: 0, tag: payload_invalidated, place: f.place, source: f.source, site: part, field: 0, next: 0)
             if not has_fact(w, state, pending) then
                 state = try push_fact(w, state, payload_invalidated, f.place, f.source, part)
             end if
@@ -187,6 +189,7 @@ end invalidate_payloads
 
 read_payload: (w: table, e: edge, root: usize) -> none ! syntax.no_room =
     return when root == 0 or e.quiet <> 0
+    return when not contains_tag(w, e.state, payload_invalidated)
     mut i: usize = e.state
     while i > 1 do
         f: fact = w.facts[i]

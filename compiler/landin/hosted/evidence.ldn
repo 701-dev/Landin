@@ -137,25 +137,47 @@ public follow: (c: context, live: []mut usize) -> none =
     end while
 end follow
 
-projected: (c: context, live: []usize, family: usize, which: usize, erased: bool, both: bool) -> (keep: bool) =
+--  Collect live projection sites once for assembly. A binary writer
+--  asking about just one target can search the live code directly.
+--  If the scratch fills, keep using that same exhaustive search.
+projections: (c: context, live: []usize, sites: []mut usize) -> (count: usize) =
+    count = 0
+    for i in usize(0)..<c.t.used[0] do
+        continue when live[i] == 0
+        r := c.t.items[i]
+        for j in r.value_base..<r.value_base + r.values do
+            if c.t.values[j].op == 63 then
+                if count == lenof sites then count = 0 return end if
+                sites[count] = j
+                inc count
+            end if
+        end for
+    end for
+    --  The final cell distinguishes an empty list from no index.
+    if count == lenof sites then count = 0 else inc count end if
+end projections
+
+matches_projection: (c: context, v: lowering.instruction, family: usize, erased: bool, both: bool) -> (keep: bool) =
+    source := verifier.calls_witness(c.w, c.t, v.payload)
+    pair := v.payload == u128(c.t.witnesses[source].pair_id)
+    keep = c.w.evidence[source].concept_id == family and (both or pair == erased)
+end matches_projection
+
+projected: (c: context, live: []usize, family: usize, which: usize, erased: bool, both: bool, sites: []usize) -> (keep: bool) =
     keep = true
-    mut i: usize = 0
-    while i < c.t.used[0] do
-        if live[i] <> 0 then
-            r: lowering.item = c.t.items[i]
-            mut j: usize = r.value_base
-            while j < r.value_base + r.values do
-                v: lowering.instruction = c.t.values[j]
-                if v.op == 63 and v.extra == which then
-                    source: usize = verifier.calls_witness(c.w, c.t, v.payload)
-                    pair: bool = v.payload == u128(c.t.witnesses[source].pair_id)
-                    return when c.w.evidence[source].concept_id == family and (both or pair == erased)
-                end if
-                inc j
-            end while
-        end if
-        inc i
-    end while
+    if lenof sites > 0 then
+        for j in sites[0..<lenof sites - 1] do
+            return when c.t.values[j].extra == which and matches_projection(c, c.t.values[j], family, erased, both)
+        end for
+    else
+        for i in usize(0)..<c.t.used[0] do
+            continue when live[i] == 0
+            r := c.t.items[i]
+            for j in r.value_base..<r.value_base + r.values do
+                return when c.t.values[j].op == 63 and c.t.values[j].extra == which and matches_projection(c, c.t.values[j], family, erased, both)
+            end for
+        end for
+    end if
     keep = false
 end projected
 
@@ -253,13 +275,17 @@ public table_info: (c: context, i: usize, parents: []mut usize) -> (info: witnes
 end table_info
 
 public entry_target: (c: context, live: []usize, info: witness_table, j: usize) -> (target: usize) =
+    target = projected_entry(c, live, info, j, [])
+end entry_target
+
+projected_entry: (c: context, live: []usize, info: witness_table, j: usize, sites: []usize) -> (target: usize) =
     mut v: lowering.instruction = zeroed
     v.extra = j
     v.payload = u128(info.id)
     target = verifier.calls_entry(c.w, c.t, v, info.source)
     family := c.w.evidence[info.source].concept_id
-    if target <> 0 and not projected(c, live, family, j, info.erased, info.shared) then target = 0 end if
-end entry_target
+    if target <> 0 and not projected(c, live, family, j, info.erased, info.shared, sites) then target = 0 end if
+end projected_entry
 
 public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! syntax.no_room | invalid =
     w: checking.table = c.w
@@ -267,6 +293,8 @@ public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! sy
     count := table_count(c)
     return when count == 0
     if not rooted then reach(c, live) end if
+    mut sites: [4096]usize = zeroed
+    n := projections(c, live, sites)
     if c.arm and not thumb_target(c) then
         if c.mach then
             try section(c, tables, 0, false)
@@ -304,7 +332,7 @@ public emit_evidence: (c: context, live: []mut usize, rooted: bool) -> none ! sy
         try scalar(c, word_bytes(c), 0, u128(extent.alignment))
         mut j: usize = 1
         while j <= info.entries do
-            target := entry_target(c, live, info, j)
+            target := projected_entry(c, live, info, j, sites[0..<n])
             if target <> 0 then
                 try scalar_start(c, word_bytes(c))
                 try line(c.o, name(c, target))
