@@ -17,8 +17,17 @@ end program_roots
 --  Borrow the local map as a pending declaration set until symbols
 --  are numbered. Type checking can visit extra bodies, for example
 --  every provider of a conformance even when only one entry is used.
+--  Pair C imports before building the pending list, since pairing
+--  can remove a root. Thereafter the unused job-zero cell holds the
+--  head plus one. Locals are absent (0), visited (2) or a link (3+).
+pend: (t: table, decl: usize) -> none =
+    t.locals[decl - 1] = t.live_jobs[0] + 2
+    t.live_jobs[0] = decl + 1
+end pend
+
 retain: (t: table, decl: usize) -> none =
-    if decl <> 0 and t.locals[decl - 1] == 0 then t.locals[decl - 1] = 1 end if
+    return when decl == 0 or t.locals[decl - 1] <> 0
+    if t.live_jobs[0] == 0 then t.locals[decl - 1] = 1 else pend(t, decl) end if
 end retain
 
 visit: (w: checking.table, t: table, key: usize) -> none =
@@ -116,8 +125,9 @@ end root_declarations
 
 drain: (w: checking.table, t: table) -> (changed: bool) =
     changed = false
-    for i in usize(0)..<lenof w.declarations do
-        continue when t.locals[i] <> 1
+    while t.live_jobs[0] > 1 do
+        i := t.live_jobs[0] - 2
+        t.live_jobs[0] = t.locals[i] - 2
         t.locals[i] = 2
         changed = true
         retain(t, t.symbols[i])
@@ -127,5 +137,5 @@ drain: (w: checking.table, t: table) -> (changed: bool) =
             job := inst_job(w, key)
             if job <> 0 and t.live_jobs[job] == 0 then t.live_jobs[job] = 1 end if
         end if
-    end for
+    end while
 end drain

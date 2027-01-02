@@ -83,6 +83,12 @@ sh_position: (b: builder, id: usize, key: usize) -> (pos: usize) ! unsupported =
     body: usize = try sh_element(b, id)
     fail unsupported when b.w.rows[id].kind <> checking.nominal or body > lenof b.w.store.items
     name: usize = b.w.store.items[key - 1].name
+    if b.w.rows[body].indexed_fields and name <> 0 then
+        field := checking.field_named(b.w, id, name)
+        fail unsupported when field == 0
+        pos = b.w.rows[field].field_position
+        return
+    end if
     pos = 1
     while pos <= checking.target_result_count(b.w, b.w.rows[id]) do
         part: usize = checking.target_result_part(b.w, b.w.rows[id], pos)

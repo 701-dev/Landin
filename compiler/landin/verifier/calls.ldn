@@ -716,8 +716,9 @@ fail_exit: (w: checking.table, t: lowering.table, r: lowering.item, v: lowering.
         --  propagate copies the atom to a fresh slot before unwinding.
         mut prior: usize = t.operands[v.start] - 1
         while prior > 0 do
-            saved: lowering.instruction = t.values[r.value_base + prior - 1]
-            if saved.op == lowering.store and saved.payload == code.payload then
+            pos := r.value_base + prior - 1
+            if t.values[pos].op == lowering.store and t.values[pos].payload == code.payload then
+                saved := t.values[pos]
                 return when saved.count <> 1
                 code = operand(t, r, saved, 0)
                 break

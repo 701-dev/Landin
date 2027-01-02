@@ -28,12 +28,7 @@ inst_template: (w: checking.table, key: usize) -> (yes: bool) =
 end inst_template
 
 inst_job: (w: checking.table, key: usize) -> (job: usize) =
-    job = 1
-    while job <= w.count[checking.jobs] do
-        return when w.work[job].routine == key and w.work[job].arity == 0
-        inc job
-    end while
-    job = 0
+    job = w.rows[key].ordinary_job
 end inst_job
 
 inst_swap: (w: checking.table, job: usize) -> none =
@@ -71,13 +66,16 @@ public inst_end: (w: checking.table, t: table) -> none =
 end inst_end
 
 inst_edge: (w: checking.table, job: usize, key: usize) -> (s: checking.selection) =
-    mut i: usize = 1
-    while i <= w.count[checking.calls] do
-        s = w.selections[i]
-        return when s.caller == job and s.site == key
-        inc i
-    end while
     s = zeroed
+    return when w.count[checking.calls] == 0
+    mut i := w.selections[checking.call_bucket(w, job, key)].bucket
+    while i <> 0 do
+        if w.selections[i].caller == job and w.selections[i].site == key then
+            s = w.selections[i]
+            return
+        end if
+        i = w.selections[i].next_site
+    end while
 end inst_edge
 
 public inst_target: (t: table, job: usize) -> (id: usize) ! unsupported =
@@ -108,14 +106,14 @@ end inst_fixed
 
 public inst_need: (w: checking.table, job: usize, pos: usize) -> (yes: bool) =
     yes = false
-    mut i: usize = 1
-    while i <= w.count[checking.calls] do
+    mut i := w.work[job].first_call
+    while i <> 0 do
         s: checking.selection = w.selections[i]
         if s.caller == job and s.position == pos and s.dynamic == 0 and s.entry <> 0 then
             yes = true
             return
         end if
-        inc i
+        i = w.selections[i].next_call
     end while
 end inst_need
 
@@ -254,8 +252,8 @@ inst_walk: (w: checking.table, t: table, job: usize) -> none ! unsupported =
         end if
         inc i
     end while
-    i = 1
-    while i <= w.count[checking.calls] do
+    i = w.work[job].first_call
+    while i <> 0 do
         s: checking.selection = w.selections[i]
         if s.caller == job then
             if s.target <> 0 and w.work[s.target].arity <> 0 and t.live_jobs[s.target] == 0 then
@@ -275,7 +273,7 @@ inst_walk: (w: checking.table, t: table, job: usize) -> none ! unsupported =
                 end if
             end if
         end if
-        inc i
+        i = w.selections[i].next_call
     end while
 end inst_walk
 
@@ -313,7 +311,12 @@ inst_prepare: (w: checking.table, t: table, rooted: bool, entry: []u8) -> none !
             inc i
         end while
     end if
+    t.live_jobs[0] = 0
     try root_declarations(w, t, rooted, entry)
+    t.live_jobs[0] = 1
+    for j in usize(0)..<lenof w.declarations do
+        if t.locals[j] == 1 then pend(t, j + 1) end if
+    end for
     try inst_walk(w, t, 0)
     mut changed: bool = true
     while changed do
@@ -988,6 +991,7 @@ public origin_view: (w: checking.table, t: table, r: item, inlined: usize) -> (o
     job: usize = origin_job(t, r, inlined)
     ok = job <= w.count[checking.jobs]
     return when not ok
+    return when t.used[inst_active] == 0 and w.work[job].arity == 0
     if job <> t.used[inst_active] then
         inst_end(w, t)
         active: usize = (item_view(w, t, job) else 0)

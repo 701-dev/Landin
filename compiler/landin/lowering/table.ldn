@@ -50,6 +50,8 @@ public item: type = struct
     removed: usize
     hidden: usize
     text_width: usize
+    text_bucket: usize
+    text_next: usize
     text_key: usize
     text_target: usize
     view_present: usize

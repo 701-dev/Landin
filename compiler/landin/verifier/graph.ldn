@@ -49,6 +49,43 @@ walk: (t: lowering.table, r: lowering.item, slot: usize, seen: []mut usize, queu
     ok = slot <> 0 or pending == r.blocks
 end walk
 
+--  A store before every read in its block suffices, independent of
+--  predecessors. In a chain of unconditional jumps the first traversal
+--  is also a single path. Keep the original walk for any other slot.
+local_stores: (t: lowering.table, r: lowering.item, marks: []mut usize, order: []usize) -> none =
+    mut straight := true
+    for i in usize(0)..<r.blocks do
+        b := t.blocks[r.block_base + i]
+        if t.values[r.value_base + b.start + b.count - 2].op == lowering.branch then
+            straight = false
+            break
+        end if
+    end for
+    for i in usize(0)..<r.slots do marks[i] = 0 end for
+    unknown := r.blocks + 1
+    for at in usize(0)..<r.blocks do
+        b := t.blocks[r.block_base + order[at] - 1]
+        stamp := if straight then usize(1) else at + 1 end if
+        first := r.value_base + b.start - 1
+        for i in first..<first + b.count do
+            v := t.values[i]
+            if (v.op == 3 or v.op == 14 or v.op == 15) and v.payload > 0 and v.payload <= u128(r.slots) then
+                slot := usize(v.payload) - 1
+                if marks[slot] <> stamp then marks[slot] = unknown end if
+            end if
+            if v.mode == 2 and v.root > 0 and v.root <= r.slots and marks[v.root - 1] <> stamp then
+                marks[v.root - 1] = unknown
+            end if
+            if v.from_mode == 2 and v.from_root > 0 and v.from_root <= r.slots and marks[v.from_root - 1] <> stamp then
+                marks[v.from_root - 1] = unknown
+            end if
+            if v.op == 4 and v.payload > 0 and v.payload <= u128(r.slots) and marks[usize(v.payload) - 1] <> unknown then
+                marks[usize(v.payload) - 1] = stamp
+            end if
+        end for
+    end for
+end local_stores
+
 verify_item: (w: checking.table, t: lowering.table, r: lowering.item, id: usize, seen: []mut usize, queue: []mut usize) -> (ok: bool) ! syntax.no_room =
     ok = false
     active: usize = lowering.item_view(w, t, r.job) else 0
@@ -65,9 +102,12 @@ verify_item: (w: checking.table, t: lowering.table, r: lowering.item, id: usize,
     if r.foreign == 0 then
         fail syntax.no_room when r.blocks > lenof seen or r.blocks > lenof queue
         return when not walk(t, r, 0, seen, queue)
+        indexed := r.slots >= 8 and r.slots <= lenof seen - r.blocks
+        if indexed then local_stores(t, r, seen[r.blocks..<lenof seen], queue) end if
         i = 0
         while i < r.slots do
-            if t.slots[r.slot_base + i].address <> 0 and not lowering.is_parameter(t, r, i + 1) then
+            if t.slots[r.slot_base + i].address <> 0 and (not indexed or seen[r.blocks + i] > r.blocks)
+              and not lowering.is_parameter(t, r, i + 1) then
                 return when not walk(t, r, i + 1, seen, queue)
             end if
             inc i
