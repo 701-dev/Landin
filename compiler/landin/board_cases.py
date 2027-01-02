@@ -24,10 +24,11 @@ def compare(ada, landin):
                 if left[key] != right[key]:
                     failures.append(f'{board}/{mode} {key}')
             for name in sorted(left['files'].keys() | right['files'].keys()):
-                # objdump names the absolute input file in its heading.
-                if name == 'disassembly' and all(name in x['files'] for x in pair):
+                # Tool logs name the input ELF in the command and heading.
+                logs = ('disassembly', 'disassembly_log', 'attributes')
+                if name in logs and all(name in x['files'] for x in pair):
                     a, b = (bundle.artifact(x, name).read_bytes().replace(
-                        bytes(bundle.artifact(x, 'elf')), b'ELF', 1) for x in pair)
+                        bytes(bundle.artifact(x, 'elf')), b'ELF') for x in pair)
                     if a == b:
                         continue
                 if left['files'].get(name) != right['files'].get(name):

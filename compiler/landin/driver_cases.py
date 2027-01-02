@@ -710,6 +710,15 @@ end panic_handler
         for opt in ('none', 'size', 'speed'):
             yield f'{target}-panic-{opt}', [
                 *flags, '--firmware-entry=tick', '--optimize=' + opt], handler, 0
+    yield 'thumb2-wide-shifts', [
+        'compile', library, '--target=cortex-m0', '--level=armv7e-m', '--emit=asm',
+        '--build-report=build.json', 'main.ldn', '-o', 'out.s'], b"""public across: (x: u64) -> (n: u64) =
+    n = (x << 7) | (x >> 19) | (x << 32) | (x >> 32) | (x << 37)
+end across
+public signed_word: (x: i64) -> (n: i64) =
+    n = (x >> 3) | (x >> 43)
+end signed_word
+""", 0
     prepared = source('runtime/stack-exhausted-reaches-the-handler')
     # The handler reads its kind. At size the destination can be r4,
     # also the scratch register for the two validity bounds.
