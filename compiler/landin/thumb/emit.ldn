@@ -347,7 +347,9 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
         c.state[pool_active] = 1
         try enter(c, probe)
         mut block: usize = 0
+        mut permanent := c.state[retained]
         while i < c.plan.r.values do
+            names := c.state[branch_count] + c.state[edge_count]
             --  Names retained by branches, literals and panic edges
             --  outlive the instruction. Discard its other formatting.
             c.h.names.scratch.used[0] = c.state[retained]
@@ -364,6 +366,13 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
             try debug.row(c.d, c.h.o, c.item, id)
             if id <> c.state[fused_branch] then
                 try instruction(c, id, v)
+            end if
+            --  Once a pool drains, only branch and panic names must survive.
+            --  Reuse the rest of the formatting space for the next pool.
+            if names <> c.state[branch_count] + c.state[edge_count] then
+                permanent = c.state[retained]
+            elsif c.state[pool_count] == 0 then
+                c.state[retained] = permanent
             end if
         end while
         c.state[record_at] = lenof c.p.writes
@@ -430,14 +439,14 @@ public routine_in: (h: hosted.context, d: debug.context, p: cortex.context, id: 
     mut edges: [16384]panic_edge = zeroed
     mut literals: [32]literal = zeroed
     mut carries: [16]usize = zeroed
-    mut read: [73728]usize = zeroed
+    mut read: [163840]usize = zeroed
     mut sites: [16384]branch_site = zeroed
     mut labels: [32768]branch_label = zeroed
     mut barriers: [16384]usize = zeroed
     empty: frames.frame = zeroed
     initial: cortex.frame = zeroed
     prefix: usize = try hosted.data_prefix(h)
-    c: context = (h: h, d: d, p: p, item: id, placed: placed, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<lenof state], handler: handler, codes: codes, edges: edges[0..<lenof edges], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<73728], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
+    c: context = (h: h, d: d, p: p, item: id, placed: placed, data_prefix: prefix, plan: p.plan, serial: serial, frame: empty, state: state[0..<lenof state], handler: handler, codes: codes, edges: edges[0..<lenof edges], literals: literals[0..<32], carries: carries[0..<16], read: read[0..<lenof read], branches: sites[0..<16384], branch_labels: labels[0..<32768], branch_barriers: barriers[0..<16384], parts: parts, layout: initial)
     first: usize = h.o.used[0]
     saved: usize = serial[0]
     record: bool = not p.plan.reference and not p.info.has_assembly and p.machine <> 2

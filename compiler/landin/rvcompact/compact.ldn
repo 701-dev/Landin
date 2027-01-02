@@ -85,9 +85,12 @@ end large
 --  Debug labels and line records can outnumber instructions. Keep
 --  the whole routine together so forward references and back edges
 --  see the same frame state on either side of the old line limit.
+--  A reference routine can exceed a million lines. The compiler runs
+--  one request at a time and run overwrites every active row before use.
+mut expanded_rows: [1572864]line = zeroed
+
 expanded: (source: []u8, target: []mut u8, keep: bool, wide: bool) -> (used: usize) ! syntax.no_room =
-    mut rows: [786432]line = zeroed
-    used = try run(source, target, keep, wide, rows[0..<lenof rows])
+    used = try run(source, target, keep, wide, expanded_rows[0..<lenof expanded_rows])
 end expanded
 
 --  One routine, in disjoint input and output buffers. The caller

@@ -39,7 +39,9 @@ outgoing_area: (c: cortex.context, parts: []mut abi.target_part) -> (area: usize
     end for
 end outgoing_area
 
-firmware_values: usize = 131072
+--  The unoptimized 24,000-increment routine has 144,004 values.
+--  Keep the per-routine tables smaller than the whole unit pool.
+firmware_values: usize = 163840
 
 cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
                   sections: []firmware.item, reachable: []mut usize, nodes: []mut optimization.node, objective: usize,

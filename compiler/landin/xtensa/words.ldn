@@ -377,7 +377,7 @@ public emit_routine: (d: debug.context, item: usize, serial: []mut usize, handle
                       prepared: bool, objective: usize, stats: []mut usize, placed: bool) -> (frame: usize) ! syntax.no_room =
     r := d.h.t.items[item - 1]
     if r.values + r.slots > 4096 then
-        frame = try sized_routine(locals: 32768, results: 131072, offsets: 131072, d: d, item: item, serial: serial, handler: handler, codes: codes, prepared: prepared, objective: objective, stats: stats, placed: placed)
+        frame = try sized_routine(locals: 32768, results: 163840, offsets: 131072, d: d, item: item, serial: serial, handler: handler, codes: codes, prepared: prepared, objective: objective, stats: stats, placed: placed)
     else
         frame = try sized_routine(locals: 4096, results: 4096, offsets: 32768, d: d, item: item, serial: serial, handler: handler, codes: codes, prepared: prepared, objective: objective, stats: stats, placed: placed)
     end if

@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from driver_cases import CONSTANT, FIXTURES
+from driver_cases import CONSTANT, FIXTURES, ROOT
 
 
 def compare(ada, landin):
@@ -12,8 +12,8 @@ def compare(ada, landin):
         results = []
         for exe in (ada, landin):
             with tempfile.TemporaryDirectory() as work:
-                source = FIXTURES / name / ('program.ldn' if name.startswith('negative/') else 'main.ldn')
-                result = subprocess.run([exe, *args, source], cwd=work, capture_output=True, timeout=180)
+                source = FIXTURES / name / 'main.ldn'
+                result = subprocess.run([exe, *args, '--library=' + str(ROOT), source], cwd=work, capture_output=True, timeout=180)
                 if result.returncode != expected or diagnostic not in result.stderr:
                     raise AssertionError((name, args, exe, result.returncode, result.stderr))
                 data = None
@@ -44,7 +44,7 @@ def compare(ada, landin):
         pair('end-to-end/' + name, ['check', '--target=linux-x86-64'], 1, b'L0500')
     pair('positive/fixed-conditional-nested-inactive', ['check', '--target=linux-arm64'],
          1, b'this name is not a compiler-owned fixed value')
-    pair('negative/description-esp-image-missing', ['check', '--target=cortex-m0'],
+    pair('positive/ramtext-esp32c3', ['check', '--target=cortex-m0', '--root=' + str(ROOT)],
          1, b'L0515]: this description is for an esp-rv32imc')
     for target, level in (('cortex-m0', 'armv6-m'), ('rv32', 'rv32imc'),
                           ('xtensa', 'xtensa-esp32'), ('xtensa', 'xtensa-esp32s3')):
