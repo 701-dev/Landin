@@ -131,6 +131,12 @@ def driver_requests():
     """Cases that need the independent frontend and its IR projection."""
     import driver_cases
 
+    from wasm import boundary_sources
+
+    for name, source, _, refusal in boundary_sources():
+        if name.startswith(("params-", "array-", "sparse-")):
+            yield name, "wasm32", "size", source.encode(), int(bool(refusal))
+
     for target, opt, name in (
             ("wasm32", "speed", "flexible-member-trailing-bytes"),
             ("wasm32", "none", "placement-alignment-firmware"),
@@ -199,15 +205,40 @@ def driver_requests():
         yield name, target, opt, driver_cases.source("runtime/" + name), 0
 
 
+def fixture_requests():
+    # Keep module roots and imported declarations intact for the paired driver.
+    import driver_cases
+    import fixture_meta
+
+    for target in ("wasm32", "wasm32-wasi", "wasm32-browser"):
+        names = ["positive/hosted-main-names-its-own-link-symbol"]
+        if target != "wasm32-browser":
+            names.extend(["runtime/r450-review-backend-large-routine",
+                          "runtime/r490-generic-union-alias", "runtime/sparse-direct"])
+        if target == "wasm32":
+            names.extend(["positive/thread-storage-declarations",
+                          "runtime/thread-storage-holds-its-instance"])
+        elif target == "wasm32-wasi":
+            names.append("runtime/derived-parser")
+        for name in names:
+            base = driver_cases.FIXTURES / name
+            args = fixture_meta.read(base).source_arguments(base)
+            yield f"{target}-{base.name}", target, args
+            if base.name == "r450-review-backend-large-routine":
+                yield f"{target}-{base.name}-none", target, ["--optimize=none", "--specialize=off", *args]
+
+
 def compare_driver(out, refine, driver):
     from whole_cases import capture
 
     differences = []
-    for name, target, opt, source, status in driver_requests():
+    requests = [(name, target, [f"--optimize={opt}", "main.ldn"], source, status)
+                for name, target, opt, source, status in driver_requests()]
+    requests.extend((name, target, args, b"", 0) for name, target, args in fixture_requests())
+    for name, target, operands, source, status in requests:
         folder = out / name
         folder.mkdir()
-        args = ["compile", f"--target={target}", f"--library={ROOT}", f"--optimize={opt}",
-                "main.ldn", "-o", "out.wasm"]
+        args = ["compile", f"--target={target}", f"--library={ROOT}", *operands, "-o", "out.wasm"]
         reference = capture(folder, "ada", refine, args, source)
         actual = capture(folder, "landin", driver, args, source)
         if reference["status"] != status or actual != reference:

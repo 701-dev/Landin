@@ -147,7 +147,7 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place, discarded: bool) 
                         p = try sh_argument_snapshot(b, arg, scope, shape)
                     else
                         p = try sh_reach(b, arg, scope)
-                        if current(b) <> 0 and sh_dynamic(w, arg, true) then
+                        if current(b) <> 0 and (sh_dynamic(w, arg, true) or payload_reference(b, arg)) then
                             p = try sh_addressed(b, arg, p, shape)
                         end if
                     end if

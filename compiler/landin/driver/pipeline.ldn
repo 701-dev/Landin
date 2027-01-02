@@ -40,7 +40,7 @@ mut spec_slots: [unit_slots]optimization.slot_state = zeroed
 mut local_slots: [unit_slots]optimization.local_slot = zeroed
 mut agg_slots: [unit_slots]optimization.aggregate_slot = zeroed
 mut agg_roots: [17 * (unit_slots + value_capacity + 32768)]usize = zeroed
-mut images: [262144]checking.value = zeroed
+mut images: [node_capacity]checking.value = zeroed
 
 lower: (host: context, r: request, cfg: modules.request,
         w: checking.table, data: resolution.table, fs: modules.host, description: device) -> (status: i32) ! failure =

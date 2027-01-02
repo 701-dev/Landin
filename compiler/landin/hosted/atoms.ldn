@@ -38,6 +38,9 @@ public rank_atoms: (c: context) -> none =
     mut i: usize = 0
     while i < lenof c.w.declarations do
         c.names.holders[i] = 0
+        if c.w.declarations[i].sort == 1 and c.t.rests[checking.declared(c.w, i + 1) - 1] == lowering.emitted_atom then
+            c.names.holders[i] = 1
+        end if
         inc i
     end while
     i = 0
@@ -48,7 +51,8 @@ public rank_atoms: (c: context) -> none =
     --  The IR includes completed nominal layouts even if their only
     --  consumers are imported signatures or unreachable routines.
     for id in usize(1)..c.w.count[checking.high] do
-        if c.w.rows[id].kind == checking.nominal and c.w.rows[id].progress == 2 then
+        r := c.w.rows[id]
+        if r.kind == checking.nominal and (r.progress == 2 or (r.arity <> 0 and r.fields <> 0)) then
             mark_shape(c, id)
         end if
     end for

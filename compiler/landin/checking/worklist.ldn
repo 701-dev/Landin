@@ -247,8 +247,10 @@ depends_on_error: (w: table, key: usize, arm: usize) -> (yes: bool) =
     index: usize = w.meanings[key - 1].bound
     if index <> 0 then
         decl: usize = declared(w, index)
-        yes = decl == arm
-        if not yes and decl <> 0 and decl < key then
+        --  Before any header has settled, a match binding also has
+        --  no type. Arm zero asks about that first discovery pass.
+        yes = decl <> 0 and (decl == arm or (arm == 0 and w.store.items[decl - 1].kind == syntax.k_match_binding))
+        if not yes and decl <> 0 and decl < key and (arm <> 0 or w.rows[decl].initializer_seen == 0) then
             owner: usize = traversal_owner(w, decl)
             if owner <> 0 then
                 yes = depends_on_error(w, child(w, owner, 1), arm) or depends_on_error(w, child(w, owner, 2), arm)

@@ -6,7 +6,38 @@ import compiler/landin/lowering
 import compiler/landin/modules
 import compiler/landin/optimization
 import compiler/landin/syntax
+import compiler/landin/wasm
 import compiler/landin/wasm_ir
+
+wasm_limit: (h: hosted.context, errors: hosted.output) -> none ! failure =
+    limit := wasm.exceeded()
+    if limit == 0xffffffff then
+        try hosted.append(errors, "error[L0505]: wasm32 data and stacks exceed linear memory or the binary image limit; reduce static storage\n")
+        return
+    end if
+    try hosted.append(errors, "error[L0504]: wasm32 supports at most ")
+    try hosted.decimal(errors, u128(limit))
+    if limit == 100000 then
+        try hosted.append(errors, " data segments. Group nonzero initializers together\n")
+    elsif limit == 65520 then
+        try hosted.append(errors, " entries per branch table. Split the looping routine\n")
+    elsif limit == 7654321 then
+        try hosted.append(errors, " bytes per function. Split the routine or reduce repeated static initializers\n")
+    else
+        if limit == 1000 then
+            try hosted.append(errors, " ABI parameters including any result pointer")
+        else
+            try hosted.append(errors, " locals including parameters and scratch space")
+        end if
+        decl := h.t.items[wasm.limit_item() - 1].declaration
+        if decl <> 0 then
+            try hosted.append(errors, " in `")
+            try hosted.append(errors, hosted.word(h, h.w.declarations[decl - 1].name))
+            try hosted.append(errors, "`")
+        end if
+        try hosted.append(errors, if limit == 1000 then ". Group arguments in a struct\n" else ". Split the routine\n" end if)
+    end if
+end wasm_limit
 
 emit_wasm: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
             options: optimization.pipeline_options, instances: []optimization.specialization,
@@ -25,6 +56,10 @@ emit_wasm: (host: context, assembly_bytes: []mut u8, r: request, w: checking.tab
     hosted.rank_atoms(h)
     wasm_ir.emit(h, roots, modules.same(r.plan.target, "wasm32-wasi"), modules.same(r.plan.target, "wasm32-browser"), mem.spare_bytes(work)) else (reason)
         fail syntax.no_room when reason == syntax.no_room
+        if reason == wasm_ir.exceeded then
+            try wasm_limit(h, host.errors)
+            fail refused
+        end if
         fail invalid
     end
     e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: options.objective,

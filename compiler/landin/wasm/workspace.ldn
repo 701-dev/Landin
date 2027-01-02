@@ -1,7 +1,7 @@
 mut space_codes: [5]usize = zeroed
 mut space_items: [32768]item = zeroed
 mut space_evidence: [32768]usize = zeroed
-mut space_layout: [5]usize = zeroed
+mut space_layout: [6]usize = zeroed
 mut space_signatures: [32768]signature = zeroed
 mut space_parts: [524288]usize = zeroed
 mut space_keys: [32768]usize = zeroed
@@ -46,10 +46,15 @@ public translate: (source: reader, output: buffer, scratch: []mut u8) -> none ! 
     buf_key: buffer = (bytes: scratch[91226112..<92274688], used: cursors[9..<10])
     buf_section: buffer = (bytes: scratch[92274688..<125829120], used: cursors[10..<11])
     output.used[0] = 0
-    c: context = (input: source, wasi: wasi, browser: browser, entry: entry, handler: handler, codes: space_codes[0..<5], items: space_items[0..<n_items], evidence: space_evidence[0..<n_evidence], layout: space_layout[0..<5], signatures: space_signatures[0..<n_signatures], parts: space_parts[0..<524288], keys: space_keys[0..<32768], types: buf_types, imports: buf_imports, declarations: buf_declarations, data: buf_data, repeats: buf_repeats, copies: buf_copies, payload: buf_payload, code: buf_code, b: buf_b, key: buf_key, section: buf_section, binary: output, import_count: 0, definitions: 0, exposed: 0, exit_index: 0, prepare_index: 0, switch_index: 0, slots: space_slots[0..<131072], params: space_params[0..<1001], blocks: space_blocks[0..<131072], order: space_order[0..<524288], values: space_values[0..<524288], ranks: space_ranks[0..<524288], bases: space_bases[0..<4], free: space_free[0..<200000], facts: space_facts[0..<4194304], fp: 0, id: 0)
+    c: context = (input: source, wasi: wasi, browser: browser, entry: entry, handler: handler, codes: space_codes[0..<5], items: space_items[0..<n_items], evidence: space_evidence[0..<n_evidence], layout: space_layout[0..<lenof space_layout], signatures: space_signatures[0..<n_signatures], parts: space_parts[0..<524288], keys: space_keys[0..<32768], types: buf_types, imports: buf_imports, declarations: buf_declarations, data: buf_data, repeats: buf_repeats, copies: buf_copies, payload: buf_payload, code: buf_code, b: buf_b, key: buf_key, section: buf_section, binary: output, import_count: 0, definitions: 0, exposed: 0, exit_index: 0, prepare_index: 0, switch_index: 0, slots: space_slots[0..<131072], params: space_params[0..<1001], blocks: space_blocks[0..<131072], order: space_order[0..<524288], values: space_values[0..<524288], ranks: space_ranks[0..<524288], bases: space_bases[0..<4], free: space_free[0..<200000], facts: space_facts[0..<4194304], fp: 0, id: 0)
     try emit(c)
 end translate
 
 public exceeded: () -> (limit: usize) =
     limit = space_layout[4]
 end exceeded
+
+--  The signature or body being written when a decoder bound failed.
+public limit_item: () -> (id: usize) =
+    id = space_layout[5]
+end limit_item
