@@ -25,7 +25,11 @@ public instance: type = struct
     inferred: usize
     incomplete: bool
     deducing: bool
+    next_instance: usize
     first_call: usize
+    indexed: bool
+    ranked: usize
+    specialized: bool
     discovery: usize
     settled: usize
     blocked: usize
@@ -55,6 +59,8 @@ public selection: type = struct
     dynamic: usize
     erased: usize
     next_call: usize
+    bucket: usize
+    next_site: usize
     related: usize
     propagate: usize
     pending: usize
@@ -197,6 +203,18 @@ same_actual_type: (w: table, left: usize, right: usize) -> (same: bool) =
         same = agrees(w, left, right)
     end if
 end same_actual_type
+
+--  A declared record or distinct type compares by identity. Its row
+--  is outside the saved body of a routine. Keep applications starting
+--  with that type together, and still compare the complete tuple.
+--  Structural types (including multiple results) use the general search.
+nominal_key: (w: table, env: instance) -> (key: usize) =
+    key = 0
+    return when env.arity == 0
+    id := w.cells[env.actuals].id
+    return when id == 0 or id > w.count[nodes] or w.rows[id].kind <> nominal
+    if w.store.items[id - 1].kind == syntax.k_type_declaration then key = id end if
+end nominal_key
 
 same_tuple: (w: table, a: usize, b: usize, n: usize) -> (same: bool) =
     same = false
@@ -404,16 +422,18 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
         end if
         return
     end if
-    i = w.count[nodes] + 1
-    while i <= w.count[high] do
+    tag := nominal_key(w, env)
+    i = if tag == 0 then w.count[nodes] + 1 else w.rows[tag].first_application end if
+    while i <> 0 and i <= w.count[high] do
         prior: row = w.rows[i]
         if prior.kind == nominal and prior.progress <> 3 and prior.owner == index and same_tuple(w, prior.actuals, env.actuals, env.arity) then
             id = i
             return
         end if
-        inc i
+        i = if tag == 0 then i + 1 else prior.next_application end if
     end while
     mut r: row = zeroed
+    if tag <> 0 then r.next_application = w.rows[tag].first_application end if
     r.destination = key
     r.kind = nominal
     r.owner = index
@@ -423,6 +443,7 @@ applied_type: (w: table, outer: instance, key: usize) -> (id: usize) ! syntax.no
     r.arity = env.arity
     r.fields = try reserve(w, w.store.items[body - 1].slots)
     id = try persist(w, r)
+    if tag <> 0 then w.rows[tag].first_application = id end if
     if w.count[registered] <> 0 then
         try type_constraints(w, r, key)
     end if

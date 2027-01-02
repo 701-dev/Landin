@@ -278,14 +278,19 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
             return
         end if
     end if
-    i = 1
-    while i <= w.count[jobs] do
+    if env.arity == 0 then
+        job = w.rows[env.routine].ordinary_job
+        return when job <> 0
+    end if
+    tag := nominal_key(w, env)
+    i = if tag == 0 then usize(1) else w.rows[tag].first_instance end if
+    while env.arity <> 0 and i <> 0 and i <= w.count[jobs] do
         prior: instance = w.work[i]
         if prior.routine == env.routine and same_tuple(w, prior.actuals, env.actuals, env.arity) then
             job = i
             return
         end if
-        inc i
+        i = if tag == 0 then i + 1 else prior.next_instance end if
     end while
     i = w.count[active_view]
     while i <> 0 do
@@ -311,8 +316,13 @@ enqueue: (w: table, env: instance, site: usize) -> (job: usize) ! syntax.no_room
     if faults <> 0 and w.store.items[faults - 1].kind == syntax.k_inferred_error_set then
         task.inferred = 1
     end if
+    if tag <> 0 then
+        task.next_instance = w.rows[tag].first_instance
+        w.rows[tag].first_instance = job
+    end if
     w.work[job] = task
     w.count[jobs] = job
+    if task.arity == 0 then w.rows[task.routine].ordinary_job = job end if
     before: usize = w.count[0]
     i = 0
     while i < env.arity do

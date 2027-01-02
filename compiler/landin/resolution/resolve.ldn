@@ -294,6 +294,7 @@ public project_names: (store: syntax.forest, names: scanning.table, data: table,
     assembler_id: usize = try scanning.intern(names, "assembler")
     linker_id: usize = try scanning.intern(names, "linker")
     w: walk = (bytes: bytes, names: names, store: store, data: data, g: g, options: options, used: used[0..<1], compiler_id: compiler_id, assembler_id: assembler_id, linker_id: linker_id)
+    for i in usize(0)..<lenof data.declarations do data.declarations[i].bucket = 0 end for
     root: usize = try open_scope(w, 0, program)
     mut progress: modules.counts = g.used[0]
     progress.stage = 2

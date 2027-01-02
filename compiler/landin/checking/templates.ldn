@@ -2,16 +2,31 @@ import compiler/landin/syntax
 import compiler/landin/modules
 
 unique_fields: (w: table, body: usize) -> none ! syntax.no_room =
-    for i in usize(1)..w.store.items[body - 1].slots do
+    --  The fields themselves supply one bucket each. Preserve the
+    --  first occurrence for every later duplicate's related location.
+    count := w.store.items[body - 1].slots
+    for i in usize(1)..count do
         field := child(w, body, i)
-        for j in usize(1)..<i do
-            prior := child(w, body, j)
-            if w.store.items[field - 1].name <> 0 and w.store.items[field - 1].name == w.store.items[prior - 1].name then
-                try report(w, 309, field, prior, true, true)
-                break
-            end if
-        end for
+        w.rows[field].field_head = 0
+        w.rows[field].field_position = i
     end for
+    for i in usize(1)..count do
+        field := child(w, body, i)
+        name := w.store.items[field - 1].name
+        continue when name == 0
+        slot := child(w, body, 1 + name % count)
+        mut prior := w.rows[slot].field_head
+        while prior <> 0 and w.store.items[prior - 1].name <> name do
+            prior = w.rows[prior].field_next
+        end while
+        if prior <> 0 then
+            try report(w, 309, field, prior, true, true)
+        else
+            w.rows[field].field_next = w.rows[slot].field_head
+            w.rows[slot].field_head = field
+        end if
+    end for
+    w.rows[body].indexed_fields = true
 end unique_fields
 
 --  Prove only the C layout faults independent of the actual tuple.

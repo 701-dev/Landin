@@ -22,6 +22,17 @@ public row: type = struct
     fields: usize
     atom_source: usize
     initializer_seen: usize
+    field_head: usize
+    field_position: usize
+    field_next: usize
+    fact_head: usize
+    borrowed: usize
+    field_loans: usize
+    ordinary_job: usize
+    first_application: usize
+    next_application: usize
+    first_instance: usize
+    indexed_fields: bool
     --  Ordinary body or declaration-only inferred call, by syntax node.
     discovery_job: usize
     source: usize
@@ -128,11 +139,10 @@ public node: (w: table, key: usize) -> (item: syntax.node) =
 end node
 
 public child: (w: table, key: usize, position: usize) -> (part: usize) =
-    item: syntax.node = node(w, key)
-    t: syntax.tree = w.store.trees[w.rows[key].source - 1]
-    part = w.store.edges[t.links_at + item.link + position - 1]
+    source := w.rows[key].source
+    part = w.store.edges[w.store.trees[source - 1].links_at + w.store.items[key - 1].link + position - 1]
     if part <> 0 then
-        part = part + t.start
+        part = part + w.store.trees[source - 1].start
     end if
 end child
 

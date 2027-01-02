@@ -3,6 +3,30 @@ import compiler/landin/syntax
 call_signature: (w: table, call: usize) -> (routine: usize) =
     routine = 0
     head := child(w, call, 1)
+    --  During expression checking the call graph is still open. Once
+    --  closed, follow only the two buckets, in selection order.
+    caller := w.count[active_view]
+    if w.work[0].indexed and w.count[calls] > 0 then
+        mut best: usize = 0
+        sites: [2]usize = [call, head]
+        for site in sites do
+            mut at := w.selections[call_bucket(w, caller, site)].bucket
+            while at <> 0 and (best == 0 or at < best) do
+                edge := w.selections[at]
+                if edge.caller == caller and edge.site == site then
+                    if site == call and edge.target <> 0 then
+                        routine = w.work[edge.target].routine
+                        best = at
+                    elsif site == head and edge.entry <> 0 then
+                        routine = edge.related
+                        best = at
+                    end if
+                end if
+                at = edge.next_site
+            end while
+        end for
+        return
+    end if
     mut i: usize = 1
     while i <= w.count[calls] do
         s: selection = w.selections[i]
