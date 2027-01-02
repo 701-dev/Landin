@@ -59,7 +59,7 @@ end atom_origin
 waits_for_error: (w: table, job: usize, key: usize, initial: bool) -> (waits: bool) =
     waits = initial and depends_on_error(w, key, 0)
     return when waits
-    mut i: usize = w.work[job].first_call
+    mut i: usize = w.job_indexes[job].first_call
     while i <> 0 do
         s: selection = w.selections[i]
         local: usize = w.store.items[s.site - 1].recovery
@@ -157,8 +157,10 @@ discover_instance: (w: table, job: usize, deduction: usize, prior: usize) -> (la
         inc n
     end while
     inc last
-    task.discovery = last
-    w.work[job] = task
+    --  Recursive provider discovery may have filled the reverse
+    --  index in this job's row since the task was read.
+    w.work[job].discovery = last
+    w.job_indexes[last].ranked = job
     n = 0
     while deduction <> 0 and n < task.arity do
         id: usize = w.cells[task.actuals + n].id
@@ -182,14 +184,15 @@ check_context: usize = 3
 
 discover_construction: (w: table, job: usize, value: usize, prior: usize) -> (last: usize) =
     last = prior
-    mut n: usize = 1
-    while n <= w.count[calls] do
+    return when w.count[calls] == 0
+    mut n := w.call_heads[call_bucket(w, job, value)]
+    while n <> 0 do
         edge: selection = w.selections[n]
         if edge.caller == job and edge.site == value and edge.evidence <> 0 then
             last = discover_providers(w, edge.evidence, last)
             return
         end if
-        inc n
+        n = edge.next_site
     end while
 end discover_construction
 
@@ -263,7 +266,7 @@ discover_calls: (w: table, job: usize, key: usize, mode: usize, prior: usize) ->
             last = discover_instance(w, w.rows[key].discovery_job, 0, last)
             return when mode == deduce_actual
         end if
-        i = w.work[job].first_call
+        i = w.job_indexes[job].first_call
         while i <> 0 do
             mut s: selection = w.selections[i]
             if s.site == key and s.deduction <> 0 and s.resolved == 0 and not waits_for_error(w, job, key, false) then
@@ -357,10 +360,7 @@ discover_contexts: (w: table, first: usize, limit: usize, prior: usize) -> (last
     last = prior
     mut position: usize = first
     while position <= last and (limit == 0 or position <= limit) do
-        mut i: usize = 1
-        while i <= w.count[jobs] and w.work[i].discovery <> position do
-            inc i
-        end while
+        i := w.job_indexes[position].ranked
         last = discover_calls(w, i, child(w, w.work[i].routine, 3), check_context, last)
         inc position
     end while
@@ -404,10 +404,7 @@ discover_order: (w: table, body_frontier: usize) -> none =
         --  Deferred arms of specialized bodies follow instance order.
         mut position: usize = 1
         while position <= prior do
-            job = 1
-            while job <= w.count[jobs] and w.work[job].discovery <> position do
-                inc job
-            end while
+            job = w.job_indexes[position].ranked
             last = discover_calls(w, job, child(w, w.work[job].routine, 3), search_calls, last)
             inc position
         end while

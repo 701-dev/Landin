@@ -34,7 +34,7 @@ reference: type = struct
     target: usize
     section: []u8
 end reference
-mut links: [65536]reference = [of (file: "", source: "", first: 0, limit: 0, holder: "", target: 0, section: "")]
+mut links: []mut reference = []
 mut references: usize = 0
 
 --  Report these together with the same compilation's warnings, in
@@ -46,7 +46,7 @@ public issue: type = struct
     holder: []u8
     problem: []u8
 end issue
-mut issues: [8192]issue = [of (source: 0, first: 0, limit: 0, holder: "", problem: "")]
+mut issues: []mut issue = []
 mut faults_found: usize = 0
 
 public report: (o: hosted.output, snap: sources.snapshot, each: issue) -> none ! syntax.no_room =

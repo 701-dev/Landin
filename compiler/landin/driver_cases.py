@@ -480,10 +480,53 @@ end use
         yield 'emission-' + name, args, source('runtime/' + name), 0
 
 
+def recursive_field_cases(base):
+    # Measuring node can intern cell(node) before node's layout is complete.
+    cell = """cell: type (item: type) = struct
+    count: u8
+    items: [2]u8
+end cell
+
+"""
+    value = '(count: 40, items: [2, 0])'
+    for shape, field, setup, initial, argument in (
+            ('direct', 'cell(node)', '', value, 'n.next'),
+            ('pointer', 'ptr cell(node)', f'    c: cell(node) = {value}\n', 'addr c', 'n.next.val'),
+            ('nested', 'branch', '', f'(leaf: {value})', 'n.next.leaf'),
+            ('generic', 'cell(node)', '', value, 'n.next')):
+        node = f"""node: type = struct
+    next: {field}
+    weight: u8
+end node
+
+"""
+        if shape == 'nested':
+            node += """branch: type = struct
+    leaf: cell(node)
+end branch
+
+"""
+        formal = 't: type, value: cell(t)' if shape == 'generic' else 'value: cell(node)'
+        body = f"""total: ({formal}) -> (result: u8) =
+    result = value.count + value.items[0]
+end total
+
+public main: () -> (code: i32) =
+{setup}    n: node = (next: {initial}, weight: 1)
+    code = i32(total({argument}))
+end main
+"""
+        for order, types in (('cell-first', cell + node), ('node-first', node + cell)):
+            for command, status in (('check', 0), ('run', 42)):
+                name = f'recursive-field-{shape}-{order}-{command}'
+                yield name, [command, *base, 'main.ldn'], (types + body).encode(), status
+
+
 def cases(library_root=ROOT):
     simple = source(CONSTANT)
     trap_status = 128 + (signal.SIGTRAP if platform.machine() in ('aarch64', 'arm64') else signal.SIGILL)
     base = ['--library=' + str(library_root), '--link=libc']
+    yield from recursive_field_cases(base)
     asm = ['compile', *base, '--emit=asm', 'main.ldn', '-o', 'out.s']
     reports = ['--build-report=build.json', '--stack-report=stack.json', '--stage-report=stage.json']
     for name, args in (

@@ -26,7 +26,8 @@ initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
     return when root == 0 or module_place(w, root)
     k: usize = w.store.items[root - 1].kind
     return when k <> syntax.k_named_return and k <> syntax.k_binding
-    mut i: usize = state
+    index_state(w, state)
+    mut i := w.indexes[root].fact_head
     mut count: u64 = 0
     while i > 1 do
         f: fact = w.facts[i]
@@ -36,7 +37,7 @@ initialized: (w: table, state: usize, part: usize, id: usize) -> (yes: bool) =
                 inc count
             end if
         end if
-        i = f.next
+        i = f.previous
     end while
     --  Only a write of the element itself establishes the whole
     --  element. Its fields may still be read individually.
@@ -88,6 +89,7 @@ end assignment_index
 consumed: (w: table, state: usize, part: usize) -> (site: usize) =
     mut i: usize = state
     site = 0
+    return when not contains_tag(w, state, spent)
     mut path: usize = part
     root: usize = place_root(w, part)
     if root <> 0 and w.rows[root].sink_subject <> 0 then
@@ -209,6 +211,7 @@ read_place: (w: table, e: edge, part: usize) -> none ! syntax.no_room =
         end if
     end if
     mut i: usize = e.state
+    if not contains_tag(w, e.state, invalidated) then i = 0 end if
     while i > 1 do
         f: fact = w.facts[i]
         if f.tag == invalidated then
@@ -243,11 +246,12 @@ note_store: (w: table, state: usize, part: usize) -> (set: usize) ! syntax.no_ro
     return when root == 0 or w.store.items[root - 1].kind == syntax.k_parameter
     id := w.rows[path].typed
     return when w.rows[id].kind <> nominal or not carries(w, id, false, 0)
-    mut i := state
+    index_state(w, state)
+    mut i := w.indexes[root].fact_head
     while i > 1 do
         f := w.facts[i]
         return when f.tag == self_store and f.place == root and covers_path(w, f.source, path)
-        i = f.next
+        i = f.previous
     end while
     set = try push_fact(w, state, self_store, root, path, 0)
 end note_store
@@ -259,7 +263,8 @@ field_source: (w: table, state: usize, root: usize, key: usize) -> (path: usize)
     path = root
     return when w.store.items[root - 1].kind == syntax.k_parameter
     path = key
-    mut i := state
+    index_state(w, state)
+    mut i := w.indexes[root].fact_head
     while i > 1 do
         f := w.facts[i]
         if f.tag == self_store and f.place == root and covers_path(w, f.source, path) then
@@ -269,7 +274,7 @@ field_source: (w: table, state: usize, root: usize, key: usize) -> (path: usize)
                 return
             end if
         end if
-        i = f.next
+        i = f.previous
     end while
 end field_source
 
@@ -280,6 +285,12 @@ lock_place: (w: table, e: edge, part: usize, call: usize, formal: usize, sink_mo
     return when state == 0
     first := w.facts[0].next + 1
     mut i: usize = state
+    if not contains_tag(w, state, payload_read) and not contains_tag(w, state, walked_loan) then
+        slot := loan_bucket(w, part)
+        if not contains_tag(w, state, loan_ref) or (slot <> 0 and w.facts[state].general == 0 and w.indexes[slot].field_loans == 0) then
+            i = 0
+        end if
+    end if
     while i > 1 do
         f: fact = w.facts[i]
         if (f.tag == loan_ref or f.tag == payload_read) and overlaps(w, loan_path(w, f.source), loan_path(w, part)) and f.place <> place_root(w, part) then

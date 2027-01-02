@@ -250,6 +250,8 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
     i = 1
     while i <= lenof w.declarations do
         t.symbols[i - 1] = 0
+        t.aliases[i - 1] = 0
+        t.variant_aliases[i - 1] = zeroed
         omitted := t.locals[i - 1] == 0
         t.locals[i - 1] = 0
         sort: usize = w.declarations[i - 1].sort
@@ -265,11 +267,8 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
     --  inside deferred arms. Reserve their symbols in that order.
     mut position: usize = 1
     while position <= w.count[checking.jobs] do
-        i = 1
-        while i <= w.count[checking.jobs] and w.work[i].discovery <> position do
-            inc i
-        end while
-        if i > w.count[checking.jobs] then
+        i = w.job_indexes[position].ranked
+        if i == 0 then
             break
         end if
         try instance_tree(w, t, i)
@@ -315,6 +314,17 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
         inc i
     end while
     try inst_tables(w, t)
+    --  Reachability is complete. Reuse its job marks for the first
+    --  unbound item of each job, preserving inst_target's search order.
+    --  No liveness query may follow this point. Slot zero stays reserved
+    --  for the pending list.
+    for j in usize(1)..w.count[checking.jobs] do t.live_jobs[j] = 0 end for
+    for j in usize(0)..<t.used[entries] do
+        r := t.items[j]
+        if r.job <> 0 and r.bound_to == 0 and r.via == 0 and t.live_jobs[r.job] == 0 then
+            t.live_jobs[r.job] = j + 1
+        end if
+    end for
     try scan_live(w, t, false)
     if w.count[0] == 0 then try checking.handler_contract(w) end if
     fail unsupported when w.count[0] <> 0
@@ -345,14 +355,18 @@ public build_with_entry: (w: checking.table, t: table, entry: []u8) -> none ! sy
             try inst_through(b)
         elsif row.foreign == 0 then
             try inst_begin(w, t, row.job)
-            mut j: usize = 0
-            while j < lenof w.declarations do
-                t.locals[j] = 0
-                t.aliases[j] = 0
-                empty_alias: variant_alias = zeroed
-                t.variant_aliases[j] = empty_alias
-                inc j
-            end while
+            --  Declaration IDs are program-wide. Only instances of a
+            --  template reuse the same local IDs in another body.
+            task := w.work[row.job]
+            if task.arity <> 0 then
+                for j in task.first..task.routine do
+                    decl := w.meanings[j - 1].declared
+                    continue when decl == 0
+                    t.locals[decl - 1] = 0
+                    t.aliases[decl - 1] = 0
+                    t.variant_aliases[decl - 1] = zeroed
+                end for
+            end if
             mut key: usize = w.work[row.job].routine
             if key == 0 then
                 key = checking.declared(w, row.declaration)
@@ -419,8 +433,8 @@ end recovery_arm
 --  settles their arms. Visit those sites in discovery order. Specialized
 --  bodies use the order of selections in their completed instance view.
 instance_recoveries: (w: checking.table, t: table, job: usize) -> none ! syntax.no_room | unsupported =
-    mut i: usize = 1
-    while i <= w.count[checking.calls] do
+    mut i := w.job_indexes[job].first_call
+    while i <> 0 do
         edge: checking.selection = w.selections[i]
         if edge.caller == job then
             arm: usize = recovery_arm(w, edge)
@@ -428,15 +442,15 @@ instance_recoveries: (w: checking.table, t: table, job: usize) -> none ! syntax.
                 try instance_calls(w, t, job, arm, true)
             end if
         end if
-        inc i
+        i = w.selections[i].next_call
     end while
 end instance_recoveries
 
 instance_recovery: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
     yes = false
     site: syntax.node = w.store.items[key - 1]
-    mut i: usize = 1
-    while i <= w.count[checking.calls] do
+    mut i := w.job_indexes[job].first_call
+    while i <> 0 do
         edge: checking.selection = w.selections[i]
         if edge.caller == job then
             arm: usize = recovery_arm(w, edge)
@@ -448,13 +462,14 @@ instance_recovery: (w: checking.table, job: usize, key: usize) -> (yes: bool) =
                 end if
             end if
         end if
-        inc i
+        i = w.selections[i].next_call
     end while
 end instance_recovery
 
 instance_calls: (w: checking.table, t: table, job: usize, region: usize, recovered: bool) -> none ! syntax.no_room | unsupported =
-    mut i: usize = 1
-    while i <= w.count[checking.calls] do
+    return when not w.job_indexes[job].specialized
+    mut i := w.job_indexes[job].first_call
+    while i <> 0 do
         edge: checking.selection = w.selections[i]
         direct: bool = edge.target <> 0 and w.work[edge.target].arity <> 0
         evidence: bool = edge.evidence <> 0 and edge.dynamic == 0
@@ -471,7 +486,7 @@ instance_calls: (w: checking.table, t: table, job: usize, region: usize, recover
                 end if
             end if
         end if
-        inc i
+        i = w.selections[i].next_call
     end while
 end instance_calls
 

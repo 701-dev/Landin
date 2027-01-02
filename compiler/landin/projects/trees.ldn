@@ -64,7 +64,7 @@ before: (folded: bool, a: file_sum, b: file_sum) -> (yes: bool) =
     else yes = cmp.compare(a.path, b.path) == cmp.less end if
 end before
 
-mut sums: [20000]file_sum = [of (path: "", sum: "", folded: "")]
+mut sums: []mut file_sum = []
 mut entries: usize = 0
 mut total: usize = 0
 mut leaves: usize = 0

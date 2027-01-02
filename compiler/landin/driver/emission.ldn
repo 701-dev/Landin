@@ -23,13 +23,13 @@ import core/text/scanning
 
 --  Full debug assembly can exceed 16 MiB. A unit's output belongs
 --  to the request, off the stack and outside the static image.
-output_capacity: usize = 67108864
+output_capacity: usize = 134217728
 
 symbol_storage: type = struct
     scratch: [131072]u8
     used: [2]usize
     symbols: [item_capacity]hosted.symbol
-    holders: [32768]usize
+    holders: [name_capacity]usize
     tried: [row_capacity]usize
 end symbol_storage
 
@@ -48,12 +48,15 @@ end symbols_for
 --  A check has the verified, unoptimized unit. It needs the same entry
 --  and link identities as emission, without running any backend passes.
 check_link: (host: context, r: request, w: checking.table, t: lowering.table) -> none ! failure =
-    mut storage: symbol_storage = zeroed
+    pool := mem.allocate(host.memory, sizeof symbol_storage, alignof symbol_storage) else begin fail syntax.no_room end
+    defer mem.release(host.memory, pool, sizeof symbol_storage)
+    storage: ptr mut symbol_storage = ptr(usize(pool))
+    storage.val.used = zeroed
     --  Static refusals are composed before any checking warnings.
     mut message := mem.empty_storage(item: u8)
     mem.reserve_storage(message, host.memory, lenof host.errors.bytes) else begin fail syntax.no_room end
     defer mem.release_storage(message, host.memory)
-    c := try symbols_for(w, t, storage, mem.spare_bytes(message))
+    c := try symbols_for(w, t, storage.val, mem.spare_bytes(message))
     _ = try verify_entry(c, r, host.errors)
     try static_imports(c, r, host.errors)
 end check_link
@@ -78,6 +81,27 @@ verify_entry: (c: hosted.context, r: request, errors: hosted.output) -> (roots: 
     end for
 end verify_entry
 
+--  Debug frame locations are produced by allocation only for -g.
+--  Clear the per-instruction flags only over the emitted unit.
+emission_marks: type = struct
+    homes: [ir_slots]frames.location
+    layouts: [item_capacity]frames.frame
+    trapped: [unit_values]bool
+    pooled: [unit_values]bool
+    --  Table producers publish counts, byte sinks publish lengths.
+    --  Leave every unused page of their destination untouched.
+    work: [item_capacity]hosted.datum
+    records: [1048576]u8
+    rows: [item_capacity]build_reports.routine
+    types: [item_capacity]build_reports.layout
+end emission_marks
+
+report_buffers: type = struct
+    side: [1048576]u8
+    stack: [1048576]u8
+    stage: [262144]u8
+end report_buffers
+
 emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
        units: []modules.unit, nodes: []mut optimization.node, scopes: []resolution.scope,
        options: optimization.pipeline_options, instances: []optimization.specialization,
@@ -87,20 +111,26 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
     symbols_on := r.plan.debug
     mut sizes: [item_capacity]usize = zeroed
     mut depths: [item_capacity]usize = zeroed
-    mut storage: symbol_storage = zeroed
-    c := try symbols_for(w, t, storage, assembly_bytes)
+    pool := mem.allocate(host.memory, sizeof symbol_storage, alignof symbol_storage) else begin fail syntax.no_room end
+    defer mem.release(host.memory, pool, sizeof symbol_storage)
+    storage: ptr mut symbol_storage = ptr(usize(pool))
+    storage.val.used = zeroed
+    c := try symbols_for(w, t, storage.val, assembly_bytes)
     temp := c.names.scratch
-    mut work: [item_capacity]hosted.datum = zeroed
     roots := try verify_entry(c, r, host.errors)
     if not modules.same(r.mode, "check") then try static_imports(c, r, host.errors) end if
     mut stack: bool = false
-    mut homes: [unit_slots]frames.location = zeroed
-    mut layouts: [item_capacity]frames.frame = zeroed
-    mut trapped: [unit_values]bool = zeroed
-    mut pooled: [unit_values]bool = zeroed
+    marks := mem.allocate(host.memory, sizeof emission_marks, alignof emission_marks) else begin fail syntax.no_room end
+    defer mem.release(host.memory, marks, sizeof emission_marks)
+    scratch: ptr mut emission_marks = ptr(usize(marks))
+    pooled := scratch.val.pooled[0..<t.used[3]]
+    for i in usize(0)..<lenof pooled do pooled[i] = false end for
     mut d: debug.context = debug.disabled(c)
     if symbols_on then
-        d = (h: c, homes: homes[0..<lenof homes], layouts: layouts[0..<item_capacity], gaps: [], trapped: trapped[0..<lenof trapped], scopes: scopes, stack: false)
+        for i in usize(0)..<t.used[3] do scratch.val.trapped[i] = false end for
+        for i in usize(0)..<t.used[0] do scratch.val.layouts[i] = zeroed end for
+        for i in usize(0)..<t.used[1] do scratch.val.homes[i] = zeroed end for
+        d = (h: c, homes: scratch.val.homes[0..<t.used[1]], layouts: scratch.val.layouts[0..<t.used[0]], gaps: [], trapped: scratch.val.trapped[0..<t.used[3]], scopes: scopes, stack: false)
     end if
     if c.arm then
         levels: [4][]u8 = ["armv8-a", "armv8.1-a", "armv8-a+crypto", "armv8-a+crypto+sha3"]
@@ -123,11 +153,11 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
     end if
     hosted.rank_atoms(c)
     mut strings: [8192]trap_sites.span = zeroed
-    mut records: [1048576]u8 = zeroed
+    records := scratch.val.records[0..<lenof scratch.val.records]
     mut markers: [2]usize = [5, 0]
     handler: usize = roots.handler
     mut codes: [5]usize = zeroed
-    mut bases: [257]usize = zeroed
+    mut bases: [source_capacity]usize = zeroed
     if handler <> 0 then
         try trap_sites.prepare_handler(c, handler, codes, bases)
     end if
@@ -135,10 +165,10 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
         handler: handler, codes: codes[0..<5], bases: bases[0..<lenof w.slots],
         units: units, strings: strings[0..<lenof strings], count: markers[0..<1],
         bytes: (bytes: records[0..<lenof records], used: markers[1..<2]))
-    mut rows: [item_capacity]build_reports.routine = zeroed
+    rows := scratch.val.rows[0..<lenof scratch.val.rows]
     mut recorded: [1]usize = zeroed
     limit: usize = if lenof r.build == 0 then 0 else lenof rows end if
-    try allocate(w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded, reports)
+    try allocate(host, w, t, nodes, objective, symbols_on, d, cpu, pooled, sizes, depths, rows[0..<limit], recorded, reports)
     prepares := routines.prepares(c)
     if roots.handler <> 0 and prepares then
         temp.used[0] = 0
@@ -158,7 +188,8 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
     if not c.arm then
         stack = try routines.support_reporting(c, symbols_on, objective, pooled[0..<lenof pooled], reports)
     end if
-    thread := hosted.append_data(c, work[0..<item_capacity]) else (reason)
+    work := scratch.val.work[0..<lenof scratch.val.work]
+    thread := hosted.append_data(c, work) else (reason)
         fail syntax.no_room when reason == syntax.no_room
         fail invalid
     end
@@ -182,7 +213,7 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
     if not modules.same(r.plan.target, "darwin-arm64") then
         try hosted.append(c.o, "\t.file \"landin\"\n")
     end if
-    mut types: [item_capacity]build_reports.layout = zeroed
+    types := scratch.val.types[0..<lenof scratch.val.types]
     mut offsets: [4096]u64 = zeroed
     mut m: usize = 0
     if lenof r.build > 0 then m = try machine_counts.layouts(w, types, offsets) end if
@@ -207,9 +238,12 @@ end debug_sections
 
 publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
           sizes: []usize, depths: []usize, e: build_reports.evidence) -> (status: i32) ! failure =
+    region := mem.allocate(host.memory, sizeof report_buffers, alignof report_buffers) else begin fail syntax.no_room end
+    defer mem.release(host.memory, region, sizeof report_buffers)
+    buffers: ptr mut report_buffers = ptr(usize(region))
     w := c.w
-    mut logical: [257][]u8 = [257 of ""]
-    mut cache: [257]build_reports.digest = zeroed
+    mut logical: [source_capacity][]u8 = [of ""]
+    mut cache: [source_capacity]build_reports.digest = zeroed
     for i in usize(0)..<lenof w.slots do
         key := units[w.owners[i].owner - 1].logical
         logical[i] = scanning.spelling(w.names, key) else ""
@@ -223,18 +257,18 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
         plan.directories = (bytes: bytes, items: inputs.directories[0..<inputs.paths])
         plan.libraries = (bytes: bytes, items: inputs.libraries[0..<inputs.count])
     end if
-    mut side: [1048576]u8 = zeroed
+    side := buffers.val.side[0..<lenof buffers.val.side]
     mut path: [8192]u8 = zeroed
     mut scratch: [8192]u8 = zeroed
     mut used: [5]usize = zeroed
-    mut stack: [1048576]u8 = zeroed
+    stack := buffers.val.stack[0..<lenof buffers.val.stack]
     mut report_storage := mem.empty_storage(item: u8)
     if lenof r.build <> 0 then
         (mem.reserve_storage(report_storage, host.memory, 4194304) else begin fail syntax.no_room end)
     end if
     defer mem.release_storage(report_storage, host.memory)
     build := mem.spare_bytes(report_storage)
-    mut stage: [262144]u8 = zeroed
+    stage := buffers.val.stage[0..<lenof buffers.val.stage]
     doc: hosted.output = (bytes: side[0..<lenof side], used: used[0..<1])
     name: hosted.output = (bytes: path[0..<8192], used: used[1..<2])
     f: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,

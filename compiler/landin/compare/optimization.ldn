@@ -146,7 +146,7 @@ show_transport: (w: checking.table, old: lowering.table, seen: []mut usize, queu
     mut assembly: [1024]lowering.ops_operand = zeroed
     mut used: [32]usize = zeroed
     mut carriers: [6145]usize = zeroed
-    t: lowering.table = (sites: old.sites, bindings: old.bindings, carriers: carriers[0..<6145], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], assembly_parts: assembly[0..<1024], used: used[0..<32], text_work: old.text_work, images: old.images, descriptors: old.descriptors, symbols: old.symbols, variant_aliases: old.variant_aliases, aliases: old.aliases, locals: old.locals, rests: old.rests, paths: old.paths, cleanups: old.cleanups, witnesses: old.witnesses, live_jobs: old.live_jobs, providers: old.providers)
+    t: lowering.table = (sites: old.sites, bindings: old.bindings, carriers: carriers[0..<6145], items: items[0..<512], slots: slots[0..<8192], blocks: blocks[0..<32768], values: values[0..<49152], operands: operands[0..<32768], assembly_parts: assembly[0..<1024], used: used[0..<32], text_heads: old.text_heads, text_work: old.text_work, images: old.images, descriptors: old.descriptors, symbols: old.symbols, variant_aliases: old.variant_aliases, aliases: old.aliases, locals: old.locals, rests: old.rests, paths: old.paths, cleanups: old.cleanups, witnesses: old.witnesses, live_jobs: old.live_jobs, providers: old.providers)
     mut nodes: [32768]optimization.node = zeroed
     mut homes: [8192]optimization.home = zeroed
     mut ids: [49152]usize = zeroed

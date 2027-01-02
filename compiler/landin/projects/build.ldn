@@ -8,7 +8,7 @@ public product: type = struct
     name: []u8
     entry: []u8
 end product
-mut jobs: [10000]product = [of (name: "", entry: "")]
+mut jobs: []mut product = []
 mut scheduled: usize = 0
 mut visited: usize = 0
 

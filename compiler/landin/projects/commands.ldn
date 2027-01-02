@@ -1,3 +1,6 @@
+import core/arena
+import compiler/landin/syntax
+import compiler/landin/generator_tables
 import compiler/landin/files
 import compiler/landin/modules
 import core/mem
@@ -15,7 +18,26 @@ public has: (keys: [][]u8, key: []u8) -> (yes: bool) =
     yes = false
 end has
 
+--  These tables hold slices. Repeating the empty string in static
+--  initializers costs a relocation per slice, even in unrelated commands.
+--  Reserve zero-filled storage and initialize it on entry to the command.
+mut table_bytes: [6 * 1024 * 1024]u8 = zeroed
+
+prepare_tables: () -> none ! mem.out_of_memory =
+    mut state: arena.space = zeroed
+    memory := arena.over(state, addr table_bytes[0], lenof table_bytes)
+    blank_edges: edge = (source: 0, target: 0, written: "", replacement: "", locked: "")
+    try generator_tables.fill(memory, edges, 16384, blank_edges)
+    blank_issues: manifest_issue = (first: 0, size: 0, message: "")
+    try generator_tables.fill(memory, issues, 65536, blank_issues)
+    blank_jobs: product = (name: "", entry: "")
+    try generator_tables.fill(memory, jobs, 10000, blank_jobs)
+    blank_sums: file_sum = (path: "", sum: "", folded: "")
+    try generator_tables.fill(memory, sums, 20000, blank_sums)
+end prepare_tables
+
 public execute: (h: host, cmd: []u8, args: [][]u8, keys: [][]u8, values: [][]u8) -> none ! failure =
+    prepare_tables() else begin fail syntax.no_room end
     used = 0
     count = 0
     if modules.same(cmd, "test") and (not predicate(h, files.exists, "landin.package") or predicate(h, files.directory, "landin.package")) then

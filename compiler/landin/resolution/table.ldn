@@ -18,6 +18,7 @@ public declaration: type = struct
     name: usize
     inside: usize
     previous: usize
+    collision: usize
     sort: usize
     traversal: usize
     exported: usize
@@ -54,6 +55,7 @@ end counts
 
 public table: type = struct
     scopes: []mut scope
+    heads: []mut usize
     declarations: []mut declaration
     nodes: []mut meaning
     reports: []mut modules.issue
@@ -91,19 +93,31 @@ open_scope: (w: walk, parent: usize, kind: usize) -> (id: usize) ! syntax.no_roo
     id = n.scopes
 end open_scope
 
+bucket_for: (data: table, inside: usize, name: usize) -> (at: usize) =
+    at = (inside * 65537 + name) % lenof data.declarations
+end bucket_for
+
 here: (data: table, inside: usize, name: usize) -> (id: usize) =
-    id = data.scopes[inside - 1].head
+    id = 0
+    return when lenof data.declarations == 0
+    id = data.heads[bucket_for(data, inside, name)]
     while id <> 0 do
         item: declaration = data.declarations[id - 1]
-        return when item.name == name
-        id = item.previous
+        return when item.inside == inside and item.name == name
+        id = item.collision
     end while
 end here
 
 public imported: (data: table, used: counts, source: usize, name: usize) -> (found: binding) =
     found = zeroed
     mut i: usize = 0
-    while i < used.imports do
+    --  bind_file appends each file's imports together in source order.
+    mut limit := used.imports
+    while i < limit do
+        mid := i + (limit - i) / 2
+        if data.imports[mid].source < source then i = mid + 1 else limit = mid end if
+    end while
+    while i < used.imports and data.imports[i].source == source do
         b: binding = data.imports[i]
         if b.source == source and b.name == name then
             if b.refused <> 0 then
@@ -207,9 +221,11 @@ declare_one: (w: walk, t: syntax.tree, id: usize, inside: usize) -> none ! synta
     fail syntax.no_room when n.declarations >= lenof w.data.declarations
     mut owner: scope = w.data.scopes[inside - 1]
     sort: usize = declaration_sort(item.kind, owner.kind)
-    fresh: declaration = (source: t.source, node: id, name: item.name, inside: inside, previous: owner.head, sort: sort, traversal: 0, exported: item.exported)
+    slot := bucket_for(w.data, inside, item.name)
+    fresh: declaration = (collision: w.data.heads[slot], source: t.source, node: id, name: item.name, inside: inside, previous: owner.head, sort: sort, traversal: 0, exported: item.exported)
     w.data.declarations[n.declarations] = fresh
     inc n.declarations
+    w.data.heads[slot] = n.declarations
     owner.head = n.declarations
     w.data.scopes[inside - 1] = owner
     mut fact: meaning = w.data.nodes[t.start + id - 1]

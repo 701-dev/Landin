@@ -110,8 +110,16 @@ end text_pool
 pool_units: (w: checking.table, t: table, key: usize, create: bool, n: usize, width: usize) -> (id: usize) ! syntax.no_room | unsupported =
     stop: usize = try text_append(t.text_work, n, 0, width == 2, false)
     units: usize = stop / width
-    id = 1
-    while id <= t.used[entries] do
+    --  Index decoded bytes, including the terminator. The full unit
+    --  comparison below decides identity even on a hash collision.
+    fail syntax.no_room when lenof t.items == 0
+    mut hash := width
+    for byte in t.text_work[0..<stop] do
+        hash = hash *% 257 +% usize(byte)
+    end for
+    bucket := hash % lenof t.items
+    id = t.text_heads[bucket]
+    while id <> 0 do
         old: item = t.items[id - 1]
         if old.text_width == width and old.image_count == units then
             fail unsupported when old.image > t.used[image_end] or units > t.used[image_end] - old.image
@@ -121,9 +129,10 @@ pool_units: (w: checking.table, t: table, key: usize, create: bool, n: usize, wi
             end while
             return when i == units
         end if
-        inc id
+        id = old.text_next
     end while
     fail unsupported when not create
+    id = t.used[entries] + 1
     first: usize = t.used[image_end]
     fail syntax.no_room when id > lenof t.items or units > lenof t.images - first
     mut j: usize = 0
@@ -144,6 +153,8 @@ pool_units: (w: checking.table, t: table, key: usize, create: bool, n: usize, wi
     made.image = first
     made.image_count = units
     made.text_key = key
+    made.text_next = t.text_heads[bucket]
+    t.text_heads[bucket] = id
     t.items[id - 1] = made
     t.used[image_end] = first + units
     t.used[entries] = id
@@ -177,6 +188,10 @@ scan_range: (w: checking.table, t: table, first: usize, last: usize, literals: b
 end scan_range
 
 scan_live: (w: checking.table, t: table, literals: bool) -> none ! syntax.no_room | unsupported =
+    if literals then
+        fail syntax.no_room when lenof t.text_heads < lenof t.items
+        for slot in usize(0)..<lenof t.items do t.text_heads[slot] = 0 end for
+    end if
     try scan_range(w, t, 1, checking.text_nodes(w), literals)
     last: usize = t.used[entries]
     mut i: usize = 0

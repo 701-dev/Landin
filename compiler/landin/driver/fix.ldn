@@ -65,7 +65,7 @@ end file_order
 --  this pass, leaving earlier completed passes available for write-back.
 pin: (host: context, batch: repairs) -> (unreadable: usize) ! failure =
     unreadable = batch.count
-    mut order: [257]usize = zeroed
+    mut order: [source_capacity]usize = zeroed
     file_order(batch, order)
     out := batch.originals
     for i in order[0..<batch.count] do
@@ -233,7 +233,7 @@ end write_fixed
 
 publish_fixes: (host: context, batch: repairs, protected: publication.inputs, check: bool) -> (failed: bool) ! failure =
     failed = false
-    mut order: [257]usize = zeroed
+    mut order: [source_capacity]usize = zeroed
     file_order(batch, order)
     for i in order[0..<batch.count] do
         slot := batch.slots[i]
@@ -245,7 +245,7 @@ publish_fixes: (host: context, batch: repairs, protected: publication.inputs, ch
 end publish_fixes
 
 check_held: (host: context, r: request, batch: repairs) -> (status: i32) ! failure =
-    mut buffers: [257]files.buffer = [of (path: "", content: "")]
+    mut buffers: [source_capacity]files.buffer = [of (path: "", content: "")]
     for i in usize(0)..<batch.count do
         span := batch.slots[i].current
         buffers[i] = (path: held_name(batch, i), content: batch.current[span.first..<span.limit])
@@ -260,7 +260,7 @@ check_held: (host: context, r: request, batch: repairs) -> (status: i32) ! failu
 end check_held
 
 fix_sources: (host: context, r: request, filter: []u8, check: bool) -> (status: i32) ! failure =
-    mut slots: [257]held_source = zeroed
+    mut slots: [source_capacity]held_source = zeroed
     mut ordered: [32768]chosen = zeroed
     mut bytes: [8388608]u8 = zeroed
     mut used: [2]usize = zeroed

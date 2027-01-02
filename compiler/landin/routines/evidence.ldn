@@ -43,6 +43,10 @@ same_carrier: (a: usize, b: usize) -> (yes: bool) =
     yes = a == b or (a >= 6 and a <= 17 and b >= 6 and b <= 17 and frames.size(a) == frames.size(b))
 end same_carrier
 
+scalar_op: (op: usize) -> (yes: bool) =
+    yes = op == 0 or op == 1 or op == 3 or op == 4 or op == 59 or op == 67 or op == 76 or op == 77 or op == 78
+end scalar_op
+
 equivalent: (h: hosted.context, a: lowering.item, b: lowering.item) -> (yes: bool) =
     yes = false
     return when a.template <> b.template or a.slots <> b.slots or a.blocks <> b.blocks or a.values <> b.values
@@ -68,7 +72,7 @@ equivalent: (h: hosted.context, a: lowering.item, b: lowering.item) -> (yes: boo
             right: usize = verifier.calls_witness(h.w, t, y.payload)
             return when t.witnesses[left].pair_id == usize(x.payload) or t.witnesses[right].pair_id == usize(y.payload)
         else
-            return when op <> 0 and op <> 1 and op <> 3 and op <> 4 and op <> 59 and op <> 67 and op <> 76 and op <> 77 and op <> 78
+            return when not scalar_op(op)
             return when x.payload <> y.payload
         end if
         mut j: usize = 0
@@ -83,10 +87,31 @@ end equivalent
 
 shared_body: (c: context) -> (yes: bool) ! syntax.no_room =
     yes = false
-    return when c.plan.r.template == 0
-    mut i: usize = 1
-    while i < c.item do
-        if equivalent(c.h, c.h.t.items[i - 1], c.plan.r) then
+    r := c.plan.r
+    return when r.template == 0
+    --  Reference emission shares scalar operations only. Reject an
+    --  ineligible slot once per body, before visiting any candidates.
+    --  A plain witness projection can use different concrete tables,
+    --  so exclude its payload from the key. Check every hit in full.
+    t := c.h.t
+    mut hash := r.template
+    for at in r.slot_base..<r.slot_base + r.slots do
+        slot := t.slots[at]
+        return when slot.address <> 0 or aggregate(slot)
+        hash = hash *% 16777619 +% slot.convention
+    end for
+    for at in r.value_base..<r.value_base + r.values do
+        v := t.values[at]
+        hash = hash *% 16777619 +% v.op
+        if v.op <> 63 then
+            return when not scalar_op(v.op)
+            hash = hash *% 16777619 +% usize(v.payload & 0xffffffffffffffff)
+        end if
+    end for
+    bucket := hash % t.used[0]
+    mut i := c.h.names.symbols[bucket].first_body
+    while i <> 0 do
+        if equivalent(c.h, t.items[i - 1], r) then
             name: []u8 = sym(c, c.item)
             if c.h.names.symbols[c.item - 1].visible then
                 try unary(c, ".globl", name)
@@ -98,6 +123,7 @@ shared_body: (c: context) -> (yes: bool) ! syntax.no_room =
             yes = true
             return
         end if
-        inc i
+        i = c.h.names.symbols[i - 1].next_body
     end while
+    remember_body(c, bucket)
 end shared_body

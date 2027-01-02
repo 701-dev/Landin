@@ -718,6 +718,8 @@ check_flows: (w: table) -> none ! syntax.no_room =
             try exchange(w, job)
             mut cursor: fact = zeroed
             cursor.next = 1
+            cursor.pending = 1
+            w.facts[1] = zeroed
             w.facts[0] = cursor
             mut e: edge = zeroed
             e.state = 1
@@ -769,6 +771,7 @@ check_flows: (w: table) -> none ! syntax.no_room =
                     try exit_edge(w, e, body, false)
                 end if
             end if
+            index_state(w, 1)
             try exchange(w, job)
             w.count[active_view] = 0
         end if

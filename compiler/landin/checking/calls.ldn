@@ -10,6 +10,14 @@ public field_named: (w: table, id: usize, name: usize) -> (field: usize) =
         return
     end if
     return when w.store.items[body - 1].kind <> syntax.k_struct_body and w.store.items[body - 1].kind <> syntax.k_return_list
+    count := w.store.items[body - 1].slots
+    if w.indexes[body].indexed_fields and name <> 0 and count <> 0 then
+        field = w.indexes[child(w, body, 1 + name % count)].field_head
+        while field <> 0 and w.store.items[field - 1].name <> name do
+            field = w.indexes[field].field_next
+        end while
+        return
+    end if
     mut i: usize = 1
     while i <= w.store.items[body - 1].slots do
         part: usize = child(w, body, i)

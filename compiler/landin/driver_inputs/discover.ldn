@@ -186,6 +186,22 @@ public discover: (fs: any files.filesystem, work: modules.workspace, names: scan
                   paths: []mut usize, objects: []mut files.identity, errors: hosted.output,
                   imports: []mut usize, workspace: []mut u8)
                  -> (tree: modules.host from slots, lines, entries, paths) ! syntax.no_room | reported =
+    if lenof workspace == 0 then
+        mut scratch: [4194304]u8 = zeroed
+        tree = try discover_with(fs, work, names, operands, roots, library, startup, tests_of,
+                                 slots, data, lines, entries, paths, objects, errors, imports, scratch)
+    else
+        tree = try discover_with(fs, work, names, operands, roots, library, startup, tests_of,
+                                 slots, data, lines, entries, paths, objects, errors, imports, workspace)
+    end if
+end discover
+
+discover_with: (fs: any files.filesystem, work: modules.workspace, names: scanning.table, operands: [][]u8,
+                  roots: [][]u8, library: []u8, startup: []u8, tests_of: []u8, slots: []mut sources.record,
+                  data: []mut u8, lines: []mut usize, entries: []mut modules.entry,
+                  paths: []mut usize, objects: []mut files.identity, errors: hosted.output,
+                  imports: []mut usize, workspace: []mut u8)
+                 -> (tree: modules.host from slots, lines, entries, paths) ! syntax.no_room | reported =
     fail syntax.no_room when lenof errors.used == 0 or lenof operands == 0
     before := errors.used[0]
     if lenof roots > lenof paths then
@@ -215,16 +231,15 @@ public discover: (fs: any files.filesystem, work: modules.workspace, names: scan
             if matched then lib = paths[i] end if
         end if
     end for
-    mut folders: [1024]folder = zeroed
+    mut folders: [2048]folder = zeroed
     mut seen: [1024]usize = zeroed
     mut listing: [131072]u8 = zeroed
-    mut scratch: [1048576]u8 = zeroed
     table: files.table = (slots: slots, data: data, lines: lines, objects: objects, count: 0)
     mut s: search = (fs: fs, names: names, roots: paths[0..<lenof roots], library: lib, tests_of: tests_of,
-                     sources: table, entries: entries, folders: folders[0..<1024],
+                     sources: table, entries: entries, folders: folders[0..<lenof folders],
                      count: 0, imports: seen[0..<1024], followed: 0,
                      listing: listing[0..<131072],
-                     scratch: if lenof workspace > 0 then workspace else scratch[0..<1048576] end if,
+                     scratch: workspace,
                      errors: errors)
     id := walk(s, work, operands, startup) else (e)
         fail reported when e == reported
@@ -239,4 +254,4 @@ public discover: (fs: any files.filesystem, work: modules.workspace, names: scan
     end if
     tree = (slots: slots[0..<s.sources.count], lines: lines, entries: entries[0..<s.count],
             roots: paths[0..<lenof roots], library: lib, main: id)
-end discover
+end discover_with

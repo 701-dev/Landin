@@ -129,18 +129,31 @@ combine: (c: context, first: usize) -> none ! syntax.no_room =
     current: hosted.symbol = h.names.symbols[c.item - 1]
     return when current.visible or current.address_taken
     code: []u8 = h.o.bytes[current.code_start..<current.code_end]
-    mut k: usize = 0
-    while k < lenof code do
-        return when code[k] == 46 and starts_with(code, k, ".p2align 3\n")
-        inc k
-    end while
     h.names.scratch.used[0] = 0
     prefix: []u8 = hosted.word(h, h.prefix)
     right: []u8 = try cat(c, try local(c), "_")
-    mut i: usize = 0
-    while i + 1 < c.item do
-        other: hosted.symbol = h.names.symbols[i]
-        inc i
+    --  Hash the same label-normalized stream as equal_code. Append to
+    --  the bucket in item order so the first match still owns the body.
+    --  A nominal result can share only its own instantiated shape.
+    --  Scalar, array and slice compatibility remains a full comparison.
+    mut hash: usize = 0
+    if c.plan.r.kind == checking.nominal then
+        hash = lowering.inst_view_key(h.w, h.t, c.plan.r.job, c.plan.r.shape)
+    end if
+    mut k: usize = 0
+    while k < lenof code do
+        return when code[k] == 46 and starts_with(code, k, ".p2align 3\n")
+        if code[k] == right[0] and starts_with(code, k, right) then
+            k += lenof right
+        else
+            hash = hash *% 16777619 +% usize(code[k])
+            inc k
+        end if
+    end while
+    bucket := hash % h.t.used[0]
+    mut i := h.names.symbols[bucket].first_body
+    while i <> 0 do
+        other: hosted.symbol = h.names.symbols[i - 1]
         if other.code_end <> 0 and not other.visible and not other.address_taken and other.shared_with == 0 and compatible(h, h.t.items[i - 1], c.plan.r) then
             left: []u8 = try join(c, prefix, try num(c, i), "_")
             if equal_code(h.o.bytes[other.code_start..<other.code_end], code, left, right) then
@@ -154,5 +167,20 @@ combine: (c: context, first: usize) -> none ! syntax.no_room =
                 return
             end if
         end if
+        i = other.next_body
     end while
+    remember_body(c, bucket)
 end combine
+
+--  Reference and optimized emission are mutually exclusive. Both
+--  sharing tests must return the earliest matching routine.
+remember_body: (c: context, bucket: usize) -> none =
+    h := c.h
+    tail := h.names.symbols[bucket].last_body
+    if tail == 0 then
+        h.names.symbols[bucket].first_body = c.item
+    else
+        h.names.symbols[tail - 1].next_body = c.item
+    end if
+    h.names.symbols[bucket].last_body = c.item
+end remember_body

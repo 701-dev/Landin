@@ -33,7 +33,9 @@ invoke: (b: builder, key: usize, scope: usize, into: sh_place, discarded: bool) 
         routine_key = checking.declared(w, decl)
         target = b.code.symbols[decl - 1]
         if target == 0 then
-            target = try inst_target(b.code, edge.target)
+            fail unsupported when edge.target == 0
+            target = b.code.live_jobs[edge.target]
+            fail unsupported when target == 0
         end if
         row: item = b.code.items[target - 1]
         kind = row.kind

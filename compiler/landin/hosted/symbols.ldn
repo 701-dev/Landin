@@ -17,6 +17,9 @@ public symbol: type = struct
     code_start: usize
     code_end: usize
     shared_with: usize
+    first_body: usize
+    last_body: usize
+    next_body: usize
 end symbol
 
 public namespace: type = struct

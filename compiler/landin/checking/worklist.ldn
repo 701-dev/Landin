@@ -314,6 +314,7 @@ signature_call: (w: table, key: usize, routine: usize, faults: usize) -> none ! 
     fail syntax.no_room when job >= lenof w.work
     w.work[job] = task
     w.count[jobs] = job
+    if w.indexes[routine].ordinary_job == 0 then w.indexes[routine].ordinary_job = job end if
     if faults <> 0 then
         try include_errors(w, job, faults)
     end if
@@ -365,12 +366,38 @@ earlier_arm: (w: table, a: selection, b: selection) -> (yes: bool) =
     end while
 end earlier_arm
 
+--  With written error sets no propagation can block an arm. If the
+--  pending callers are strictly increasing, the selection order is
+--  already earlier_arm order. Stop at any newly discovered work.
+ordered_arms: (w: table) -> (progress: bool) ! syntax.no_room | unsupported =
+    progress = false
+    mut previous: usize = 0
+    for i in usize(1)..w.count[calls] do
+        continue when w.selections[i].pending == 0
+        caller := w.selections[i].caller
+        return when caller <= previous
+        previous = caller
+    end for
+    return when previous == 0
+    size := w.count[calls]
+    tasks := w.count[jobs]
+    for i in usize(1)..size do
+        continue when w.selections[i].pending == 0
+        try resume_arm(w, w.selections[i])
+        w.selections[i].pending = 0
+        progress = true
+        return when size <> w.count[calls] or tasks <> w.count[jobs]
+    end for
+end ordered_arms
+
 close: (w: table) -> none ! syntax.no_room | unsupported =
     mut next: usize = 1
     mut inferred: bool = false
     mut body_frontier: usize = 0
+    mut inferred_sets := false
     while true do
         while next <= w.count[jobs] do
+            if w.work[next].inferred <> 0 then inferred_sets = true end if
             if w.work[next].done == 0 then
                 try activate(w, next)
                 routine: usize = w.work[next].routine
@@ -388,7 +415,11 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             end if
             inc next
         end while
-        try propagate(w)
+        if inferred_sets then
+            try propagate(w)
+        elsif try ordered_arms(w) then
+            continue
+        end if
         --  Process ready bodies in a stable order for diagnostics
         --  and evidence. Storage identities use the completed graph.
         mut i: usize = w.count[calls]
@@ -441,6 +472,9 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             break
         end if
     end while
+    empty_index: job_index = zeroed
+    for j in usize(0)..w.count[jobs] do w.job_indexes[j] = empty_index end for
+    for j in usize(1)..w.count[calls] do w.call_heads[j] = 0 end for
     --  Recoveries resume in dependency order. Group edges by caller
     --  in one reverse pass so diagnostics at a shared site follow
     --  instance order and keep source order within each instance.
@@ -451,12 +485,13 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
             s.evidence = witness(w, s.dynamic)
         end if
         if s.target <> 0 then
-            mut task: instance = w.work[s.caller]
-            s.next_call = task.first_call
-            task.first_call = i
-            w.work[s.caller] = task
+            s.next_call = w.job_indexes[s.caller].first_call
+            w.job_indexes[s.caller].first_call = i
         end if
         w.selections[i] = s
+        slot := call_bucket(w, s.caller, w.selections[i].site)
+        w.selections[i].next_site = w.call_heads[slot]
+        w.call_heads[slot] = i
         dec i
     end while
     if w.count[0] == 0 then
@@ -475,11 +510,9 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
     end if
     mut caller: usize = 0
     while caller <= w.count[jobs] do
-        mut task: instance = w.work[caller]
         w.count[active_view] = caller
-        i = task.first_call
-        task.first_call = 0
-        w.work[caller] = task
+        i = w.job_indexes[caller].first_call
+        w.job_indexes[caller].first_call = 0
         while i <> 0 do
             try check_effect(w, w.selections[i])
             i = w.selections[i].next_call
@@ -487,7 +520,26 @@ close: (w: table) -> none ! syntax.no_room | unsupported =
         inc caller
     end while
     w.count[active_view] = 0
+    --  From here on include evidence-only edges too. Both lists visit
+    --  selections in their original order, including repeated sites.
+    i = w.count[calls]
+    while i > 0 do
+        caller_id := w.selections[i].caller
+        w.selections[i].next_call = w.job_indexes[caller_id].first_call
+        w.job_indexes[caller_id].first_call = i
+        target := w.selections[i].target
+        if (target <> 0 and w.work[target].arity <> 0) or (w.selections[i].evidence <> 0 and w.selections[i].dynamic == 0) then
+            w.job_indexes[caller_id].specialized = true
+        end if
+        dec i
+    end while
+    w.job_indexes[0].indexed = true
 end close
+
+--  Only the published prefix supplies buckets.
+public call_bucket: (w: table, caller: usize, site: usize) -> (slot: usize) =
+    slot = 1 + (caller * 65537 + site) % w.count[calls]
+end call_bucket
 
 check_effect: (w: table, s: selection) -> none ! syntax.no_room =
     return when w.work[s.target].incomplete and w.work[s.target].errors == 0
