@@ -15,10 +15,6 @@ import compiler/landin/placement
 import compiler/landin/riscv
 import compiler/landin/syntax
 
---  Bound per-routine values independently of the unit pool so the
---  largest debug compaction and allocation grids fit together.
-rv_values: usize = 98304
-
 --  Both RISC-V targets use the same allocator, emitter and compactor.
 --  A firmware description can bound every PC-relative call in the image.
 riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: usize,
@@ -36,23 +32,23 @@ riscv_routines: (d: debug.context, nodes: []mut optimization.node, objective: us
     mut mentions: [131072]optimization.mention = zeroed
     mut loops: [32768]placement.loop_entry = zeroed
     mut slots: [32768]placement.slot_use = zeroed
-    mut values: [rv_values]placement.value_use = zeroed
-    mut sequence: [rv_values]usize = zeroed
-    mut calls: [rv_values + 1]usize = zeroed
+    mut values: [firmware_values]placement.value_use = zeroed
+    mut sequence: [firmware_values]usize = zeroed
+    mut calls: [firmware_values + 1]usize = zeroed
     mut cells: [32768]frames.location = zeroed
-    mut defs: [rv_values]frames.location = zeroed
-    mut spills: [rv_values]frames.spill_extent = zeroed
+    mut defs: [firmware_values]frames.location = zeroed
+    mut spills: [firmware_values]frames.spill_extent = zeroed
     mut saves: [24]usize = zeroed
     mut starts: [32768]usize = zeroed
     mut fields: [131072]usize = zeroed
-    frame_work: frames.frame_workspace = (spills: spills[0..<rv_values], saves: saves[0..<24], slot_fields: starts[0..<32768], field_offsets: fields[0..<131072])
+    frame_work: frames.frame_workspace = (spills: spills[0..<firmware_values], saves: saves[0..<24], slot_fields: starts[0..<32768], field_offsets: fields[0..<131072])
     mut state: [64]riscv.register_state = zeroed
     mut locals: [32768]riscv.place = zeroed
-    mut results: [rv_values]riscv.place = zeroed
+    mut results: [firmware_values]riscv.place = zeroed
     mut gaps: [32768]riscv.gap = zeroed
     mut used: [32768]bool = zeroed
-    mut closes: [rv_values]usize = zeroed
-    mut masks: [rv_values + 1]u64 = zeroed
+    mut closes: [firmware_values]usize = zeroed
+    mut masks: [firmware_values + 1]u64 = zeroed
     mut parts: [260]abi.target_part = zeroed
     mut args: [1024]riscv.carrier = zeroed
     for i in usize(1)..t.used[0] do

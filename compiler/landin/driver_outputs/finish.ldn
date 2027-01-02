@@ -62,7 +62,7 @@ end link_operand
 --  and the image then share the working directory pinned by the runner.
 emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
        inout w: linking.work, inout g: publication.group, request: toolchain.request,
-       source: []u8, assembly: []u8, docs: report_publication.reports, link: bool,
+       source: []u8, assembly: []u8, docs: report_publication.reports, link: bool, keep_asm: bool,
        held: []mut i32, conflict: []mut bool, board: linking.board)
       -> none ! linking.failure =
     try publication.prepare(h, fs, g, w.protected, source, 0, "")
@@ -94,8 +94,7 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
     plan.assembly = publication.stage(g, 0)
     mut target := board
     if report_index > 0 then target.report_path = publication.stage(g, report_index) end if
-    --  Keep firmware assembly and any assembly named by a source map.
-    first: usize = if toolchain.firmware(plan) or lenof docs.source_map.path > 0 then 0 else 1 end if
+    first: usize = if keep_asm then 0 else 1 end if
     paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
     together: companions = (host: h, fs: fs, image: w.outputs.entries,
         extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
@@ -133,15 +132,23 @@ end empty_board
 
 publish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
           plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
-          watch: any observer, link: bool, missing: []mut usize, errors: hosted.output) -> (status: i32) ! syntax.no_room =
+          watch: any observer, link: bool, keep_asm: bool, missing: []mut usize, errors: hosted.output) -> (status: i32) ! syntax.no_room =
     mut empty: [1]u8 = zeroed
-    status = try publish_with_board(fs, tools, h, plan, inputs, assembly, docs, watch, link, missing, errors, empty_board(empty[0..<0]))
+    status = try publish_group(fs, tools, h, plan, inputs, assembly, docs, watch, link, missing, errors, empty_board(empty[0..<0]), keep_asm)
 end publish
 
 public publish_with_board: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                             plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
                             watch: any observer, link: bool, missing: []mut usize, errors: hosted.output, board: linking.board)
                            -> (status: i32) ! syntax.no_room =
+    status = try publish_group(fs, tools, h, plan, inputs, assembly, docs, watch, link, missing, errors, board, true)
+end publish_with_board
+
+publish_group: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
+                plan: toolchain.request, inputs: publication.inputs, assembly: []u8, docs: report_publication.reports,
+                watch: any observer, link: bool, missing: []mut usize, errors: hosted.output, board: linking.board,
+                requested: bool) -> (status: i32) ! syntax.no_room =
+    keep_asm := requested or lenof docs.source_map.path > 0
     mut name: [8192]u8 = zeroed
     mut b := text.over(name)
     status = 1
@@ -177,7 +184,7 @@ public publish_with_board: (fs: any files.filesystem, tools: any processes.runne
     try watch.writing()
     mut conflict: [1]bool = zeroed
     mut failed := false
-    emit(fs, tools, h, w, g, plan, source, assembly, docs, link, held, conflict, board) else (e)
+    emit(fs, tools, h, w, g, plan, source, assembly, docs, link, keep_asm, held, conflict, board) else (e)
         _ = e
         failed = true
     end
@@ -191,7 +198,7 @@ public publish_with_board: (fs: any files.filesystem, tools: any processes.runne
                 inc w.outputs.count
             end if
         end for
-        g.committed = toolchain.firmware(plan) or g.count > 1
+        g.committed = keep_asm or g.count > 1
     end if
     mut stage_failed := false
     cancelled := tools.cancellation() <> 0
@@ -238,18 +245,18 @@ public publish_with_board: (fs: any files.filesystem, tools: any processes.runne
         and w.outputs.state == publication.clean and g.state == publication.clean then
         status = 0
     end if
-end publish_with_board
+end publish_group
 
 public finish: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
                 plan: toolchain.request, inputs: publication.inputs, main: []u8, assembly: []u8, docs: report_publication.reports,
-                watch: any observer, mode: []u8, args: [][]u8, missing: []mut usize, errors: hosted.output) -> (status: i32) =
+                watch: any observer, mode: []u8, keep_asm: bool, args: [][]u8, missing: []mut usize, errors: hosted.output) -> (status: i32) =
     if tools.cancellation() <> 0 then
         status = 1
     elsif modules.same(mode, "run") then
         status = (run(fs, tools, h, plan, inputs, main, assembly, docs, watch, args, missing, errors) else 71)
     elsif modules.among(mode, "asm exe") then
         status = (publish(fs, tools, h, plan, inputs, assembly, docs, watch,
-                         modules.same(mode, "exe") and not toolchain.wasm(plan), missing, errors) else 71)
+                         modules.same(mode, "exe") and not toolchain.wasm(plan), keep_asm, missing, errors) else 71)
     else
         status = (unsupported(errors, mode) else 71)
     end if
