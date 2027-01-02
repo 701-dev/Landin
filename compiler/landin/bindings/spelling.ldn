@@ -81,9 +81,9 @@ end storable
 
 --  Allocate labels only after reserving every type name. A renamed
 --  parameter must also change the result's origin and the metadata.
-mut originals: [2048][]u8 = [of ""]
-mut renamed: [2048][]u8 = [of ""]
-mut reserved: [16384][]u8 = [of ""]
+mut originals: []mut []u8 = []
+mut renamed: []mut []u8 = []
+mut reserved: []mut []u8 = []
 mut reserved_count: usize = 0
 mut allocated_names: usize = 0
 

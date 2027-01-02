@@ -117,6 +117,20 @@ def verify(refine, prefix):
     return info
 
 
+def generator_sizes(refine, prefix, out):
+    """Count the complete stripped image, including data and dynamic relocations."""
+    for name in ('refine-bindings', 'refine-svd'):
+        sizes = []
+        for root in (refine.parents[1], prefix):
+            stripped = out / name
+            subprocess.run(['strip', '-o', stripped, root / TOOLS / name], check=True)
+            sizes.append(stripped.stat().st_size)
+            stripped.unlink()
+        ada, landin = sizes
+        print(f'{name} stripped bytes: Ada {ada}, Landin {landin}', flush=True)
+        require(2 * landin <= 3 * ada, f'{name} exceeds 1.50x Ada ({landin} vs {ada} bytes)')
+
+
 def compare(refine, prefix, out):
     import bindings_cases
     import command_cases
@@ -139,6 +153,8 @@ def compare(refine, prefix, out):
             traceback.print_exc()
             failures.append(name)
 
+    if json.loads(subprocess.check_output([refine, 'version', '--json']))['mode'] == 'release':
+        run('generator-sizes', lambda work: generator_sizes(refine, prefix, work))
     run('svd', lambda work: svd_cases.compare(refine, prefix, work))
     run('driver', lambda work: driver_cases.compare(refine, driver, work, prefix / LIB))
     run('commands', lambda work: command_cases.compare(refine, driver, work / 'pairs', installed=prefix))

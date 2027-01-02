@@ -1,0 +1,20 @@
+--  A generator owns its arena for the whole invocation. Keep the large
+--  tables in zero-filled backing, since each static copy of a string
+--  literal would carry a relocation. Only expose initialized slots.
+import core/arena
+import core/mem
+
+public fill: (item: type, memory: arena.arena, inout table: []mut item,
+              count: usize, escaping into table initial: item)
+             -> none ! mem.out_of_memory =
+    mut store := mem.empty_storage(item: item)
+    try mem.reserve_storage(store, memory, count)
+    try mem.admit_copies(store, initial, count)
+    table = mem.used(store)
+end fill
+
+public strings: (memory: arena.arena, count: usize) -> (table: []mut []u8) ! mem.out_of_memory =
+    table = []
+    blank: []u8 = ""
+    try fill(memory, table, count, blank)
+end strings

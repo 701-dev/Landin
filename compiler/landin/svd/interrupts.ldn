@@ -5,8 +5,8 @@ irq_pair: type = struct
     name: []u8
     slot: usize
 end irq_pair
-mut original: [65536]irq_pair = [of (name: "", slot: 0)]
-mut pairs: [65536]irq_pair = [of (name: "", slot: 0)]
+mut original: []mut irq_pair = []
+mut pairs: []mut irq_pair = []
 
 earlier: (unused: bool, a: irq_pair, b: irq_pair) -> (yes: bool) =
     _ = unused

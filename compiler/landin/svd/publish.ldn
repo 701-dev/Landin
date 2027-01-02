@@ -5,7 +5,7 @@ import core/mem
 
 mut buffer: [67108864]u8 = zeroed
 mut root: []u8 = ""
-mut destinations: [4096][]u8 = [of ""]
+mut destinations: []mut []u8 = []
 mut handles: [4096]publication.entry = zeroed
 
 read: (fs: any files.filesystem, inout p: publication.inputs, path: []u8, what: []u8) -> (s: []u8) ! failure =
