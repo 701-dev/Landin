@@ -74,6 +74,66 @@ vector_op: (c: context, op: usize, bytes: usize) -> (name: []u8 from c) ! syntax
     end if
 end vector_op
 
+sign_operand: (c: context, bytes: usize) -> (name: []u8 from c) ! syntax.no_room =
+    prefix: []u8 = hosted.word(c.h, c.h.prefix)
+    if bytes == 4 then
+        name = try cat(c, prefix, "landin_vector_sign_f32(%rip)")
+    else
+        name = try cat(c, prefix, "landin_vector_sign_f64(%rip)")
+    end if
+end sign_operand
+
+--  All scalar inputs of a complete insertion chain are live at the
+--  broadcast. Pack them in its register without reading past a scalar.
+pack_half: (c: context, parts: []usize, into: []u8, single: bool) -> none ! syntax.no_room =
+    left := try val(c, parts[0])
+    right := try val(c, parts[1])
+    if c.level >= 3 then
+        try binary(c, if single then "vunpcklps" else "vunpcklpd" end if, right, try join(c, left, ", ", into))
+        if single then
+            for k in usize(2)..<4 do
+                try binary(c, "vinsertps", try join(c, try imm(c, k * 16), ", ", try val(c, parts[k])), try join(c, into, ", ", into))
+            end for
+        end if
+    else
+        try vector_move(c, left, into, "%xmm0", "")
+        try binary(c, if single then "unpcklps" else "unpcklpd" end if, right, into)
+        if single then
+            try vector_move(c, try val(c, parts[2]), "%xmm0", "%xmm0", "")
+            try binary(c, "unpcklps", try val(c, parts[3]), "%xmm0")
+            try binary(c, "movlhps", "%xmm0", into)
+        end if
+    end if
+end pack_half
+
+pack_lanes: (c: context, id: usize, v: lowering.instruction, into: []u8, wide: bool) -> (packed: bool) ! syntax.no_room =
+    packed = false
+    return when c.plan.reference or c.plan.values[id - 1].kind <> 3 or (v.lane_type <> 18 and v.lane_type <> 19)
+    mut parts: [8]usize = zeroed
+    return when v.lanes > lenof parts or id + v.lanes - 1 > c.plan.r.values
+    parts[0] = operand(c, id, 1)
+    --  A terminator necessarily interrupts the chain at a block end.
+    for k in usize(1)..<v.lanes do
+        next: lowering.instruction = inst(c, id + k)
+        return when c.uses[id + k - 2] <> 1 or next.op <> 72 or next.payload <> u128(k)
+        return when operand(c, id + k, 1) <> id + k - 1 or not modules.same(try val(c, id + k), into)
+        parts[k] = operand(c, id + k, 2)
+    end for
+    for k in usize(0)..<v.lanes do
+        return when c.plan.values[parts[k] - 1].kind <> 3
+    end for
+    half: usize = 16 / frames.size(v.lane_type)
+    try pack_half(c, parts[0..<half], try held(c, id, 16), v.lane_type == 18)
+    if wide then
+        try pack_half(c, parts[half..<v.lanes], "%xmm0", v.lane_type == 18)
+        try binary(c, "vinsertf128", "$1, %xmm0", try join(c, into, ", ", into))
+    end if
+    for k in usize(1)..<v.lanes do
+        c.reached[id + k - 1] = 1
+    end for
+    packed = true
+end pack_lanes
+
 vector_broadcast: (c: context, scalar: usize, kind: usize, into: []u8, wide: bool) -> none ! syntax.no_room =
     bytes: usize = frames.size(kind)
     if kind == 18 or kind == 19 then
@@ -86,14 +146,19 @@ vector_broadcast: (c: context, scalar: usize, kind: usize, into: []u8, wide: boo
                 name = "vbroadcastsd"
             end if
             try binary(c, name, source, into)
-        elsif kind == 18 then
-            try binary(c, "movss", source, into)
-            try binary(c, "shufps", try cat(c, "$0, ", into), into)
-        elsif c.level >= 2 then
+        elsif kind == 19 and c.level >= 2 then
             try binary(c, "movddup", source, into)
         else
-            try binary(c, "movsd", source, into)
-            try binary(c, "unpcklpd", into, into)
+            if is_reg(source) then
+                try vector_move(c, source, into, "%xmm0", "")
+            else
+                try binary(c, if kind == 18 then "movss" else "movsd" end if, source, into)
+            end if
+            if kind == 18 then
+                try binary(c, "shufps", try cat(c, "$0, ", into), into)
+            else
+                try binary(c, "unpcklpd", into, into)
+            end if
         end if
         return
     end if
@@ -199,12 +264,7 @@ vector_apply: (c: context, id: usize, v: lowering.instruction, into: []u8, mov: 
     end if
     mut right: []u8 = ""
     if op == 33 then
-        prefix: []u8 = hosted.word(c.h, c.h.prefix)
-        if bytes == 4 then
-            right = try cat(c, prefix, "landin_vector_sign_f32(%rip)")
-        else
-            right = try cat(c, prefix, "landin_vector_sign_f64(%rip)")
-        end if
+        right = try sign_operand(c, bytes)
     elsif op == 46 or op == 47 then
         try load(c, operand(c, id, 2))
         right = "%xmm0"
@@ -462,6 +522,7 @@ vector: (c: context, id: usize) -> none ! syntax.no_room =
             into = try val(c, id)
         end if
         if v.op == 69 then
+            return when try pack_lanes(c, id, v, into, wide)
             try vector_broadcast(c, operand(c, id, 1), v.lane_type, into, wide)
         else
             if c.level < 3 and v.count >= 2 and modules.same(try val(c, operand(c, id, 2)), into) then

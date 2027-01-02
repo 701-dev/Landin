@@ -118,12 +118,32 @@ scalar: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no_roo
         try ins(c, "setne %al")
         try save(c, id, "%al")
         return
+    elsif op == 33 and (v.kind == 18 or v.kind == 19) then
+        source := try val(c, a)
+        into := try val(c, id)
+        if xmm(into) and source[0] <> 36 and (xmm(source) or not is_reg(source)) then
+            c.pooled[c.plan.r.value_base + id - 1] = true
+            name: []u8 = if n == 4 then "xorps" else "xorpd" end if
+            mask := try sign_operand(c, n)
+            if c.level >= 3 and xmm(source) then
+                try vex_arithmetic(c, name, source, mask, into)
+            else
+                try carry(c, n, source, into)
+                try binary(c, name, mask, into)
+            end if
+            return
+        end if
     elsif op == 36 or ((v.kind == 18 or v.kind == 19) and (op == 38 or op == 39 or op == 42 or op == 43)) then
         mut tail: []u8 = "sd"
         if n == 4 then
             tail = "ss"
         end if
         if op == 36 then
+            dst := try val(c, id)
+            if not c.plan.reference and c.plan.values[id - 1].kind == 3 then
+                try binary(c, try cat(c, "sqrt", tail), try val(c, a), dst)
+                return
+            end if
             try binary(c, try cat(c, "sqrt", tail), try val(c, a), "%xmm0")
         else
             lhs: []u8 = try val(c, a)

@@ -146,7 +146,9 @@ end loop_adds
 loop_source: (b: loop_body, left: usize, right: usize) -> (same: bool) =
     a: lowering.instruction = loop_code(b, left)
     z: lowering.instruction = loop_code(b, right)
-    same = a.op == z.op and ((a.op == 3 and a.payload == z.payload) or (a.op == 18 and a.mode == z.mode and a.root == z.root and a.base == z.base and motion_path(b.t, a.path, z.path)))
+    --  Require the same stored path, as for the bootstrap IR path run.
+    --  Separately lowered nested projections still need the overlap test.
+    same = a.op == z.op and ((a.op == 3 and a.payload == z.payload) or (a.op == 18 and a.mode == z.mode and a.root == z.root and a.base == z.base and a.path == z.path))
 end loop_source
 
 loop_same_slice: (b: loop_body, left: usize, right: usize) -> (same: bool) =

@@ -88,6 +88,8 @@ public slot: type = struct
     lent_array: bool
     hoisted: bool
     local_kind: usize
+    --  A forwarding parameter points at the holder before projection.
+    receiver_pointee: usize
 end slot
 
 public copy_site: type = struct

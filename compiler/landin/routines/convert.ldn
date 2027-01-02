@@ -60,6 +60,7 @@ from_float: (c: context, id: usize, a: usize, source: usize, into: usize) -> non
         if c.depth[0] < 8 then
             c.depth[0] = 8
         end if
+        if c.upper then try ins(c, "vzeroupper") end if
         try unary(c, "call", try decode_name(c.h, source == 18))
         try trap(c, id, "jc", "conversion")
     else
