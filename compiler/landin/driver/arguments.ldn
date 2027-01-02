@@ -156,7 +156,10 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     mut lines := false
     mut operands: [257][]u8 = [257 of ""]
     mut files_given: usize = 0
-    mut escaped: [2097152]u8 = zeroed
+    mut escaped_storage := mem.empty_storage(item: u8)
+    mem.reserve_storage(escaped_storage, host.memory, 2097152) else begin fail syntax.no_room end
+    defer mem.release_storage(escaped_storage, host.memory)
+    escaped := mem.spare_bytes(escaped_storage)
     mut cursor: [1]usize = zeroed
     literal_paths: hosted.output = (bytes: escaped[0..<lenof escaped], used: cursor[0..<1])
     mut roots: [256][]u8 = [256 of ""]
@@ -170,7 +173,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         hard_float: false, object: false)
     mut rows: [32768]u8 = zeroed
     mut steps: [4096]u8 = zeroed
-    mut times: [257]stage_reports.times = zeroed
+    mut times: [source_capacity]stage_reports.times = zeroed
     mut observations: [1]stage_reports.observer = [stage_reports.start(false, rows, steps, times)]
     watch: timing = (meter: host.meter, data: observations[0..<1])
     mut reservation: [1]usize = [4096]
@@ -649,13 +652,21 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     else status = try compile(host, r) end if
 end parse
 
+response_storage: type = struct
+    bytes: [2097152]u8
+    paths: [3145728]u8
+end response_storage
+
 dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
     if lenof args > 0 then
         status = try external(host, args[0], args[1..<lenof args])
         return when status >= 0
         try split_placement(host, args)
     end if
-    mut bytes: [2097152]u8 = zeroed
+    region := mem.allocate(host.memory, sizeof response_storage, alignof response_storage) else begin fail syntax.no_room end
+    defer mem.release(host.memory, region, sizeof response_storage)
+    storage: ptr mut response_storage = ptr(usize(region))
+    bytes := storage.val.bytes[0..<lenof storage.val.bytes]
     mut arguments: [8192]sources.span = zeroed
     mut inputs: [8192]responses.input = zeroed
     mut expanded: responses.expansion = (bytes: bytes[0..<lenof bytes], arguments: arguments[0..<8192],
@@ -665,7 +676,7 @@ dispatch: (host: context, args: [][]u8) -> (status: i32) ! failure =
         try usage(host.errors, expanded.problem, bytes[expanded.subject.first..<expanded.subject.limit])
     end if
     mut words: [8192][]u8 = [8192 of ""]
-    mut paths: [3145728]u8 = zeroed
+    paths := storage.val.paths[0..<lenof storage.val.paths]
     mut starts: [16384]usize = zeroed
     mut ids: [32768]u64 = zeroed
     mut protected: publication.inputs = (bytes: paths[0..<lenof paths], used: 0,

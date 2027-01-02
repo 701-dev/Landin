@@ -1,3 +1,4 @@
+import core/mem
 import compiler/landin/trap_sites
 import compiler/landin/build_reports
 import compiler/landin/machine_counts
@@ -16,49 +17,69 @@ import compiler/landin/routines
 import compiler/landin/syntax
 import compiler/landin/x86
 
-allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
+registers_storage: type = struct
+    spans: [routine_slots]optimization.interval
+    mentions: [value_capacity]optimization.mention
+    loops: [routine_slots]placement.loop_entry
+    slots: [routine_slots]placement.slot_use
+    values: [value_capacity]placement.value_use
+    sequence: [value_capacity]usize
+    calls: [value_capacity + 1]usize
+    cells: [routine_slots]frames.location
+    defs: [value_capacity]frames.location
+    reaches: [value_capacity]aarch64.reached
+    spills: [value_capacity]frames.spill_extent
+    starts: [routine_slots]usize
+    fields: [value_capacity]usize
+    --  Folded addresses survive the per-instruction scratch reset.
+    --  Provide space for their text proportional to the routine limit.
+    text: [131072]u8
+    memory: [32 * value_capacity]u8
+    uses: [value_capacity]usize
+    immediate_uses: [value_capacity]usize
+    reached: [value_capacity]usize
+    refs: [routine_slots]usize
+    traps: [4 * value_capacity]u32
+end registers_storage
+
+allocate: (host: context, w: checking.table, t: lowering.table, nodes: []mut optimization.node,
            objective: usize, keep: bool, d: debug.context, cpu: usize, pooled: []mut bool,
            sizes: []mut usize, depths: []mut usize, rows: []mut build_reports.routine,
            recorded: []mut usize, reports: trap_sites.table) -> none ! failure =
+    region := mem.allocate(host.memory, sizeof registers_storage, alignof registers_storage) else begin fail syntax.no_room end
+    defer mem.release(host.memory, region, sizeof registers_storage)
+    registers: ptr mut registers_storage = ptr(usize(region))
+    buffers: routines.emission_buffers = (text: registers.val.text[0..<lenof registers.val.text],
+        memory: registers.val.memory[0..<lenof registers.val.memory],
+        uses: registers.val.uses[0..<lenof registers.val.uses],
+        reached: registers.val.reached[0..<lenof registers.val.reached],
+        refs: registers.val.refs[0..<lenof registers.val.refs],
+        traps: registers.val.traps[0..<lenof registers.val.traps])
     arm := d.h.arm
     h: hosted.context = d.h
     defer lowering.inst_end(w, t)
     mut serial: [1]usize = zeroed
     checks: bool = routines.prepares(h)
-    mut spans: [32768]optimization.interval = zeroed
-    mut mentions: [value_capacity]optimization.mention = zeroed
-    mut loops: [32768]placement.loop_entry = zeroed
-    mut slots: [32768]placement.slot_use = zeroed
-    mut values: [value_capacity]placement.value_use = zeroed
-    mut sequence: [value_capacity]usize = zeroed
-    mut calls: [value_capacity + 1]usize = zeroed
-    mut cells: [32768]frames.location = zeroed
-    mut defs: [value_capacity]frames.location = zeroed
     mut bank: [97]arm64.register_state = zeroed
     mut regs: [27]x86.register_state = zeroed
-    mut reaches: [value_capacity]aarch64.reached = zeroed
     mut arguments: [260]abi.location = zeroed
-    mut uses: [value_capacity]usize = zeroed
-    mut spills: [value_capacity]frames.spill_extent = zeroed
     mut saves: [18]usize = zeroed
-    mut starts: [32768]usize = zeroed
-    mut fields: [value_capacity]usize = zeroed
-    work: frames.frame_workspace = (spills: spills[0..<lenof spills], saves: saves[0..<18], slot_fields: starts[0..<lenof starts], field_offsets: fields[0..<value_capacity])
+    work: frames.frame_workspace = (spills: registers.val.spills[0..<lenof registers.val.spills], saves: saves[0..<18], slot_fields: registers.val.starts[0..<lenof registers.val.starts], field_offsets: registers.val.fields[0..<value_capacity])
     mut i: usize = 0
     while i < t.used[0] do
         r: lowering.item = t.items[i]
         if r.blocks <> 0 and r.datum == 0 then
-            fail syntax.no_room when r.values > value_capacity or r.slots > lenof slots or r.blocks > lenof loops
-            live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: spans[0..<r.slots], uses: mentions[0..<value_capacity])
-            s: placement.workspace = (live: live, loops: loops[0..<r.blocks], slots: slots[0..<r.slots], values: values[0..<r.values], sequence: sequence[0..<r.values], calls: calls[0..<r.values + 1])
+            fail syntax.no_room when r.values > value_capacity or r.slots > lenof registers.val.slots or r.blocks > lenof registers.val.loops
+            live: optimization.workspace = (nodes: nodes[0..<r.blocks], spans: registers.val.spans[0..<r.slots], uses: registers.val.mentions[0..<value_capacity])
+            s: placement.workspace = (live: live, loops: registers.val.loops[0..<r.blocks], slots: registers.val.slots[0..<r.slots], values: registers.val.values[0..<r.values], sequence: registers.val.sequence[0..<r.values], calls: registers.val.calls[0..<r.values + 1])
             info: placement.usage = try placement.measure(w, t, r, s, objective == 2, objective == 1, true, true)
-            plan: frames.context = (w: w, t: t, r: r, slots: cells[0..<r.slots], values: defs[0..<r.values], frame_work: work, reference: objective == 0)
+            plan: frames.context = (w: w, t: t, r: r, slots: registers.val.cells[0..<r.slots], values: registers.val.defs[0..<r.values], frame_work: work, reference: objective == 0)
             mut count: usize = 0
             mut held: usize = 0
             mut saved: usize = 0
             mut reg: usize = 1
             mut fits: bool = true
-            c: x86.context = (w: w, t: t, r: r, s: s, info: info, speed: objective == 2, debug: keep, reference: objective == 0, slots: cells[0..<r.slots], values: defs[0..<r.values], regs: regs[0..<27], arguments: arguments[0..<260], immediate_uses: uses[0..<r.values])
+            c: x86.context = (w: w, t: t, r: r, s: s, info: info, speed: objective == 2, debug: keep, reference: objective == 0, slots: registers.val.cells[0..<r.slots], values: registers.val.defs[0..<r.values], regs: regs[0..<27], arguments: arguments[0..<260], immediate_uses: registers.val.immediate_uses[0..<r.values])
             if arm then
                 ac: arm64.context = (plan: plan, s: s, info: info, speed: objective == 2, debug: keep, regs: bank[0..<97])
                 count = try arm64.make(ac)
@@ -92,16 +113,16 @@ allocate: (w: checking.table, t: lowering.table, nodes: []mut optimization.node,
                 debug.record_writes(plan, arm)
                 mut j: usize = 0
                 while j < r.slots do
-                    d.homes[r.slot_base + j] = cells[j]
+                    d.homes[r.slot_base + j] = registers.val.cells[j]
                     inc j
                 end while
             end if
             first := h.o.used[0]
             mut depth: [1]usize = zeroed
             if arm then
-                try aarch64.emit_reporting(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops, reports, reaches)
+                try aarch64.emit_reporting(d, plan, frame, bank, arguments, i + 1, cpu, checks, serial[0..<1], objective == 2, depth[0..<1], s.loops, reports, registers.val.reaches)
             else
-                try routines.emit_reporting(d, plan, frame, c, i + 1, cpu, checks, depth[0..<1], pooled, reports)
+                try routines.emit_using(d, plan, frame, c, i + 1, cpu, checks, depth[0..<1], pooled, reports, buffers)
             end if
             sizes[i] = frame.size
             depths[i] = 16 + frame.size + depth[0]

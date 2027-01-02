@@ -142,20 +142,24 @@ end diagnose_checks
 --  The driver, like its publication workspace, serves one request at a time.
 --  An array literal can use two tokens and one space per element.
 --  Layout is indexed by token, including EOF.
-mut tokens: [2 * node_capacity]scanner.token = zeroed
-mut spaces: [node_capacity]scanner.space = zeroed
-mut layout: [2 * node_capacity]parser.line_fact = zeroed
-source_capacity: usize = 257
-node_capacity: usize = 524288
+mut tokens: [1048576]scanner.token = zeroed
+mut spaces: [524288]scanner.space = zeroed
+mut layout: [1048576]parser.line_fact = zeroed
+source_capacity: usize = 1024
+name_capacity: usize = 131072
+declaration_capacity: usize = 98304
+selection_capacity: usize = 131073
+cell_capacity: usize = 262145
+node_capacity: usize = 1310720
 --  Row zero and persistent copies of generic bodies follow the node budget.
-instance_reserve: usize = 131073
+instance_reserve: usize = 262145
 row_capacity: usize = node_capacity + instance_reserve
 flow_pool: type = [2097153]checking.fact
 mut syntax_nodes: [node_capacity]syntax.node = zeroed
 mut syntax_edges: [node_capacity]usize = zeroed
 mut states: [node_capacity]modules.state = zeroed
 mut meanings: [node_capacity]resolution.meaning = zeroed
-mut type_rows: [row_capacity]checking.row = zeroed
+type_pool: type = [row_capacity]checking.row
 
 --  Discovery may have already read the implicit startup library
 --  when the entry source fails to parse. Trace only the loaded prefix.
@@ -247,7 +251,18 @@ reference_inputs: (host: context, r: request, app: directive_context, work: modu
     startup = logical
 end reference_inputs
 
+input_storage: type = struct
+    names_data: [4194304]u8
+    words: [name_capacity]scanning.entry
+    bytes: [16777216]u8
+    lines: [262144]usize
+    declarations: [524288]usize
+end input_storage
+
 compile: (host: context, initial: request) -> (status: i32) ! failure =
+    region := mem.allocate(host.memory, sizeof input_storage, alignof input_storage) else begin fail syntax.no_room end
+    defer mem.release(host.memory, region, sizeof input_storage)
+    input: ptr mut input_storage = ptr(usize(region))
     mut r := initial
     mut library_path: [8192]u8 = zeroed
     if lenof r.library == 0 then
@@ -259,14 +274,11 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         try library_root(host, r.library, path)
     end if
     mut objects: [source_capacity]files.identity = zeroed
-    mut names_data: [1048576]u8 = zeroed
     mut heads: [8193]usize = zeroed
-    mut words: [32768]scanning.entry = zeroed
-    names: scanning.table = (slots: words[0..<32768], data: names_data[0..<lenof names_data], index: heads[0..<8193])
+    word_limit := if toolchain.firmware(r.plan) then usize(32768) else name_capacity end if
+    names: scanning.table = (slots: input.val.words[0..<word_limit], data: input.val.names_data[0..<lenof input.val.names_data], index: heads[0..<8193])
     mut slots: [source_capacity]sources.record = zeroed
-    mut bytes: [8388608]u8 = zeroed
-    mut lines: [262144]usize = zeroed
-    mut entries: [1024]modules.entry = zeroed
+    mut entries: [2 * source_capacity]modules.entry = zeroed
     mut paths: [256]usize = zeroed
     mut startup: []u8 = ""
     --  Check reads the same optional static startup sources as compile.
@@ -280,23 +292,22 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     end if
     mut faults: [4096]scanner.fault = zeroed
     --  The parser also stacks every child of an unfinished literal here.
-    mut declarations: [node_capacity]usize = zeroed
     mut issues: [4096]parser.report = zeroed
     mut path: [65536]u8 = zeroed
     work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces], faults: faults[0..<4096],
-        layout: layout[0..<lenof layout], declarations: declarations[0..<lenof declarations], issues: issues[0..<4096], path: path[0..<65536])
+        layout: layout[0..<lenof layout], declarations: input.val.declarations[0..<lenof input.val.declarations], issues: issues[0..<4096], path: path[0..<65536])
     mut imports: [1024]usize = zeroed
     --  Source retention starts after discovery. Lend its full capacity
     --  to the reader for a large open buffer.
     mut scratch: []mut u8 = []
     if lenof r.analysis > 0 then scratch = r.analysis[0].bytes end if
     mut fs := try driver_inputs.discover(host.fs, work, names, r.operands, r.roots, r.library, startup,
-        r.tests_of, slots, bytes, lines, entries, paths, objects, host.errors, imports, scratch)
-    if lenof r.analysis > 0 then try retain_sources(r.analysis[0], fs, bytes, names, imports) end if
+        r.tests_of, slots, input.val.bytes, input.val.lines, entries, paths, objects, host.errors, imports, scratch)
+    if lenof r.analysis > 0 then try retain_sources(r.analysis[0], fs, input.val.bytes, names, imports) end if
     --  Keep the identity returned by each read. A new lookup here or
     --  at publication would forget a source renamed during compilation.
     for i in usize(0)..<lenof fs.slots do
-        original := try sources.get(fs.slots, bytes, fs.lines, lenof fs.slots, i + 1)
+        original := try sources.get(fs.slots, input.val.bytes, fs.lines, lenof fs.slots, i + 1)
         publication.protect(r.protected, original.name, objects[i]) else begin fail syntax.no_room end
     end for
     mut trees: [source_capacity]syntax.tree = zeroed
@@ -316,7 +327,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut progress: [1]modules.counts = zeroed
     mut options: [4096]modules.option_row = zeroed
     g: modules.graph = (units: units[0..<source_capacity], files: owners[0..<source_capacity], nodes: states[0..<lenof states], reports: reports[0..<4096], used: progress[0..<1])
-    mut cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: bytes[0..<lenof bytes],
+    mut cfg: modules.request = (g: g, store: store, names: names, facts: try target(r, names), bytes: input.val.bytes[0..<lenof input.val.bytes],
         overrides: overrides[0..<lenof r.settings], options: options[0..<4096])
     observers: [1]any modules.listener = [any(addr r.watch)]
     mut recovered: [source_capacity]bool = zeroed
@@ -324,8 +335,8 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     loop do
         modules.load_with_startup(fs, cfg, work, startup, observers) else (problem)
             fail problem when problem <> modules.invalid_source
-            try trace_sources(host, r, fs.slots[0..<progress[0].files], bytes)
-            if try syntax_failure(cfg, fs, work, host.errors, recovered[0..<scope], bytes) then
+            try trace_sources(host, r, fs.slots[0..<progress[0].files], input.val.bytes)
+            if try syntax_failure(cfg, fs, work, host.errors, recovered[0..<scope], input.val.bytes) then
                 r.analysis[0].holes = true
                 progress[0] = zeroed
                 for i in usize(0)..<lenof trees do trees[i] = zeroed end for
@@ -341,11 +352,11 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
           and progress[0].errors == 0 and lenof fs.slots > 0 then
             app: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
             (startup: selected, count, total: reached) := try reference_inputs(host, r, app, work,
-                slots, bytes, lines, entries, objects)
+                slots, input.val.bytes, input.val.lines, entries, objects)
             if lenof selected > 0 then
                 for i in lenof fs.slots..<count do
                     s := slots[i]
-                    publication.protect(r.protected, bytes[s.name_at..<s.text_at], objects[i]) else begin fail syntax.no_room end
+                    publication.protect(r.protected, input.val.bytes[s.name_at..<s.text_at], objects[i]) else begin fail syntax.no_room end
                 end for
                 fs.slots = slots[0..<count]
                 fs.entries = entries[0..<reached]
@@ -356,7 +367,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         end if
         break
     end loop
-    try trace_sources(host, r, fs.slots, bytes)
+    try trace_sources(host, r, fs.slots, input.val.bytes)
     for i in usize(0)..<progress[0].files do
         original := try sources.get(fs.slots, cfg.bytes, fs.lines, lenof fs.slots, owners[i].snapshot)
         owners[i].path = try scanning.intern(names, original.name)
@@ -406,14 +417,27 @@ dependency_warnings: (host: context, cfg: modules.request, fs: modules.host, lat
     end for
 end dependency_warnings
 
+resolution_storage: type = struct
+    scopes: [declaration_capacity]resolution.scope
+    declarations: [declaration_capacity]resolution.declaration
+end resolution_storage
+
 resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, description: device,
           later: []modules.issue) -> (status: i32) ! failure =
     mut replacements: [131072]u8 = zeroed
     mut edits: [4096]resolution.edit = zeroed
-    mut scopes: [32768]resolution.scope = zeroed
-    mut decls: [32768]resolution.declaration = zeroed
+    region := mem.allocate(host.memory, sizeof resolution_storage, alignof resolution_storage) else begin fail syntax.no_room end
+    defer mem.release(host.memory, region, sizeof resolution_storage)
+    storage: ptr mut resolution_storage = ptr(usize(region))
+    --  Every declaration needs a source node. Size the lookup index
+    --  by that upper bound for small requests.
+    files := cfg.g.used[0].files
+    last := cfg.store.trees[files - 1]
+    used := last.start + last.nodes
+    mut capacity := used
+    if capacity > declaration_capacity then capacity = declaration_capacity end if
     mut imports: [4096]resolution.binding = zeroed
-    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: scopes[0..<32768], declarations: decls[0..<32768], nodes: meanings[0..<lenof meanings], reports: cfg.g.reports, imports: imports[0..<4096])
+    data: resolution.table = (replacements: replacements[0..<131072], edits: edits[0..<4096], scopes: storage.val.scopes[0..<declaration_capacity], declarations: storage.val.declarations[0..<capacity], nodes: meanings[0..<lenof meanings], reports: cfg.g.reports, imports: imports[0..<4096])
     mut n := try resolution.project_names(cfg.store, cfg.names, data, cfg.g, cfg.options, cfg.bytes)
     try unresolved_heads(cfg, data)
     n.reports = cfg.g.used[0].reports
@@ -426,24 +450,30 @@ resolve: (host: context, r: request, fs: modules.host, cfg: modules.request, des
         for issue in cfg.g.reports[0..<n.reports] do fail refused when issue.code <> 201 end for
         n.reports = 0
     end if
-    files := cfg.g.used[0].files
     mut ordered: [source_capacity]sources.record = zeroed
     for i in usize(0)..<files do
         ordered[i] = fs.slots[cfg.g.files[i].snapshot - 1]
     end for
     --  Loading and resolution may need a larger store than checking.
     --  Pass on only published nodes, with room for checking's extra rows.
-    last := cfg.store.trees[files - 1]
-    used := last.start + last.nodes
-    fail syntax.no_room when used + instance_reserve > lenof type_rows
+    fail syntax.no_room when used + instance_reserve > row_capacity
     mut resolved := cfg
     resolved.store.items = cfg.store.items[0..<used]
     status = try check_types(host, r, resolved, fs, ordered[0..<files], data, n, description, later)
 end resolve
 
+jobs_storage: type = struct
+    work: [item_capacity + 1]checking.instance
+    selections: [selection_capacity]checking.selection
+    cells: [cell_capacity]checking.cell
+end jobs_storage
+
 check_types: (host: context, r: request, configuration: modules.request, fs: modules.host,
               slots: []sources.record, data: resolution.table, n: resolution.counts,
               description: device, later: []modules.issue) -> (status: i32) ! failure =
+    region := mem.allocate(host.memory, sizeof jobs_storage, alignof jobs_storage) else begin fail syntax.no_room end
+    defer mem.release(host.memory, region, sizeof jobs_storage)
+    jobs: ptr mut jobs_storage = ptr(usize(region))
     owners := configuration.g.files
     lines := fs.lines
     bytes := configuration.bytes
@@ -453,10 +483,10 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     --  Node ids are one-based. Leave room for generic instances and
     --  helper types above the last source node.
     row_limit := last.start + last.nodes + instance_reserve
-    mut work: [item_capacity + 1]checking.instance = zeroed
+    row_block := mem.allocate(host.memory, sizeof type_pool, alignof type_pool) else begin fail syntax.no_room end
+    defer mem.release(host.memory, row_block, sizeof type_pool)
+    type_rows: ptr mut type_pool = ptr(usize(row_block))
     mut tables: [source_capacity]checking.conformance = zeroed
-    mut selections: [8193]checking.selection = zeroed
-    mut cells: [65537]checking.cell = zeroed
     mut contexts: [4096]checking.issue_context = zeroed
     mut count: [12]usize = zeroed
     --  The checker owns the list head. Lowering records each emitted
@@ -472,7 +502,7 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     pool: ptr mut flow_pool = ptr(usize(block))
     flow_facts := pool.val[0..<lenof pool.val]
     flow_facts[0] = zeroed
-    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts, store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<lenof work], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts, store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: jobs.val.work[0..<lenof jobs.val.work], evidence: tables[0..<source_capacity], selections: jobs.val.selections[0..<selection_capacity], cells: jobs.val.cells[0..<cell_capacity], rows: type_rows.val[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.
@@ -524,5 +554,12 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
         fail refused
     end if
     fail refused when host.tools.cancellation() <> 0
-    status = try lower(host, r, configuration, w, data, fs, description)
+    --  Reserve the wide helpers and the scalar and two vector shapes
+    --  for each lane kind (6 through 19). All other rows are unused.
+    mut checked := w
+    limit := w.count[checking.high] + 5 + 3 * (19 - 6 + 1)
+    fail syntax.no_room when limit > lenof w.rows
+    for i in w.count[checking.high] + 1..<limit do w.rows[i] = zeroed end for
+    checked.rows = w.rows[0..<limit]
+    status = try lower(host, r, configuration, checked, data, fs, description)
 end check_types

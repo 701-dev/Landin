@@ -50,7 +50,7 @@ timings: (r: request, w: checking.table, units: []modules.unit, items: usize,
     return when lenof r.stage == 0
     blank: sources.snapshot = (id: 0, name: "", text: "", starts: [])
     empty: stage_reports.source = (snapshot: blank, logical: "", nodes: 0)
-    mut rows: [257]stage_reports.source = [257 of empty]
+    mut rows: [source_capacity]stage_reports.source = [of empty]
     for i in usize(0)..<lenof w.slots do
         snap := try sources.get(w.slots, w.bytes, w.lines, lenof w.slots, i + 1)
         key := units[w.owners[i].owner - 1].logical
@@ -77,8 +77,8 @@ check_report: (host: context, r: request, w: checking.table, units: []modules.un
     try timings(r, w, units, t.used[0], clock)
     mut build: [1048576]u8 = zeroed
     if lenof r.build > 0 then
-        mut logical: [257][]u8 = [257 of ""]
-        mut cache: [257]build_reports.digest = zeroed
+        mut logical: [source_capacity][]u8 = [of ""]
+        mut cache: [source_capacity]build_reports.digest = zeroed
         for i in usize(0)..<lenof w.slots do
             logical[i] = scanning.spelling(w.names, units[w.owners[i].owner - 1].logical) else ""
         end for
@@ -100,7 +100,7 @@ failed_stage: (host: context, r: request, cfg: modules.request, fs: modules.host
     return when lenof r.stage == 0 or r.dry
     blank: sources.snapshot = (id: 0, name: "", text: "", starts: [])
     empty: stage_reports.source = (snapshot: blank, logical: "", nodes: 0)
-    mut rows: [257]stage_reports.source = [257 of empty]
+    mut rows: [source_capacity]stage_reports.source = [of empty]
     count := cfg.g.used[0].files
     for i in usize(0)..<count do
         file := cfg.g.files[i]

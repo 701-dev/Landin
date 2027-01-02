@@ -134,8 +134,8 @@ end emit
 --  Call only after successful checking. The marks belong to this pass,
 --  so the checked program stays available to lowering and reports.
 public warn: (w: checking.table, errors: hosted.output, problems: []documenting.issue) -> none ! syntax.no_room =
-    mut marks: [32768]u8 = zeroed
-    mut replaced: [32768]replacement = zeroed
+    mut marks: [98304]u8 = zeroed
+    mut replaced: [98304]replacement = zeroed
     fail syntax.no_room when lenof w.declarations > lenof marks
     for job in usize(1)..w.count[checking.jobs] do
         task := w.work[job]
@@ -151,7 +151,7 @@ public warn: (w: checking.table, errors: hosted.output, problems: []documenting.
 
     --  Resolution visits the initializer before declaring its name.
     --  Restore source order when an initializer declares locals too.
-    mut used: [32768]u8 = zeroed
+    mut used: [98304]u8 = zeroed
     mut order: [8192]advice = zeroed
     mut controls: [4096]scanner.fault = zeroed
     for source in usize(1)..lenof w.slots do
