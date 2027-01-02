@@ -24,16 +24,19 @@ startup: (c: context) -> none ! syntax.no_room =
         end if
     end while
     if check <> 0 then
-        try ins(c, "addi sp, sp, -32")
-        try ins(c, "sd a0, 0(sp)")
-        try ins(c, "sd a1, 8(sp)")
-        try ins(c, "sd a2, 16(sp)")
+        arguments: [3][]u8 = ["a0", "a1", "a2"]
+        store: []u8 = if c.word == 4 then "sw" else "sd" end if
+        load_op: []u8 = if c.word == 4 then "lw" else "ld" end if
+        try ins(c, try cat(c, "addi sp, sp, -", try num(c, 4 * c.word)))
+        for j in usize(0)..<lenof arguments do
+            try binary(c, store, arguments[j], try cat(c, try num(c, j * c.word), "(sp)"))
+        end for
         try unary(c, "call", sym(c, check))
         clobber(c)
-        try ins(c, "ld a0, 0(sp)")
-        try ins(c, "ld a1, 8(sp)")
-        try ins(c, "ld a2, 16(sp)")
-        try ins(c, "addi sp, sp, 32")
+        for j in usize(0)..<lenof arguments do
+            try binary(c, load_op, arguments[j], try cat(c, try num(c, j * c.word), "(sp)"))
+        end for
+        try ins(c, try cat(c, "addi sp, sp, ", try num(c, 4 * c.word)))
     end if
     if init <> 0 then
         try unary(c, "call", sym(c, init))

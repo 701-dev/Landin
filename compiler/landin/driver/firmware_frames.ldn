@@ -60,7 +60,7 @@ frame_requirements: (w: checking.table, key: usize, inout local: u64, inout outg
 end frame_requirements
 
 firmware_frames: (r: request, w: checking.table, errors: hosted.output) -> none ! failure =
-    return when lenof r.firmware_entry == 0 or modules.same(r.mode, "check")
+    return when lenof r.firmware_entry == 0 or modules.among(r.mode, "check linker-script")
     return when not modules.same(r.plan.target, "xtensa")
     stack := r.reservation[0]
     mut rejected := false

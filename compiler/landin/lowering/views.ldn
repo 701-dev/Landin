@@ -94,7 +94,7 @@ root_declarations: (w: checking.table, t: table, rooted: bool, entry: []u8) -> n
             local = modules.same(name, entry) or modules.same(name, "panic_handler")
         end if
         if w.rows[key].assembly_named or n.section <> 0 or n.alignment <> 0 or n.vector <> 0 or n.region <> 0 or n.boot <> 0 or n.keep <> 0
-            or (n.external == 0 and (t.aliases[i] <> 0 or (d.sort == 0 and (local or n.machine <> 0)))) then
+            or (n.external == 0 and (t.aliases[i] <> 0 or (d.sort == 0 and (local or (lenof entry == 0 and n.machine <> 0))))) then
             retain(t, i + 1)
         end if
     end for
