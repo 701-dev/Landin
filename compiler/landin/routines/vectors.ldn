@@ -304,6 +304,46 @@ vector_move: (c: context, src: []u8, dst: []u8, scratch: []u8, prefix: []u8) -> 
     end if
 end vector_move
 
+--  Keep the original addition order and rounding. Each extraction feeds
+--  just its following add, so the low lane can be read in place and the
+--  upper half need only be extracted once.
+sum_lanes: (c: context, id: usize, v: lowering.instruction, bytes: usize) -> (done: bool) ! syntax.no_room =
+    done = false
+    return when c.plan.reference or c.level < 3 or (v.lane_type <> 18 and v.lane_type <> 19)
+    source := operand(c, id, 1)
+    return when c.plan.values[source - 1].kind <> 3 or id + 2 * v.lanes - 1 > c.plan.r.values
+    for k in usize(0)..<v.lanes do
+        part := id + 2 * k
+        lane := inst(c, part)
+        sum := inst(c, part + 1)
+        return when lane.op <> 71 or lane.payload <> u128(k) or operand(c, part, 1) <> source or c.uses[part - 1] <> 1
+        return when sum.op <> 42 or operand(c, part + 1, 2) <> part
+        return when c.plan.values[part - 1].kind <> 3 or c.plan.values[part].kind <> 3 or c.plan.values[operand(c, part + 1, 1) - 1].kind <> 3
+    end for
+    half := 16 / bytes
+    mut base: []u8 = try held(c, source, 16)
+    name := try cat(c, "vadd", fp_suffix(v.lane_type))
+    for k in usize(0)..<v.lanes do
+        part := id + 2 * k
+        if k == half then
+            base = "%xmm0"
+            try binary(c, "vextractf128", try cat(c, "$1, ", try val(c, source)), base)
+        end if
+        mut addend: []u8 = base
+        within := k % half
+        if within <> 0 then
+            addend = try val(c, part)
+            amount: []u8 = if bytes == 8 then "$0xee" else try imm(c, within) end if
+            try binary(c, "vpshufd", try join(c, amount, ", ", base), addend)
+        end if
+        left := try val(c, operand(c, part + 1, 1))
+        try binary(c, name, addend, try join(c, left, ", ", try val(c, part + 1)))
+        c.reached[part - 1] = 1
+        c.reached[part] = 1
+    end for
+    done = true
+end sum_lanes
+
 extract: (c: context, id: usize, v: lowering.instruction, bytes: usize, prefix: []u8) -> none ! syntax.no_room =
     source: usize = operand(c, id, 1)
     index: usize = usize(v.payload)
@@ -532,6 +572,7 @@ vector: (c: context, id: usize) -> none ! syntax.no_room =
         end if
         try vector_move(c, into, try val(c, id), scratch, prefix)
     elsif v.op == 71 then
+        return when try sum_lanes(c, id, v, bytes)
         try extract(c, id, v, bytes, prefix)
     elsif v.op == 72 then
         try insert_lane(c, id, v, bytes, scratch, prefix, wide)

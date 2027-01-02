@@ -82,13 +82,25 @@ def check(ada, landin, folder):
     compare(ada, landin, folder, 'upper lanes',
             ['--level=x86-64-v3', '--optimize=size', src],
             patterns=[rb'%ymm', rb'vzeroupper\n\tcall .*decode', rb'vzeroupper\n\tcall .*stack_switch'])
+    # Exercise register sums and fused multiply-add even on a host that
+    # cannot execute AVX2. The executable checks below use the base level.
+    for fixture, pattern in (('optimize-narrow', rb'vaddss '),
+                             ('dense-multiply-fused', rb'vfmadd231sd ')):
+        base = driver_cases.FIXTURES / 'runtime' / fixture
+        meta = driver_cases.fixture_meta.read(base)
+        compare(ada, landin, folder, fixture,
+                ['--level=x86-64-v3', '--optimize=speed', '--specialize=auto',
+                 *meta.library_arguments(base), *meta.source_arguments(base)],
+                patterns=[pattern])
     for fixture, opt, spec in (
             ('counted-loops-on-lanes', 'speed', 'auto'),
             ('distinct-equality-over-atoms-and-pointers', 'none', 'off'),
             ('field-conformance', 'speed', 'auto'),
             ('field-conformance', 'speed', 'all'),
             ('benchmark-game-n-body', 'size', 'auto'),
-            ('benchmark-game-spectral-norm', 'speed', 'auto')):
+            ('benchmark-game-spectral-norm', 'speed', 'auto'),
+            ('measure-library-wire', 'size', 'auto'),
+            ('measure-library-text', 'speed', 'auto')):
         base = driver_cases.FIXTURES / 'runtime' / fixture
         meta = driver_cases.fixture_meta.read(base)
         compare(ada, landin, folder, f'{fixture} {opt}/{spec}',
