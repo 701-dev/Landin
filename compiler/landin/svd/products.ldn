@@ -7,11 +7,11 @@ import core/mem
 mut lines: [33554432]u8 = zeroed
 mut length: usize = 0
 mut metadata: [67108864]u8 = zeroed
-mut filenames: [4096][]u8 = [of ""]
-mut products: [4096][]u8 = [of ""]
+mut filenames: []mut []u8 = []
+mut products: []mut []u8 = []
 mut made: usize = 0
 mut manifest_index: usize = 0
-mut declarations: [65536][]u8 = [of ""]
+mut declarations: []mut []u8 = []
 mut declared: usize = 0
 
 declare_name: (s: []u8, n: usize) -> none ! failure =

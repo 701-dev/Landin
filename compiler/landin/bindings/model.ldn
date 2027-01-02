@@ -15,8 +15,8 @@ mut pending: [32768]usize = zeroed
 mut needed: usize = 0
 mut functions: [8192]usize = zeroed
 mut callable: usize = 0
-mut claims: [32768][]u8 = [of ""]
-mut owners: [32768][]u8 = [of ""]
+mut claims: []mut []u8 = []
+mut owners: []mut []u8 = []
 mut claimed: usize = 0
 
 claim: (s: []u8, ctx: []u8) -> none ! failure =

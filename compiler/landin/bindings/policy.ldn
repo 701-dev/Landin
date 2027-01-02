@@ -10,8 +10,8 @@ mut namespace: []u8 = ""
 mut policy_hash: []u8 = ""
 mut selected: usize = 0
 mut entries: [8192]usize = zeroed
-mut contexts: [8192][]u8 = [of ""]
-mut labels: [8192][]u8 = [of ""]
+mut contexts: []mut []u8 = []
+mut labels: []mut []u8 = []
 mut abi: usize = 0
 
 model: () -> (s: []u8) =

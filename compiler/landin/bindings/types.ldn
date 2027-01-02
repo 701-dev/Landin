@@ -45,7 +45,7 @@ end c_type
 empty: c_type = (k: 0, s: "", order: "", why: "", node: 0, child: 0, tag: 0, alias: 0, choice: 0, first: 0, size: 0, extent: 0, alignment: 0,
                  const: false, variadic: false, old: false, needed: false, busy: false, classified: false, native: false, packed: false,
                  flexible: false, indirect: false, reference: false, retains: false, emitted: false)
-mut types: [32768]c_type = [of empty]
+mut types: []mut c_type = []
 mut type_count: usize = 1
 mut param_types: [65536]usize = zeroed
 mut param_nodes: [65536]usize = zeroed

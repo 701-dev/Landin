@@ -1,8 +1,10 @@
 import compiler/landin/diagnostics
 import compiler/landin/files
+import compiler/landin/generator_tables
 import compiler/landin/publication
 import compiler/landin/responses
 import compiler/landin/sources
+import core/arena
 import core/json
 import core/mem
 import core/text/scanning
@@ -26,9 +28,11 @@ options: [7][]u8 = ["--help", "--verbose", "--quiet", "--color", "--diagnostics"
 short: [3][]u8 = ["-h", "-v", "-q"]
 mut values: [7][]u8 = [of ""]
 mut supplied: [7]bool = zeroed
-mut args: [8192][]u8 = [of ""]
-mut operands: [8192][]u8 = [of ""]
+mut args: []mut []u8 = []
+mut operands: []mut []u8 = []
 mut files_given: usize = 0
+--  One invocation owns the argument tables and the tables in initialize.
+mut workspace: [40 * 1024 * 1024]u8 = zeroed
 mut expanded: [4194304]u8 = zeroed
 
 help: () -> none ! mem.out_of_memory =
@@ -177,6 +181,10 @@ dispatch: (h: host, hash: []u8, argv: [][]u8) -> none ! failure =
     mut r: responses.expansion = (bytes: expanded[0..<lenof expanded], arguments: spans[0..<8192], inputs: consumed[0..<8192], count: 0, consumed: 0, problem: "", subject: zeroed)
     responses.expand(h.fs, argv, r) else begin fail mem.out_of_memory end
     if lenof r.problem > 0 then try bad([r.problem, expanded[r.subject.first..<r.subject.limit]]) end if
+    mut state: arena.space = zeroed
+    memory := arena.over(state, addr workspace[0], lenof workspace)
+    args = try generator_tables.strings(memory, 8192)
+    operands = try generator_tables.strings(memory, 8192)
     for i in usize(0)..<r.count do args[i] = expanded[spans[i].first..<spans[i].limit] end for
     try parse(r.count)
     if supplied[0] then try help() return end if
@@ -188,7 +196,7 @@ dispatch: (h: host, hash: []u8, argv: [][]u8) -> none ! failure =
     for input in consumed[0..<r.consumed] do
         publication.protect(p, expanded[input.path.first..<input.path.limit], input.object) else begin fail mem.out_of_memory end
     end for
-    try initialize()
+    try initialize(memory)
     try generate(h, p)
 end dispatch
 

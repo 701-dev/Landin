@@ -63,7 +63,7 @@ resolved: (n: usize, reg: usize, ctx: []u8) -> (found: usize) ! failure =
     if tree[n].count > 0 then try unsupported(n, [ctx, "'s derived enumeratedValues has children of its own"]) end if
 end resolved
 
-mut enc_names: [65536][]u8 = [of ""]
+mut enc_names: []mut []u8 = []
 mut enc_values: [65536]usize = zeroed
 
 encodings: (w: ptr mut json.writer, n: usize, reg: usize, ctx: []u8, width: usize, stem: []u8) -> (kind: []u8) ! failure =

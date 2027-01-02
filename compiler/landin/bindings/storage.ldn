@@ -1,5 +1,6 @@
 --  One invocation. Slices kept past the next Clang call refer to the
 --  retained document, argument store or append-only spelling pool.
+import core/arena
 import core/cmp
 import core/data
 import core/json
@@ -7,6 +8,7 @@ import core/mem
 import core/sha2
 import core/text
 import strings/hex
+import compiler/landin/generator_tables
 import compiler/landin/modules
 import compiler/landin/scanner
 
@@ -163,7 +165,29 @@ compiler.assert(alignof data.tree <= alignof u64)
 mut backing: [128]u64 = zeroed
 mut docs: []mut data.tree = []
 
-initialize: () -> none ! mem.out_of_memory =
+initialize: (memory: arena.arena) -> none ! mem.out_of_memory =
+    arguments = try generator_tables.strings(memory, 32768)
+    blank_mapping: mapping = (path: "", mapped: "", diagnostic: "", order: 0)
+    try generator_tables.fill(memory, maps, 16388, blank_mapping)
+    blank_metadata: metadata = (key: "", value: "", form: 0, first: 0, last: 0, next: 0)
+    try generator_tables.fill(memory, meta, 131072, blank_metadata)
+    claims = try generator_tables.strings(memory, 32768)
+    owners = try generator_tables.strings(memory, 32768)
+    contexts = try generator_tables.strings(memory, 8192)
+    labels = try generator_tables.strings(memory, 8192)
+    logical = try generator_tables.strings(memory, 8192)
+    physical = try generator_tables.strings(memory, 8192)
+    contents = try generator_tables.strings(memory, 8192)
+    for i in usize(0)..<lenof lines do
+        lines[i] = try generator_tables.strings(memory, 32768)
+    end for
+    symbols = try generator_tables.strings(memory, 32768)
+    blank_optional_type: optional_type = (site: "", member: "", stem: "")
+    try generator_tables.fill(memory, optionals, 8192, blank_optional_type)
+    originals = try generator_tables.strings(memory, 2048)
+    renamed = try generator_tables.strings(memory, 2048)
+    reserved = try generator_tables.strings(memory, 16384)
+    try generator_tables.fill(memory, types, 32768, empty)
     mut store := mem.storage_over(item: data.tree, base: ptr(usize(addr backing[0])), slots: 1)
     _ = try mem.admit(store, data.over(nodes, chars))
     docs = mem.used(store)

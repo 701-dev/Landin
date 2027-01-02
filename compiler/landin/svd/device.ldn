@@ -13,10 +13,10 @@ element: type = struct
     attributes: usize
 end element
 mut tree: [524288]element = zeroed
-mut tags: [524288][]u8 = [of ""]
-mut bodies: [524288][]u8 = [of ""]
-mut attribute: [524288][]u8 = [of ""]
-mut derived: [524288][]u8 = [of ""]
+mut tags: []mut []u8 = []
+mut bodies: []mut []u8 = []
+mut attribute: []mut []u8 = []
+mut derived: []mut []u8 = []
 mut edges: [524288]usize = zeroed
 mut added_from: usize = 0
 

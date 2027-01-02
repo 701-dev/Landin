@@ -1,4 +1,5 @@
 -- One command owns the retained inputs, policy and generated spellings.
+import core/arena
 import core/cmp
 import core/data
 import core/json
@@ -6,6 +7,7 @@ import core/mem
 import core/sha2
 import core/text
 import strings/hex
+import compiler/landin/generator_tables
 import compiler/landin/modules
 import compiler/landin/scanner
 
@@ -112,7 +114,19 @@ compiler.assert(alignof data.tree <= alignof u64)
 mut backing: [128]u64 = zeroed
 mut docs: []mut data.tree = []
 
-initialize: () -> none ! mem.out_of_memory =
+initialize: (memory: arena.arena) -> none ! mem.out_of_memory =
+    tags = try generator_tables.strings(memory, 524288)
+    bodies = try generator_tables.strings(memory, 524288)
+    attribute = try generator_tables.strings(memory, 524288)
+    derived = try generator_tables.strings(memory, 524288)
+    enc_names = try generator_tables.strings(memory, 65536)
+    blank_irq_pair: irq_pair = (name: "", slot: 0)
+    try generator_tables.fill(memory, original, 65536, blank_irq_pair)
+    try generator_tables.fill(memory, pairs, 65536, blank_irq_pair)
+    filenames = try generator_tables.strings(memory, 4096)
+    products = try generator_tables.strings(memory, 4096)
+    declarations = try generator_tables.strings(memory, 65536)
+    destinations = try generator_tables.strings(memory, 4096)
     mut store := mem.storage_over(item: data.tree, base: ptr(usize(addr backing[0])), slots: 1)
     _ = try mem.admit(store, data.over(nodes, chars))
     docs = mem.used(store)

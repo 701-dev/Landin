@@ -5,7 +5,7 @@ import core/mem
 import core/sort
 import core/text
 
-mut arguments: [32768][]u8 = [of ""]
+mut arguments: []mut []u8 = []
 mut base: usize = 0
 mut captured: [134217728]u8 = zeroed
 mut errors: [4194304]u8 = zeroed
@@ -17,7 +17,7 @@ mapping: type = struct
     diagnostic: []u8
     order: usize
 end mapping
-mut maps: [16388]mapping = [of (path: "", mapped: "", diagnostic: "", order: 0)]
+mut maps: []mut mapping = []
 mut roots: usize = 0
 mut replacements: usize = 0
 

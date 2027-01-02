@@ -10,11 +10,11 @@ definitions: usize = 3
 prototypes: usize = 4
 bodies: usize = 5
 exports: usize = 6
-mut lines: [7][32768][]u8 = [of [of ""]]
+mut lines: [7][]mut []u8 = [of []]
 mut lengths: [7]usize = zeroed
 mut stdarg: bool = false
 mut stdlib: bool = false
-mut symbols: [32768][]u8 = [of ""]
+mut symbols: []mut []u8 = []
 mut symbol_count: usize = 0
 
 line: (section: usize, parts: [][]u8) -> none ! mem.out_of_memory =
@@ -96,7 +96,7 @@ optional_type: type = struct
     member: []u8
     stem: []u8
 end optional_type
-mut optionals: [8192]optional_type = [of (site: "", member: "", stem: "")]
+mut optionals: []mut optional_type = []
 mut optional_count: usize = 0
 
 optional_for: (site: []u8, member: []u8) -> (s: []u8) ! failure =

@@ -7,9 +7,9 @@ import core/text/paths
 filenames: [4][]u8 = ["bindings.ldn", "adapters.c", "exports.h", "bindings.json"]
 mut products: [4][]u8 = [of ""]
 mut destinations: [4][]u8 = [of ""]
-mut logical: [8192][]u8 = [of ""]
-mut physical: [8192][]u8 = [of ""]
-mut contents: [8192][]u8 = [of ""]
+mut logical: []mut []u8 = []
+mut physical: []mut []u8 = []
+mut contents: []mut []u8 = []
 mut cwd: []u8 = ""
 mut root: []u8 = ""
 mut work: []u8 = ""
