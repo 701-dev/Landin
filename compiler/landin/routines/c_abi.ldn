@@ -39,7 +39,7 @@ c_xmm: (c: context, index: usize) -> (s: []u8 from c) ! syntax.no_room =
 end c_xmm
 
 c_copy: (c: context, bytes: u64, alignment: usize) -> none ! syntax.no_room =
-    if c.allocation.speed and bytes <= 384 then
+    if c.allocation.speed and bytes > 0 and bytes <= 384 then
         try transfer(c, usize(bytes), true, alignment)
         return
     end if
@@ -285,11 +285,7 @@ c_call: (c: context, id: usize) -> none ! syntax.no_room =
     if proto.variadic <> 0 and not c.h.coff then
         try binary(c, "movb", try imm(c, p.fp), "%al")
     end if
-    if offset <> 0 then
-        try unary(c, "call", try cat(c, "*", try val(c, operand(c, id, 1))))
-    else
-        try unary(c, "call", sym(c, target))
-    end if
+    try call_target(c, id, target, offset <> 0)
     if not answer.memory and answer.bytes > 0 then
         if answer.aggregate then
             try binary(c, "movq", try val(c, operand(c, id, offset + 1)), "%r11")

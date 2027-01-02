@@ -247,7 +247,9 @@ convert: (c: context, id: usize, v: lowering.instruction, a: usize, source: usiz
     elsif into == 18 or into == 19 then
         tail: []u8 = fp_suffix(into)
         op: []u8 = try join(c, "cvtsi2", tail, "q")
-        dst := try destination(c, id)
+        --  Boolean conversion uses the accumulator even at speed.
+        mut dst: []u8 = "%xmm0"
+        if source <> 20 then dst = try destination(c, id) end if
         wide := m == 8 and not signed(source)
         if wide then
             try binary(c, "testq", converts, converts)
