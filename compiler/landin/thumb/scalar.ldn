@@ -79,8 +79,8 @@ arithmetic: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.no
             upper = "adcs"
         end if
         if c.p.thumb2 and (dest <> 0 or c.plan.values[a - 1].reg <> 0 or c.plan.values[b - 1].reg <> 0) then
-            x: usize = try read_operand(c, a, 0)
-            y: usize = try read_operand(c, b, 2)
+            x := try integer_pair(c, a, 0, 16)
+            y := try integer_pair(c, b, if x == 2 then 0 else 2 end if, x)
             try three(c, op, try reg(c, dest), try reg(c, x), try reg(c, y))
             try three(c, upper, try reg(c, high(dest)), try reg(c, high(x)), try reg(c, high(y)))
         else

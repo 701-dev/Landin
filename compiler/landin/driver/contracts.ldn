@@ -1,3 +1,4 @@
+import compiler/landin/build_reports
 import compiler/landin/checking
 import compiler/landin/diagnostics
 import compiler/landin/hosted
@@ -118,6 +119,9 @@ end prepares_stack
 --  Both check and compile validate the panic handler with the
 --  selected frames before publishing any reports or products.
 handler_frames: type = struct
+    reporting: bool
+    rows: [item_capacity]build_reports.routine
+    count: usize
     sizes: [item_capacity]usize
     depths: [item_capacity]usize
 end handler_frames

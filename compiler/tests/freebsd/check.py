@@ -930,10 +930,10 @@ def load_prepared(args):
     require(manifest['results'], 'empty prepared fixture selection')
     if manifest['scope'] == 'complete':
         if args.kind == 'debugger':
-            require({r['label'] for r in manifest['results']} ==
-                    {kind + '-' + o + '-' + s for o, s in PROFILES for kind in ('debug', 'switch')}
-                    | {'dap'}
-                    and len(manifest['results']) == 2 * len(PROFILES) + 1,
+            expected = {kind + '-' + o + '-' + s for o, s in PROFILES
+                        for kind in ('debug', 'switch', 'trap')} | {'dap'}
+            require({r['label'] for r in manifest['results']} == expected
+                    and len(manifest['results']) == len(expected),
                     'prepared debugger profiles incomplete')
         else:
             expected = {(str(p.relative_to(ROOT / 'compiler/tests/fixtures')), o, s, level)

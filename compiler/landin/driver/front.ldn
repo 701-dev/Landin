@@ -362,7 +362,9 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     try package_imports(host, cfg, fs, r)
     if cfg.facts.arm and cfg.facts.bits == 32 and progress[0].errors == 0 then
         context_in: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
-        cfg.facts.vfp = try described_float(context_in)
+        (vfp, cache_line) := try described_features(context_in)
+        cfg.facts.vfp = vfp
+        cfg.facts.cache_line = cache_line
     end if
     try modules.configure(cfg)
     if lenof r.analysis > 0 then editor_options(r.analysis[0], cfg) end if

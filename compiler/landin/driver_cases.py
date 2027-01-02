@@ -693,6 +693,8 @@ end unused
             yield f'{target}-{name}', flags, program, 0
             yield f'{target}-{name}-lines', [*flags, '--debug=lines'], program, 0
         yield f'{target}-start', [*flags, '--firmware-entry=start'], private, 0
+        yield f'{target}-build-report', [
+            *flags, '--firmware-entry=start', '--build-report=build.json'], private, 0
         yield f'{target}-ram-layout', [*flags, '--firmware-layout=ram'], mixed, 0
         # The selected root follows two pruned routines. Number it after
         # pruning and use the handler's atom ranks for overflow and return.
@@ -708,6 +710,15 @@ end panic_handler
         for opt in ('none', 'size', 'speed'):
             yield f'{target}-panic-{opt}', [
                 *flags, '--firmware-entry=tick', '--optimize=' + opt], handler, 0
+    yield 'thumb2-wide-shifts', [
+        'compile', library, '--target=cortex-m0', '--level=armv7e-m', '--emit=asm',
+        '--build-report=build.json', 'main.ldn', '-o', 'out.s'], b"""public across: (x: u64) -> (n: u64) =
+    n = (x << 7) | (x >> 19) | (x << 32) | (x >> 32) | (x << 37)
+end across
+public signed_word: (x: i64) -> (n: i64) =
+    n = (x >> 3) | (x >> 43)
+end signed_word
+""", 0
     prepared = source('runtime/stack-exhausted-reaches-the-handler')
     # The handler reads its kind. At size the destination can be r4,
     # also the scratch register for the two validity bounds.
@@ -774,6 +785,20 @@ end main
     for target in ('linux-x86-64', 'linux-arm64', 'darwin-arm64', 'freebsd-x86-64',
                    'freebsd-arm64', 'windows-x86-64', 'windows-arm64'):
         args = [*hosted, '--target=' + target]
+        if target in ('freebsd-arm64', 'windows-arm64'):
+            yield target + '-inlined-slice', [
+                *args, '--optimize=speed', '--specialize=auto'], source('runtime/static-origin-satisfies-from'), 0
+        if target == 'windows-arm64':
+            yield target + '-switch-tls', [*args, '--debug=full'], source('runtime/stack-switch-frames'), 0
+        if target.startswith('freebsd-'):
+            # Exercise the actual link. The bootstrap's dry run skips
+            # the search for unsatisfied imports.
+            link = ['compile', library, '--target=' + target, '--toolchain=./tool',
+                    'main.ldn', '-o', 'program']
+            declaration = b'extern(c) pthread_create: () -> (status: i32)\n'
+            yield target + '-threads', link, declaration + (
+                b'public main: () -> (code: i32) = code = pthread_create() end main\n'), 0
+            yield target + '-no-threads', link, declaration + addition, 0
         yield target + '-stack-trap', args, source('runtime/stack-prepare-too-small-traps'), 0
         yield target + '-reciprocals', [*args, '--optimize=speed'], source(
             'runtime/division-by-constants-agrees-with-division'), 0
@@ -882,6 +907,16 @@ public take: (sink x: u32) -> (n: u32) = n = x end take
         (work / 'request').write_text('run\n--link=libc\nmain.ldn\n')
     if name == 'abi':
         shutil.copyfile(FIXTURES / 'abi/link-symbol-exports/peer.c', work / 'peer.c')
+    if name.startswith('freebsd-') and name.endswith('-threads'):
+        (work / 'tool').write_text(f'#!{sys.executable}\n' + """
+import os, sys
+from pathlib import Path
+expected = 0 if os.environ['DRIVER_MARKER'].endswith('-no-threads') else 1
+if sys.argv.count('-lthr') != expected:
+    sys.exit(f'expected {expected} FreeBSD thread libraries')
+Path(sys.argv[sys.argv.index('-o') + 1]).write_bytes(b'linked')
+""")
+        (work / 'tool').chmod(0o700)
     if name in ('fail', 'cancel'):
         (work / 'program').write_bytes(b'prior')
         (work / 'tool').write_text(f'#!{sys.executable}\n' + """

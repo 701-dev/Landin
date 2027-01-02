@@ -41,6 +41,49 @@ reach: (c: hosted.context, inout found: links, id: usize, caller: usize) -> none
     inc found.count
 end reach
 
+unsatisfied: (c: hosted.context, inout found: links) -> none ! syntax.no_room =
+    fail syntax.no_room when c.t.used[0] > lenof found.pending
+    roots: [5][]u8 = ["_landin_start", "main", "_landin_host_initialize_arguments", "_landin_host_check_level", "panic_handler"]
+    for root in roots do
+        for i in usize(0)..<c.t.used[0] do
+            if c.t.items[i].foreign == 0 and modules.same(hosted.word(c, c.names.symbols[i].source), root) then
+                reach(c, found, i + 1, 0)
+            end if
+        end for
+    end for
+    for i in usize(0)..<c.t.used[0] do
+        if c.t.items[i].datum <> 0 then reach(c, found, i + 1, 0) end if
+    end for
+    while found.waiting <> 0 do
+        dec found.waiting
+        caller := found.pending[found.waiting]
+        r := c.t.items[caller - 1]
+        for j in r.descriptors..<r.descriptors + r.descriptor_count do
+            reach(c, found, c.t.descriptors[j].target, caller)
+        end for
+        for j in r.value_base..<r.value_base + r.values do
+            v := c.t.values[j]
+            if v.op == lowering.call or v.op == 60 then
+                reach(c, found, usize(v.payload), caller)
+            elsif v.op == 63 then
+                source := verifier.calls_witness(c.w, c.t, v.payload)
+                for k in usize(1)..c.w.count[checking.tables] do
+                    reach(c, found, hosted.projected_target(c, v, source, k), caller)
+                end for
+            end if
+        end for
+    end while
+end unsatisfied
+
+starts_threads: (c: hosted.context) -> (needed: bool) ! syntax.no_room =
+    mut found: links = zeroed
+    try unsatisfied(c, found)
+    needed = false
+    for name in found.missing[0..<found.count] do
+        if modules.same(hosted.word(c, name), "pthread_create") then needed = true return end if
+    end for
+end starts_threads
+
 static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> none ! failure =
     return when not plan.plan.static_link or modules.same(plan.mode, "asm")
     return when not modules.among(plan.plan.target, "linux-x86-64 linux-arm64 linux-rv64")
@@ -75,37 +118,7 @@ static_imports: (c: hosted.context, plan: request, errors: hosted.output) -> non
         try refuse_static(out, errors)
     end if
     mut found: links = zeroed
-    fail syntax.no_room when c.t.used[0] > lenof found.pending
-    roots: [5][]u8 = ["_landin_start", "main", "_landin_host_initialize_arguments", "_landin_host_check_level", "panic_handler"]
-    for root in roots do
-        for i in usize(0)..<c.t.used[0] do
-            if c.t.items[i].foreign == 0 and modules.same(hosted.word(c, c.names.symbols[i].source), root) then
-                reach(c, found, i + 1, 0)
-            end if
-        end for
-    end for
-    for i in usize(0)..<c.t.used[0] do
-        if c.t.items[i].datum <> 0 then reach(c, found, i + 1, 0) end if
-    end for
-    while found.waiting <> 0 do
-        dec found.waiting
-        caller := found.pending[found.waiting]
-        r := c.t.items[caller - 1]
-        for j in r.descriptors..<r.descriptors + r.descriptor_count do
-            reach(c, found, c.t.descriptors[j].target, caller)
-        end for
-        for j in r.value_base..<r.value_base + r.values do
-            v := c.t.values[j]
-            if v.op == lowering.call or v.op == 60 then
-                reach(c, found, usize(v.payload), caller)
-            elsif v.op == 63 then
-                source := verifier.calls_witness(c.w, c.t, v.payload)
-                for k in usize(1)..c.w.count[checking.tables] do
-                    reach(c, found, hosted.projected_target(c, v, source, k), caller)
-                end for
-            end if
-        end for
-    end while
+    try unsatisfied(c, found)
     return when found.count == 0
 
     try hosted.append(out, "error[L0500]: a static link of ")

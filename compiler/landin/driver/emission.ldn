@@ -162,11 +162,14 @@ emit: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t
         stack = try aarch64.support_reporting(c, symbols_on, reports)
     end if
     try trap_sites.reporter(d, reports, prepares)
+    if c.arm then try hosted.finish_data(c, stack or thread) end if
     if symbols_on then
         try debug_sections(host, d, stack)
     end if
-    if not c.arm then try routines.trailer(c, stack) end if
-    try hosted.finish_data(c, stack or thread)
+    if not c.arm then
+        try routines.trailer(c, stack)
+        try hosted.finish_data(c, stack or thread)
+    end if
     if c.arm then
         try aarch64.trailer(c)
     elsif handler <> 0 then
@@ -210,6 +213,7 @@ publish: (host: context, r: request, c: hosted.context, units: []modules.unit,
     mut plan := r.plan
     mut inputs: link_storage = zeroed
     if modules.among(r.mode, "exe run") then
+        if modules.among(plan.target, "freebsd-arm64 freebsd-x86-64") then plan.threads = try starts_threads(c) end if
         try collect_links(host.fs, w, inputs, plan)
         bytes := inputs.bytes[0..<inputs.used[0]]
         plan.directories = (bytes: bytes, items: inputs.directories[0..<inputs.paths])

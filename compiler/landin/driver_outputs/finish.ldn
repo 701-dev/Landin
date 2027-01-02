@@ -73,10 +73,16 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
         end if
     end for
     try write(fs, g, 0, assembly)
+    mut report_index: usize = 0
     mut index: usize = 1
-    for doc in reports do
+    for i in usize(0)..<lenof reports do
+        doc := reports[i]
         if lenof doc.path > 0 then
-            try write(fs, g, index, doc.bytes)
+            if i == 1 and lenof board.report > 0 then
+                report_index = index
+            else
+                try write(fs, g, index, doc.bytes)
+            end if
             inc index
         end if
     end for
@@ -86,12 +92,14 @@ emit: (fs: any files.filesystem, tools: any processes.runner, h: any publication
     end if
     mut plan := request
     plan.assembly = publication.stage(g, 0)
+    mut target := board
+    if report_index > 0 then target.report_path = publication.stage(g, report_index) end if
     --  Keep firmware assembly and any assembly named by a source map.
     first: usize = if toolchain.firmware(plan) or lenof docs.source_map.path > 0 then 0 else 1 end if
     paths_in_use: [5][]u8 = [source, docs.source_map.path, docs.build.path, docs.stage.path, docs.stack.path]
     together: companions = (host: h, fs: fs, image: w.outputs.entries,
         extra: g.entries[first..<g.count], held: held, paths: paths_in_use[0..<5], conflict: conflict)
-    try build_image(fs, tools, any(addr together), w, plan, board)
+    try build_image(fs, tools, any(addr together), w, plan, target)
 end emit
 
 build_image: (fs: any files.filesystem, tools: any processes.runner, h: any publication.adapter,
@@ -116,7 +124,7 @@ publish_stage: (fs: any files.filesystem, h: any publication.adapter,
 end publish_stage
 
 empty_board: (empty: []mut u8) -> (board: linking.board from empty) =
-    board = (derived: "", device: "", used: [], binary: empty,
+    board = (report: [], report_path: "", derived: "", device: "", used: [], binary: empty,
         profile: (cpu: 0, reference: false, boot: 0, stage: false, vfp: false, cache: false,
             interrupts: [], regions: [], vectors: 0, text: 0, rodata: 0, data: 0, bss: 0,
             stack: 0, reserved: 0, ram: false, esp_memory: false),

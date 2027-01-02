@@ -239,11 +239,11 @@ math_multiply: (c: context, id: usize, v: lowering.instruction, width: usize) ->
     if not math_const(c, b) then
         factor = a
     end if
+    done: []u8 = try fresh(c)
     if wide and not checked and c.p.thumb2 then
         try math_wrapping_pair(c, id, a, b)
         return
     end if
-    done: []u8 = try fresh(c)
     try load(c, a, 0)
     try load(c, b, 2)
     try math_extend(c, v.kind, 0)
@@ -518,6 +518,43 @@ math_shift_immediate: (c: context, count: usize, left: bool, right: []u8, wide: 
     end if
 end math_shift_immediate
 
+--  Thumb-2 can combine the crossing bits with an ORR shifted operand.
+--  Write the high word first for a left shift, the low word first for
+--  a right shift, so that the source and result may share their pair.
+wide_immediate: (c: context, id: usize, a: usize, count: usize, left: bool, right: []u8) -> none ! syntax.no_room =
+    source := try integer_pair(c, a, 0, 16)
+    dest := c.plan.values[id - 1].reg
+    lo := try reg(c, source)
+    hi := try reg(c, high(source))
+    low := try reg(c, dest)
+    top := try reg(c, high(dest))
+    if count == 0 then
+        try move(c, dest, source, 8)
+    elsif count < 32 then
+        n := try hash_num(c, count)
+        cross := try hash_num(c, 32 - count)
+        if left then
+            try three(c, "lsls", top, hi, n)
+            try three(c, "orr", top, top, try join(c, lo, ", lsr ", cross))
+            try three(c, "lsls", low, lo, n)
+        else
+            try three(c, "lsrs", low, lo, n)
+            try three(c, "orr", low, low, try join(c, hi, ", lsl ", cross))
+            try three(c, right, top, hi, n)
+        end if
+    elsif left then
+        if count == 32 then try binary(c, "mov", top, lo)
+        else try three(c, "lsls", top, lo, try hash_num(c, count - 32)) end if
+        try binary(c, "movs", low, "#0")
+    else
+        if count == 32 then try binary(c, "mov", low, hi)
+        else try three(c, right, low, hi, try hash_num(c, count - 32)) end if
+        if signed_shift(right) then try three(c, "asrs", top, hi, "#31")
+        else try binary(c, "movs", top, "#0") end if
+    end if
+    try store(c, id, dest)
+end wide_immediate
+
 math_shift: (c: context, id: usize, v: lowering.instruction, width: usize) -> none ! syntax.no_room =
     a: usize = operand(c, id, 1)
     b: usize = operand(c, id, 2)
@@ -545,6 +582,10 @@ math_shift: (c: context, id: usize, v: lowering.instruction, width: usize) -> no
             try three(c, op, try reg(c, dest), try reg(c, x), try hash_num(c, usize(amount.payload)))
         end if
         try store(c, id, dest)
+        return
+    end if
+    if wide and c.p.thumb2 and math_const(c, b) and amount.extra == 0 and amount.payload < 64 then
+        try wide_immediate(c, id, a, usize(amount.payload), left, right)
         return
     end if
     try load(c, a, 0)

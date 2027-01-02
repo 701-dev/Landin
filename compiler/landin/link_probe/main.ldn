@@ -83,7 +83,7 @@ exercise: (fs: any files.filesystem, tools: any processes.runner, h: any publica
         end for
         rom.regions = regions[0..<usize(count)]
     end if
-    board: linking.board = (derived: script[0..<size], profile: p, device: "", used: [],
+    board: linking.board = (report: [], report_path: "", derived: script[0..<size], profile: p, device: "", used: [],
         rom: rom, binary: binary[0..<lenof binary])
     fail toolchain.invalid when not tools.begin_invocation()
     defer tools.end_invocation()

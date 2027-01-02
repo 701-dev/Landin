@@ -1,0 +1,155 @@
+import compiler/landin/build_reports
+import compiler/landin/modules
+import core/mem
+
+public thumb: usize = 1
+public rv: usize = 2
+public xt: usize = 3
+
+--  One-based indices leave zero for operands that name no register.
+register: (cpu: usize, name: []u8) -> (id: usize) =
+    id = 0
+    return when lenof name < 2 or lenof name > 4
+    if cpu == thumb then
+        aliases: [7][]u8 = ["sb", "sl", "fp", "ip", "sp", "lr", "pc"]
+        for i in usize(0)..<7 do
+            if modules.same(name, aliases[i]) then id = 10 + i return end if
+        end for
+    elsif cpu == rv then
+        aliases: [5][]u8 = ["zero", "ra", "sp", "gp", "tp"]
+        for i in usize(0)..<5 do
+            if modules.same(name, aliases[i]) then id = 1 + i return end if
+        end for
+        if modules.same(name, "fp") then id = 9 return end if
+    end if
+    mut n: usize = 0
+    for ch in name[1..<lenof name] do
+        return when ch < 48 or ch > 57
+        n = n * 10 + usize(ch - 48)
+    end for
+    if cpu == rv then
+        if name[0] == 120 and n < 32 then id = 1 + n
+        elsif name[0] == 97 and n < 8 then id = 11 + n
+        elsif name[0] == 115 and n < 12 then id = n + if n < 2 then 9 else 17 end if
+        elsif name[0] == 116 and n < 7 then id = n + if n < 3 then 6 else 26 end if end if
+    elsif n < 16 and ((cpu == xt and name[0] == 97) or (cpu == thumb and name[0] == 114)) then
+        id = n + 1
+    end if
+end register
+
+address: (cpu: usize, derived: []bool, id: usize) -> (yes: bool) =
+    yes = (id <> 0 and derived[id]) or (cpu == thumb and (id == 12 or id == 14))
+        or (cpu == rv and (id == 3 or id == 9)) or (cpu == xt and (id == 2 or id == 8))
+end address
+
+ends: (s: []u8, suffix: []u8) -> (yes: bool) =
+    yes = lenof s >= lenof suffix and modules.same(s[lenof s - lenof suffix..<lenof s], suffix)
+end ends
+
+--  Count the final instructions after placement, retry and compaction.
+--  An address derived from SP or FP survives only within one basic block.
+firmware_line: (inout row: build_reports.routine, cpu: usize, derived: []mut bool, line: []u8) -> none =
+    return when lenof line == 0 or line[0] == 35 or line[0] == 64 or line[0] == 59 or line[0] == 47
+    mut space: usize = 0
+    while space < lenof line and line[space] <> 32 and line[space] <> 9 do inc space end while
+    if line[lenof line - 1] == 58 and (line[0] <> 46 or space == lenof line) then clear(derived) return end if
+    return when line[0] == 46
+    inc row.instructions
+    op := line[0..<space]
+    mut at := space
+    mut count: usize = 0
+    mut ids: [3]usize = zeroed
+    mut first: []u8 = ""
+    mut memory := false
+    mut stacked := false
+    while at < lenof line do
+        mut end_at := at
+        mut depth: usize = 0
+        while end_at < lenof line do
+            ch := line[end_at]
+            break when ch == 44 and depth == 0
+            if ch == 91 or ch == 123 or ch == 40 then inc depth
+            elsif depth > 0 and (ch == 93 or ch == 125 or ch == 41) then dec depth end if
+            inc end_at
+        end while
+        part := trim(line[at..<end_at])
+        if count == 0 then first = part end if
+        if count < 3 then ids[count] = register(cpu, part) end if
+        open := mem.find(part, if cpu == rv then 40 else 91 end if)
+        if open < lenof part then
+            mut stop := open + 1
+            while stop < lenof part and part[stop] <> 44 and part[stop] <> 93 and part[stop] <> 41 do inc stop end while
+            memory = true
+            stacked = stacked or address(cpu, derived, register(cpu, trim(part[open + 1..<stop])))
+        end if
+        inc count
+        at = end_at + 1
+    end while
+    mut load := false
+    mut store := false
+    mut direct := false
+    mut indirect := false
+    mut preserves := false
+    if cpu == thumb then
+        direct = modules.same(op, "bl") and not ends(first, "_trap") and not ends(first, "_stack_limit")
+        indirect = modules.same(op, "blx")
+        multi_load := starts(op, "ldm") or starts(op, "vldm")
+        multi_store := starts(op, "stm") or starts(op, "vstm")
+        load = multi_load or starts(op, "ldr") or starts(op, "vldr") or modules.among(op, "pop vpop")
+        store = multi_store or starts(op, "str") or starts(op, "vstr") or modules.among(op, "push vpush")
+        stacked = stacked or modules.among(op, "pop push vpop vpush")
+        if multi_load or multi_store then
+            if ends(first, "!") then first = first[0..<lenof first - 1] end if
+            stacked = stacked or address(cpu, derived, register(cpu, first))
+        end if
+        preserves = starts(op, "it") or modules.among(op, "b beq bne bcs bcc bhs blo bmi bpl bvs bvc bhi bls bge blt bgt ble bal cbz cbnz cmp cmn tst teq bx bkpt svc nop cpsid cpsie dmb dsb isb msr wfi wfe sev udf")
+    elsif cpu == rv then
+        direct = modules.same(op, "call") or (modules.same(op, "jal") and (count == 1 or ids[0] == 2))
+        indirect = modules.same(op, "jalr") and ids[0] <> 1
+        load = modules.among(op, "lb lh lw ld lbu lhu lwu flh flw fld") or starts(op, "lr.")
+        store = modules.among(op, "sb sh sw sd fsh fsw fsd") or starts(op, "sc.")
+        preserves = modules.among(op, "beq bne blt bge bltu bgeu beqz bnez bltz bgez blez bgtz bgt ble bgtu bleu j jr ret unimp ecall ebreak fence fence.i nop wfi csrw csrs csrc csrwi csrsi csrci")
+    else
+        direct = modules.among(op, "call4 call8 call12")
+        indirect = modules.among(op, "callx4 callx8 callx12")
+        load = modules.among(op, "l8ui l16ui l16si l32i l32i.n l32e l32ai")
+        store = modules.among(op, "s8i s16i s32i s32i.n s32e s32ri")
+        stacked = stacked or address(cpu, derived, ids[1])
+        preserves = starts(op, "b") or modules.among(op, "j jx retw retw.n memw ill nop ssl ssr")
+    end if
+    if direct or indirect then
+        if direct then inc row.direct_calls else inc row.indirect_calls end if
+        clear(derived)
+    elsif load or store then
+        if stacked then
+            if load then inc row.stack_loads else inc row.stack_stores end if
+        end if
+        if load then
+            if modules.among(op, "pop vpop") or starts(op, "ldm") then clear(derived)
+            else
+                derived[ids[0]] = false
+                if memory and cpu <> xt then derived[ids[1]] = false end if
+            end if
+        end if
+    elsif not preserves and ids[0] <> 0 then
+        add := modules.among(op, "add adds")
+        if count == 2 and modules.among(op, "mov mv movs") then
+            derived[ids[0]] = address(cpu, derived, ids[1])
+        elsif count == 3 and modules.among(op, "add adds addi sub subs") then
+            derived[ids[0]] = address(cpu, derived, ids[1]) or (add and address(cpu, derived, ids[2]))
+        elsif count == 2 and modules.among(op, "add adds sub subs") then
+            derived[ids[0]] = address(cpu, derived, ids[0]) or (add and address(cpu, derived, ids[1]))
+        else derived[ids[0]] = false end if
+    end if
+end firmware_line
+
+public firmware: (inout row: build_reports.routine, cpu: usize, code: []u8) -> none =
+    mut derived: [33]bool = zeroed
+    mut at: usize = 0
+    while at < lenof code do
+        stop := at + mem.find(code[at..<lenof code], 10)
+        while at < stop and code[at] == 9 do inc at end while
+        firmware_line(row, cpu, derived[0..<33], trim(code[at..<stop]))
+        at = stop + 1
+    end while
+end firmware

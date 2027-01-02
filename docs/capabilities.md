@@ -2664,7 +2664,9 @@ matched Ada on 469 requests per Linux host, covering all advertised
 emission levels and source debug modes.
 The driver emits assembly for Linux RV64, RV32, Cortex-M and Xtensa,
 as well as freestanding, WASI and browser Wasm modules. Firmware
-assembly accepts an optional entry. The driver has fixed workspaces.
+assembly accepts an optional entry. Firmware build reports include
+device limits and, for linked images, measured memory use. The driver
+has fixed workspaces.
 Programs outside the comparison still encounter refusals, including
 Xtensa code that combines a prepared stack with a panic handler.
 
