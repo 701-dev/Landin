@@ -269,7 +269,13 @@ instruction: (c: context, id: usize, v: lowering.instruction) -> none ! syntax.n
         if frames.target_size(c.plan, v.kind) == 8 or dest >= 16 then
             dest = 0
         end if
-        try constant_into(c, v, dest)
+        --  Materialize a negated number at register width before the
+        --  destination narrows it. Folded operands use their typed bits.
+        if op == lowering.number and v.extra <> 0 and v.payload <> 0 and frames.target_size(c.plan, v.kind) < 4 then
+            try immediate(c, dest, usize(4294967296 - v.payload))
+        else
+            try constant_into(c, v, dest)
+        end if
         try deliver(c, id, dest, op == 1 or (op == 0 and v.extra == 0))
     elsif op == 3 or op == 4 then
         if not status_in_register(c, c.state[record_at], id, v) then

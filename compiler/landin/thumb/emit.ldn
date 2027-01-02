@@ -315,7 +315,7 @@ body: (c: context, probe: bool, record: bool) -> none ! syntax.no_room =
     if not c.placed then
         try emit(c, try join(c, ".section .text.landin_", try num(c, c.item), ",\"ax\",%progbits"))
     end if
-    if c.h.names.symbols[c.item - 1].visible or c.p.machine <> 0 then
+    if c.h.names.symbols[c.item - 1].visible then
         try unary(c, ".globl", name)
     end if
     try emit(c, ".balign 2")

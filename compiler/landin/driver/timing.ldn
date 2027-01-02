@@ -152,6 +152,7 @@ final_step: type = struct
 end final_step
 
 writing: (self: final_step) -> none ! syntax.no_room =
+    return when modules.same(self.r.mode, "linker-script")
     step(self.r, "writing and toolchain") else begin fail syntax.no_room end
 end writing
 

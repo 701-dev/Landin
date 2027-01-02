@@ -686,6 +686,40 @@ unused: () -> none =
     count += 2
 end unused
 """
+    for target, level in (('cortex-m0', 'armv6-m'), ('cortex-m0', 'armv7e-m'),
+                          ('cortex-m0', 'armv8-m.main'), ('rv32', 'rv32imc'),
+                          ('xtensa', 'xtensa-esp32'), ('xtensa', 'xtensa-esp32s3')):
+        flags = ['compile', library, '--target=' + target, '--level=' + level,
+                 '--emit=linker-script', '--build-report=build.json', 'main.ldn']
+        yield 'script-' + level, flags, private, 0
+    for flag in ('--debug=lines', '--panic-map', '--stack-report=stack.json', '--keep-asm'):
+        yield 'script-' + flag[2:].split('=')[0], [
+            'compile', library, '--target=cortex-m0', '--emit=linker-script', flag, 'main.ldn'], private, 2
+    yield 'script-stage', ['compile', library, '--target=cortex-m0', '--stage-report=stage.json',
+                           '--emit=linker-script', 'main.ldn'], private, 0
+    yield 'script-preview', ['compile', library, '--target=cortex-m0', '--dry-run',
+                             '--emit=linker-script', 'main.ldn', '-o', 'profile.ld'], private, 0
+    yield 'script-hosted', ['compile', library, '--target=linux-rv64',
+                            '--emit=linker-script', 'main.ldn'], private, 2
+    yield 'rv32-level-hook', ['compile', library, '--target=rv32', '--emit=asm',
+                              'main.ldn', '-o', 'out.s'], (
+        b'public extern(c) _landin_host_check_level: () -> none = end _landin_host_check_level\n'
+        b'public main: () -> (code: i32) = code = 42 end main\n'), 0
+    # Compile whole fixture modules, including the large frame and loop
+    # register saves in the optimized RV64 translation of the C listings.
+    for target, fixture, extra, status in (
+            ('cortex-m0', 'r660-machine-directives', [], 1),
+            ('cortex-m0', 'any-slice-dispatch', [], 0),
+            ('cortex-m0', 'written-type-scalar-families', ['--optimize=none'], 0),
+            ('cortex-m0', 'written-type-machine-function', [], 0),
+            ('cortex-m0', 'firmware-image-from-a-handler', ['--firmware-entry=start'], 0),
+            ('rv32', 'ramtext-esp32c3', [], 0),
+            ('rv32', 'hosted-initializer-normalized', [], 0),
+            ('linux-rv64', 'from-c', ['--optimize=speed'], 0)):
+        folder = FIXTURES / 'positive' / fixture
+        flags = ['compile', library, '--target=' + target, '--root=' + str(ROOT),
+                 '--emit=asm', *extra, str(folder), '-o', 'out.s']
+        yield 'assembly-' + fixture, flags, private, status
     # A public main is always visible. These sources have no such root.
     for target in ('cortex-m0', 'rv32', 'xtensa'):
         flags = ['compile', library, '--target=' + target, '--emit=asm', 'main.ldn', '-o', 'out.s']

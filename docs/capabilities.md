@@ -2599,15 +2599,18 @@ cover [stage timing](../compiler/landin/stage_reports_cases.py),
 [firmware measurements](../compiler/landin/firmware_measure_cases.py)
 and [publication after a failure](../compiler/landin/report_publication_cases.py).
 The [independent driver](../compiler/landin/driver_cases.py) connects
-the Landin stages in a separate executable. On Linux x86-64 its 161
-paired cases exercise option handling, `check`, `compile`, `run` and `fmt`.
+the Landin stages in a separate executable. Its paired cases on Linux
+x86-64 exercise option handling, `check`, `compile`, `run` and `fmt`.
 They cover imports of `core/text`, `core/io`, `core/math` and
 `hosted/blocking`, failed links, cancellation and cleanup. They check
 warning selection, suppression and promotion, including the exact edits
 for L0326 and L0349. Denying a warning keeps the previous output intact
 and stops `run` before it starts a program. The cases compare
-Linux x86-64 and Arm64 assembly and reports and execute programs on
-x86-64. Across all [1,612 negative fixtures](../roadmap/inputs/backends.md#comparing-all-negative-reports),
+Linux x86-64, Arm64 and RV64 assembly and execute programs on x86-64.
+For Cortex-M, RV32 and Xtensa, the driver writes the selected profile's
+linker script with `--emit=linker-script` and its limits with
+`--build-report`. Assembly with vector placements requires an explicit
+`--firmware-entry`. Across all [1,612 negative fixtures](../roadmap/inputs/backends.md#comparing-all-negative-reports),
 the two drivers agree on status, diagnostic codes and complete reports.
 All eight refused compilations leave the output directory empty or
 preserve the existing product and source map. Both drivers also pass

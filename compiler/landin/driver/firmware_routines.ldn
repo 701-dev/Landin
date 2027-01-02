@@ -137,5 +137,7 @@ cortex_routines: (h: hosted.context, d: debug.context, f: firmware.context,
         if datum.absent then try firmware.item_section(f, section, sections) end if
         try hosted.emit_object(h, datum, true)
     end for
-    hosted.emit_evidence(h, reachable, true) else begin fail invalid end
+    --  Section GC sees every emitted body. Only reachable projections
+    --  require a provider address in an evidence table.
+    hosted.emit_evidence(h, reachable, false) else begin fail invalid end
 end cortex_routines

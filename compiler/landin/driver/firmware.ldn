@@ -81,6 +81,11 @@ firmware_plan: (c: directive_context, fs: any files.filesystem, base: toolchain.
     plan.libraries = (bytes: store.bytes, items: libs[0..<nl])
 end firmware_plan
 
+missing_vector_entry: (errors: hosted.output) -> none ! failure =
+    try hosted.append(errors, "error[L0502]: vector placement requires an explicit --firmware-entry=NAME request\n")
+    fail refused
+end missing_vector_entry
+
 firmware_entry: (w: checking.table, t: lowering.table, name: []u8, errors: hosted.output) -> (id: usize) ! failure =
     mut source: usize = 0
     mut first: usize = 0
@@ -118,7 +123,7 @@ end firmware_entry
 
 firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
                nodes: []mut optimization.node, options: optimization.pipeline_options, instances: []optimization.specialization,
-               copies: optimization.copy_work, app: directive_context,
+               copies: []optimization.copy_decision, app: directive_context,
                description: directive_context, device_info: device, logical: []u8) -> (status: i32) ! failure =
     objective := options.objective
     empty_region: firmware.region = (name: "", origin: 0, length: 0, writable: false, executable: false)
@@ -198,111 +203,118 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
     level: []u8 = if modules.same(r.plan.level, "armv6-m") then "" else r.plan.level end if
     rv := firmware.is_rv32(p.cpu)
     xt := firmware.is_xtensa(p.cpu)
-    if rv then try rvemit.preamble(h, handler <> 0)
-    elsif xt then
-        try hosted.append(out, "\t.text\n")
-        if handler <> 0 then
-            try hosted.append(out, "\t.pushsection .bss.landin_panic,\"aw\",@nobits\n\t.balign 4\n")
-            try hosted.append(out, hosted.word(h, h.prefix))
-            try hosted.append(out, "landin_panic_active:\n\t.zero 4\n\t.popsection\n")
-        end if
-        try hosted.append(out, "\t.text\n")
-    else
-        if handler <> 0 then
-            prefix := hosted.word(h, try hosted.data_prefix(h))
-            try hosted.append(out, "\t.section .bss.landin_panic,\"aw\",%nobits\n\t.balign 4\n\t.type ")
-            try hosted.append(out, prefix)
-            try hosted.append(out, "landin_panic_active, %object\n")
-            try hosted.append(out, prefix)
-            try hosted.append(out, "landin_panic_active:\n\t.space 4\n\t.size ")
-            try hosted.append(out, prefix)
-            try hosted.append(out, "landin_panic_active, 4\n")
-        end if
-        try thumb.preamble(h, level, if p.vfp then "fpv5-d16" else "" end if)
-    end if
-    mut d := debug.disabled(h)
-    mut layouts: [1]frames.frame = zeroed
     mut extra: [32][]u8 = [32 of logical]
     mut cache: [32]build_reports.digest = zeroed
     n: usize = if lenof logical == 0 then 0 else lenof description.fs.slots end if
     additional: build_reports.files = (slots: description.fs.slots[0..<n], bytes: description.cfg.bytes,
         lines: description.fs.lines, logical: extra[0..<n], cache: cache[0..<n])
-    if r.plan.debug then
-        dh := if rv or xt then h else try hosted.thumb_debug(h) end if
-        d = (h: dh, homes: [], layouts: layouts[0..<1], gaps: [], trapped: [], scopes: [], stack: false)
-        try debug.preamble(d)
-        for i in usize(1)..n do
-            snap := try sources.get(additional.slots, additional.bytes, additional.lines, n, i)
-            temp.used[0] = 0
-            try build_reports.recorded_name(temp, snap.name, logical)
-            try hosted.append(out, "\t.file ")
-            try hosted.decimal(out, u128(lenof w.slots + i))
-            try hosted.append(out, " ")
-            try debug.quoted(out, temp.bytes[0..<temp.used[0]])
-            try hosted.append(out, "\n")
-        end for
-        if not rv and not xt then try hosted.append(out, "\n") end if
-    end if
-    usage := rvemit.stack_usage(h)
-    if entry_id <> 0 then
-        temp.used[0] = 0
-        if (xt or rv) and usage == 2 then
-            try hosted.append(temp, hosted.word(h, h.prefix))
-            try hosted.append(temp, "landin_stack_limit")
-            f.limit_cell = temp.bytes[0..<temp.used[0]]
-        end if
-        try firmware.startup(f)
-        try hosted.append(out, "\n")
-    end if
-    measure := handler <> 0 and usage == 2
     mut measured: handler_frames = zeroed
     measured.reporting = lenof r.build > 0
-    placement: [1]firmware.placement = [(image: f, items: sections)]
-    if rv then
-        mut near := true
-        for region in p.regions do
-            if region.length > 1048576 then near = false end if
-        end for
-        try riscv_body(d, nodes, objective, 0, handler, codes, near, placement, measure, measured)
-    elsif xt then
-        mut serial: [1]usize = zeroed
-        for i in usize(1)..t.used[0] do
-            item := t.items[i - 1]
-            continue when live[i - 1] == 0 or item.blocks == 0 or item.datum <> 0
-            stage := item.declaration <> 0 and w.store.items[checking.declared(w, item.declaration) - 1].boot <> 0
-            try firmware.routine_section(placement[0], i, stage)
-            first := out.used[0]
-            mut stats: [3]usize = zeroed
-            frame := try xtensa.emit_routine(d, i, serial, handler, codes, usage == 2, objective, stats[0..<3], true)
-            if measured.reporting then
-                mut row: build_reports.routine = zeroed
-                row.item = i
-                row.frame_bytes = u64(frame)
-                if frame <> 0 then row.stack_bytes = u64(frame + 16) end if
-                row.spill_count = stats[0]
-                row.spill_bytes = u64(stats[1])
-                row.register_count = stats[2]
-                machine_counts.firmware(row, machine_counts.xt, out.bytes[first..<out.used[0]])
-                measured.rows[measured.count] = row
-                inc measured.count
+    script_only := modules.same(r.mode, "linker-script")
+    if not script_only then
+        if rv then try rvemit.preamble(h, handler <> 0)
+        elsif xt then
+            try hosted.append(out, "\t.text\n")
+            if handler <> 0 then
+                try hosted.append(out, "\t.pushsection .bss.landin_panic,\"aw\",@nobits\n\t.balign 4\n")
+                try hosted.append(out, hosted.word(h, h.prefix))
+                try hosted.append(out, "landin_panic_active:\n\t.zero 4\n\t.popsection\n")
             end if
-            measured.sizes[i - 1] = frame
-            if frame <> 0 then measured.depths[i - 1] = frame + 16 end if
-            if stage then try firmware.stage_end(f) end if
-        end for
-        try machine_data(h, placement)
-        if usage <> 0 then try xtensa.stack_helpers(h) end if
-    else
-        try cortex_routines(h, d, f, sections, live, nodes, objective, modules.same(level, "armv8-m.main"), handler, codes, host.errors, measured)
+            try hosted.append(out, "\t.text\n")
+        else
+            if handler <> 0 then
+                prefix := hosted.word(h, try hosted.data_prefix(h))
+                try hosted.append(out, "\t.section .bss.landin_panic,\"aw\",%nobits\n\t.balign 4\n\t.type ")
+                try hosted.append(out, prefix)
+                try hosted.append(out, "landin_panic_active, %object\n")
+                try hosted.append(out, prefix)
+                try hosted.append(out, "landin_panic_active:\n\t.space 4\n\t.size ")
+                try hosted.append(out, prefix)
+                try hosted.append(out, "landin_panic_active, 4\n")
+            end if
+            try thumb.preamble(h, level, if p.vfp then "fpv5-d16" else "" end if)
+        end if
+        mut d := debug.disabled(h)
+        mut layouts: [1]frames.frame = zeroed
+        if r.plan.debug then
+            dh := if rv or xt then h else try hosted.thumb_debug(h) end if
+            d = (h: dh, homes: [], layouts: layouts[0..<1], gaps: [], trapped: [], scopes: [], stack: false)
+            try debug.preamble(d)
+            for i in usize(1)..n do
+                snap := try sources.get(additional.slots, additional.bytes, additional.lines, n, i)
+                temp.used[0] = 0
+                try build_reports.recorded_name(temp, snap.name, logical)
+                try hosted.append(out, "\t.file ")
+                try hosted.decimal(out, u128(lenof w.slots + i))
+                try hosted.append(out, " ")
+                try debug.quoted(out, temp.bytes[0..<temp.used[0]])
+                try hosted.append(out, "\n")
+            end for
+            if not rv and not xt then try hosted.append(out, "\n") end if
+        end if
+        usage := rvemit.stack_usage(h)
+        if entry_id <> 0 then
+            temp.used[0] = 0
+            if (xt or rv) and usage == 2 then
+                try hosted.append(temp, hosted.word(h, h.prefix))
+                try hosted.append(temp, "landin_stack_limit")
+                f.limit_cell = temp.bytes[0..<temp.used[0]]
+            end if
+            try firmware.startup(f)
+            try hosted.append(out, "\n")
+        end if
+        measure := handler <> 0 and usage == 2
+        placement: [1]firmware.placement = [(image: f, items: sections)]
+        if rv then
+            mut near := true
+            for region in p.regions do
+                if region.length > 1048576 then near = false end if
+            end for
+            mut roots: hosted.roots = zeroed
+            for i in usize(1)..t.used[0] do
+                hosted.identify(h, i, t.items[i - 1], roots)
+            end for
+            try riscv_body(d, nodes, objective, roots.main_item, handler, codes, near, placement, measure, measured)
+        elsif xt then
+            mut serial: [1]usize = zeroed
+            for i in usize(1)..t.used[0] do
+                item := t.items[i - 1]
+                continue when live[i - 1] == 0 or item.blocks == 0 or item.datum <> 0
+                stage := item.declaration <> 0 and w.store.items[checking.declared(w, item.declaration) - 1].boot <> 0
+                try firmware.routine_section(placement[0], i, stage)
+                first := out.used[0]
+                mut stats: [3]usize = zeroed
+                frame := try xtensa.emit_routine(d, i, serial, handler, codes, usage == 2, objective, stats[0..<3], true)
+                if measured.reporting then
+                    mut row: build_reports.routine = zeroed
+                    row.item = i
+                    row.frame_bytes = u64(frame)
+                    if frame <> 0 then row.stack_bytes = u64(frame + 16) end if
+                    row.spill_count = stats[0]
+                    row.spill_bytes = u64(stats[1])
+                    row.register_count = stats[2]
+                    machine_counts.firmware(row, machine_counts.xt, out.bytes[first..<out.used[0]])
+                    measured.rows[measured.count] = row
+                    inc measured.count
+                end if
+                measured.sizes[i - 1] = frame
+                if frame <> 0 then measured.depths[i - 1] = frame + 16 end if
+                if stage then try firmware.stage_end(f) end if
+            end for
+            try machine_data(h, placement)
+            if usage <> 0 then try xtensa.stack_helpers(h) end if
+        else
+            try cortex_routines(h, d, f, sections, live, nodes, objective, modules.same(level, "armv8-m.main"), handler, codes, host.errors, measured)
+        end if
+        if measure then try check_frames(host, r, h, measured) end if
+        if modules.same(r.mode, "check") then
+            status = try check_report(host, r, w, w.units, t)
+            return
+        end if
+        if r.plan.debug then try debug_sections(host, d, false) end if
+        try hosted.append(out, if rv or xt then "\t.section .note.GNU-stack,\"\",@progbits\n"
+            else "\t.section .note.GNU-stack,\"\",%progbits\n" end if)
     end if
-    if measure then try check_frames(host, r, h, measured) end if
-    if modules.same(r.mode, "check") then
-        status = try check_report(host, r, w, w.units, t)
-        return
-    end if
-    if r.plan.debug then try debug_sections(host, d, false) end if
-    try hosted.append(out, if rv or xt then "\t.section .note.GNU-stack,\"\",@progbits\n"
-        else "\t.section .note.GNU-stack,\"\",%progbits\n" end if)
     mut paths: [65536]u8 = zeroed
     mut dirs: [1024]toolchain.span = zeroed
     mut libs: [1024]toolchain.span = zeroed
@@ -326,7 +338,7 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
     end for
     sources_of: build_reports.files = (slots: w.slots, bytes: w.bytes, lines: w.lines,
         logical: names_of[0..<lenof w.slots], cache: hashes[0..<lenof hashes])
-    if r.plan.debug or filled > 0 then
+    if not script_only and (r.plan.debug or filled > 0) then
         doc: hosted.output = (bytes: side[0..<lenof side], used: lengths[0..<1])
         name: hosted.output = (bytes: path[0..<lenof path], used: lengths[1..<2])
         plan.identity = try build_reports.create_map_with_description(plan, sources_of, callers[0..<filled], false, scratch, out, doc, [additional])
@@ -334,7 +346,8 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
         try hosted.append(name, ".sources.json")
     end if
     if r.dry then
-        try preview(host, r, plan, path[0..<lengths[1]])
+        if script_only then try action(host.output, "write ", plan.output)
+        else try preview(host, r, plan, path[0..<lengths[1]]) end if
         status = 0
         return
     end if
@@ -362,9 +375,10 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
         mut types: [item_capacity]build_reports.layout = zeroed
         mut offsets: [4096]u64 = zeroed
         mut work: [16896]usize = zeroed
-        m := try machine_counts.layouts(w, types, offsets)
+        mut m: usize = 0
+        if not script_only then m = try machine_counts.layouts(w, types, offsets) end if
         e: build_reports.evidence = (items: t.items[0..<t.used[0]], jobs: w.work, objective: objective,
-            mode: options.mode, instances: instances, copies: copies.rows[0..<copies.counts[0]],
+            mode: options.mode, instances: instances, copies: copies,
             routines: measured.rows[0..<measured.count], layouts: types[0..<m], offsets: offsets[0..<lenof offsets])
         try hosted.append(build, "{\"schema\":1,\"build\":")
         try build_reports.build(build, plan, e, work)
@@ -387,5 +401,5 @@ firmware_image: (host: context, assembly_bytes: []mut u8, r: request, w: checkin
     if link then try step(r, "text check") end if
     mut missing: [1]usize = zeroed
     status = try driver_outputs.publish_with_board(host.fs, host.tools, host.adapter, plan,
-        r.protected, assembly_bytes[0..<counts[0]], docs, any(addr watch), link, missing, host.errors, board)
+        r.protected, if script_only then board.derived else assembly_bytes[0..<counts[0]] end if, docs, any(addr watch), link, missing, host.errors, board)
 end firmware_image

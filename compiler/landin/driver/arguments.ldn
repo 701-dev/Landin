@@ -487,6 +487,18 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
         status = try project_command(host, command, operands[0..<files_given], forwarded[0..<saved], values[0..<saved], protected, verbose)
         return
     end if
+    if modules.same(r.mode, "linker-script") then
+        requirements: [4][]u8 = ["--keep-asm", "--debug", "--panic-map", "--stack-report"]
+        for flag in requirements do
+            for key in seen[0..<count] do
+                continue when not modules.same(key, flag)
+                if modules.same(flag, "--keep-asm") then
+                    try usage(errors, flag, " describes an executable, which --emit=exe writes; --emit=asm writes the assembly alone")
+                end if
+                try usage(errors, flag, " describes machine code, and --emit=linker-script writes a profile's script alone")
+            end for
+        end for
+    end if
     for key in seen[0..<count] do
         continue when modules.same(key, "--firmware-layout")
         if modules.among(key, "--keep-asm --depfile") or modules.among(key, other_flags) or modules.among(key, other_values) then
@@ -514,7 +526,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
             try usage(errors, "invalid or repeated build option: ", settings[j])
         end if
     end for
-    if not modules.among(r.mode, "exe asm") then try usage(errors, "unsupported emission: ", r.mode) end if
+    if not modules.among(r.mode, "exe asm linker-script") then try usage(errors, "unsupported emission: ", r.mode) end if
     p.directories = (bytes: expanded.bytes, items: dirs[0..<directories])
     if directories > 0 and p.static_link and modules.among(p.target, "linux-x86-64 linux-arm64") then
         try hosted.append(errors, "error[L0500]: a static link of ")
@@ -527,7 +539,7 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     if not modules.same(command, "compile") then
         r.mode = command
     elsif lenof p.output == 0 then
-        p.output = if modules.same(r.mode, "asm") then "a.s" else "a.out" end if
+        p.output = if modules.same(r.mode, "asm") then "a.s" elsif modules.same(r.mode, "linker-script") then "a.ld" else "a.out" end if
     end if
     try check_target(errors, p.target)
     direct := toolchain.wasm(p)
@@ -563,6 +575,10 @@ parse: (host: context, args: [][]u8, original: [][]u8, expanded: responses.expan
     end if
     if lenof r.firmware_entry > 0 and not firmware_target then
         try usage(errors, "--firmware-entry requires a firmware target: --target=cortex-m0, --target=rv32 or --target=xtensa", "")
+    end if
+    if modules.same(r.mode, "linker-script") and not firmware_target then
+        try hosted.append(errors, "error[L0002]: --emit=linker-script writes a firmware profile's derived linker script, and ")
+        try usage_tail(errors, p.target, " has no firmware profile: it needs --target=cortex-m0, --target=rv32 or --target=xtensa (D589)")
     end if
     p.debug = lines or p.debug
     p.native = modules.same(p.target, native)

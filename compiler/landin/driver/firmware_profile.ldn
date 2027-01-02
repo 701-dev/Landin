@@ -18,7 +18,7 @@ import core/text/scanning
 --  application's scopes. Its source snapshots remain protected at link.
 emit_firmware: (host: context, assembly_bytes: []mut u8, r: request, w: checking.table, t: lowering.table,
                 nodes: []mut optimization.node, options_used: optimization.pipeline_options, instances: []optimization.specialization,
-                copies: optimization.copy_work, app: directive_context, d: device)
+                copies: []optimization.copy_decision, app: directive_context, d: device)
                -> (status: i32) ! failure =
     if d.named.id <> 0 then
         status = try firmware_image(host, assembly_bytes, r, w, t, nodes, options_used, instances, copies, app, app, d, "")
@@ -53,6 +53,12 @@ emit_firmware: (host: context, assembly_bytes: []mut u8, r: request, w: checking
                 end if
             end for
         end for
+        if modules.same(r.mode, "linker-script") then
+            try hosted.append(host.errors, "error[L0518]: a linker script is a device profile's, and the program selects none: import the device's description, or name a library holding ")
+            try hosted.append(host.errors, logical)
+            try hosted.append(host.errors, " with --library=DIR (D543)\n")
+            fail refused
+        end if
         try hosted.append(host.errors, "error[L0518]: this firmware needs a device profile; name a library holding ")
         try hosted.append(host.errors, logical)
         try hosted.append(host.errors, " with --library=DIR\n")

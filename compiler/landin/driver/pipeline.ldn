@@ -90,6 +90,24 @@ lower: (host: context, r: request, cfg: modules.request,
         status = try check_report(host, r, w, cfg.g.units, t)
         return
     end if
+    if toolchain.firmware(r.plan) and modules.same(r.mode, "asm") and lenof r.firmware_entry == 0 then
+        for item in t.items[0..<t.used[0]] do
+            continue when item.declaration == 0
+            decl := checking.node(w, checking.declared(w, item.declaration))
+            if decl.vector_end <> 0 then
+                try missing_vector_entry(host.errors)
+            end if
+        end for
+    end if
+    directives: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
+    if modules.same(r.mode, "linker-script") then
+        --  Device placement belongs to the lowered unit. No machine code,
+        --  optimization decisions or backend timing steps enter this report.
+        mut empty: [1]u8 = zeroed
+        mut nodes: [1]optimization.node = zeroed
+        status = try emit_firmware(host, empty[0..<0], r, w, t, nodes[0..<0], choices(r, w), [], [], directives, description)
+        return
+    end if
     if not modules.same(r.mode, "check") then
         try image_budget(r, w, t, host.errors)
     end if
@@ -97,7 +115,6 @@ lower: (host: context, r: request, cfg: modules.request,
         try usage(host.errors, "unsupported emission target: ", r.plan.target)
     end if
     try step(r, "optimization")
-    directives: directive_context = (cfg: cfg, fs: fs, errors: host.errors)
     status = try optimize(host, r, w, t, cfg.g.units, data.scopes, seen, queue, directives, description)
 end lower
 
@@ -228,7 +245,7 @@ optimize: (host: context, r: request, w: checking.table, t: lowering.table,
         if not modules.same(r.mode, "check") and (lenof r.stack <> 0 or r.panic) then
             try usage(host.errors, "the independent firmware backends do not yet emit stack reports or panic maps", "")
         end if
-        status = try emit_firmware(host, assembly_bytes, r, w, inl_dest, slot_work.nodes, options, report.instances, inl_work, directives, description)
+        status = try emit_firmware(host, assembly_bytes, r, w, inl_dest, slot_work.nodes, options, report.instances, inl_work.rows[0..<inl_work.counts[0]], directives, description)
         return
     end if
     if toolchain.wasm(r.plan) then
