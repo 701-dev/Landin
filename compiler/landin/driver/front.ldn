@@ -252,6 +252,7 @@ reference_inputs: (host: context, r: request, app: directive_context, work: modu
 end reference_inputs
 
 input_storage: type = struct
+    scratch: [4194304]u8
     names_data: [4194304]u8
     words: [name_capacity]scanning.entry
     bytes: [16777216]u8
@@ -299,7 +300,7 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
     mut imports: [1024]usize = zeroed
     --  Source retention starts after discovery. Lend its full capacity
     --  to the reader for a large open buffer.
-    mut scratch: []mut u8 = []
+    mut scratch := input.val.scratch[0..<lenof input.val.scratch]
     if lenof r.analysis > 0 then scratch = r.analysis[0].bytes end if
     mut fs := try driver_inputs.discover(host.fs, work, names, r.operands, r.roots, r.library, startup,
         r.tests_of, slots, input.val.bytes, input.val.lines, entries, paths, objects, host.errors, imports, scratch)
