@@ -198,6 +198,7 @@ public emit: (original: context) -> none ! invalid =
     try static_data(c)
     mut i: usize = 1
     while i < lenof c.items do
+        c.layout[5] = i
         r: item = c.items[i]
         if not r.datum and r.external_kind == 0 then
             try routine(c, c.signatures[r.sig])

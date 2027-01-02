@@ -115,6 +115,7 @@ collect: (original: context) -> (c: context from original) ! invalid =
                     end if
                     c.items[i].external_kind = 1
                     c.items[i].function_index = c.import_count
+                    c.layout[5] = i
                     try add_import(c, symbol[start..<n], try intern(c, c.signatures[c.items[i].sig]))
                     c.import_count = c.import_count + 1
                 end if
@@ -149,6 +150,7 @@ collect: (original: context) -> (c: context from original) ! invalid =
     end if
     i = 1
     while i < lenof c.items do
+        c.layout[5] = i
         r: item = c.items[i]
         if not r.datum then
             if r.slot <> 0 then

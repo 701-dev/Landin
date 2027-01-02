@@ -333,8 +333,16 @@ emit: (b: builder, at: origin, op: usize, kind: usize, payload: u128, extra: usi
     end if
 end emit
 
+--  Once reachability is settled, keep the atoms introduced by lowering
+--  on their declaration nodes. Removing the last instruction for an atom
+--  must not renumber the remaining members of the unit's atom sets.
+public emitted_atom: usize = 2
+
 put: (b: builder, key: usize, op: usize, kind: usize, payload: usize, args: []usize) -> (id: usize) ! syntax.no_room | unsupported =
     id = try emit(b, site(b.w, key), op, kind, u128(payload), 0, args)
+    if op == atom_op then
+        b.code.rests[checking.declared(b.w, payload) - 1] = emitted_atom
+    end if
 end put
 
 save: (b: builder, key: usize, kind: usize, value: usize) -> (id: usize) ! syntax.no_room | unsupported =

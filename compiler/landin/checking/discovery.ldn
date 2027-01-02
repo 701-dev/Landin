@@ -57,7 +57,8 @@ end atom_origin
 --  target's effect graph. A recovery is separate from the successful
 --  arguments, so an independent call inside it may still be ready.
 waits_for_error: (w: table, job: usize, key: usize, initial: bool) -> (waits: bool) =
-    waits = false
+    waits = initial and depends_on_error(w, key, 0)
+    return when waits
     mut i: usize = w.work[job].first_call
     while i <> 0 do
         s: selection = w.selections[i]

@@ -18,6 +18,7 @@ import compiler/landin/sources
 import compiler/landin/stage_reports
 import compiler/landin/syntax
 import compiler/landin/toolchain
+import core/mem
 import core/text
 import core/text/locations
 import core/text/scanning
@@ -139,15 +140,17 @@ end diagnose_checks
 --  These indexed tables are overwritten by the producer of each
 --  occupied prefix. Keep their unused capacity off the invocation stack.
 --  The driver, like its publication workspace, serves one request at a time.
-mut tokens: [262144]scanner.token = zeroed
-mut spaces: [262144]scanner.space = zeroed
-mut layout: [262144]parser.line_fact = zeroed
+--  An array literal can use two tokens and one space per element.
+--  Layout is indexed by token, including EOF.
+mut tokens: [2 * node_capacity]scanner.token = zeroed
+mut spaces: [node_capacity]scanner.space = zeroed
+mut layout: [2 * node_capacity]parser.line_fact = zeroed
 source_capacity: usize = 257
 node_capacity: usize = 524288
 --  Row zero and persistent copies of generic bodies follow the node budget.
 instance_reserve: usize = 131073
 row_capacity: usize = node_capacity + instance_reserve
-mut flow_facts: [2097153]checking.fact = zeroed
+flow_pool: type = [2097153]checking.fact
 mut syntax_nodes: [node_capacity]syntax.node = zeroed
 mut syntax_edges: [node_capacity]usize = zeroed
 mut states: [node_capacity]modules.state = zeroed
@@ -276,7 +279,8 @@ compile: (host: context, initial: request) -> (status: i32) ! failure =
         startup = "platform/windows"
     end if
     mut faults: [4096]scanner.fault = zeroed
-    mut declarations: [32768]usize = zeroed
+    --  The parser also stacks every child of an unfinished literal here.
+    mut declarations: [node_capacity]usize = zeroed
     mut issues: [4096]parser.report = zeroed
     mut path: [65536]u8 = zeroed
     work: modules.workspace = (tokens: tokens[0..<lenof tokens], spaces: spaces[0..<lenof spaces], faults: faults[0..<4096],
@@ -460,7 +464,15 @@ check_types: (host: context, r: request, configuration: modules.request, fs: mod
     mut fills: [source_capacity + 1]usize = zeroed
     stop: usize = n.declarations
     imported_count: usize = n.imports
-    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts[0..<lenof flow_facts], store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<lenof work], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
+    --  Keep the combined scanner and checker workspaces within the
+    --  host linker's static reach. Only the cursor precedes the facts
+    --  written by checking, so untouched pages need no initialization.
+    block := mem.allocate(host.memory, sizeof flow_pool, alignof flow_pool) else begin fail syntax.no_room end
+    defer mem.release(host.memory, block, sizeof flow_pool)
+    pool: ptr mut flow_pool = ptr(usize(block))
+    flow_facts := pool.val[0..<lenof pool.val]
+    flow_facts[0] = zeroed
+    w: checking.table = (owners: owners, units: configuration.g.units, lines: lines, caller_fills: fills[0..<lenof fills], configuration: configuration.g.nodes, imports: data.imports[0..<imported_count], facts: flow_facts, store: store, slots: slots, bytes: bytes, names: names, declarations: data.declarations[0..<stop], meanings: data.nodes, work: work[0..<lenof work], evidence: tables[0..<source_capacity], selections: selections[0..<8193], cells: cells[0..<65537], rows: type_rows[0..<row_limit], issues: data.reports, contexts: contexts[0..<4096], count: count[0..<checking.count_slots], target: configuration.facts)
     assertions := configuration.g.used[0].assertions <> 0
     checking.program(w, lenof slots, owners, assertions) else (problem)
         --  A later unsupported form must not hide an earlier refusal.

@@ -3,6 +3,7 @@ import compiler/landin/frames
 import compiler/landin/hosted
 import compiler/landin/lowering
 import compiler/landin/optimization
+import compiler/landin/routines
 import compiler/landin/syntax
 import compiler/landin/trap_sites
 import compiler/landin/wasm
@@ -11,7 +12,8 @@ import compiler/landin/wasm
 --  in its comparison program. Only the used prefix belongs to this unit.
 fact_capacity: usize = 67108864
 public size: usize = fact_capacity + wasm.scratch_bytes
-failure: type = syntax.no_room | wasm.invalid | hosted.invalid
+public exceeded: atom
+failure: type = exceeded | syntax.no_room | wasm.invalid | hosted.invalid
 
 flag: (b: wasm.buffer, yes: bool) -> none ! wasm.invalid =
     try wasm.unsigned(b, if yes then 1 else 0 end if)
@@ -138,9 +140,8 @@ site: (b: wasm.buffer, bases: []usize, file: usize, first: usize) -> none ! wasm
 end site
 
 routine: (h: hosted.context, b: wasm.buffer, r: lowering.item, bases: []usize,
-          info: []hosted.witness_table, values: []mut frames.location, inout sig: usize) -> none ! failure =
-    mut cells: [16384]frames.location = zeroed
-    mut starts: [16384]usize = zeroed
+          info: []hosted.witness_table, cells: []mut frames.location, starts: []mut usize,
+          values: []mut frames.location, inout sig: usize) -> none ! failure =
     mut offsets: [131072]usize = zeroed
     fail syntax.no_room when r.slots > lenof cells or r.values > lenof values
     for i in usize(0)..<r.slots do cells[i].kind = 1 end for
@@ -228,7 +229,9 @@ public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool,
         try signature(h, b, r)
         --  Imported functions and static function images can be used
         --  indirectly even when no instruction takes their address.
-        if r.foreign <> 0 or r.exposed <> 0 then exposed[i] = true end if
+        --  Naming the entry "main" repeats its implicit export. Only
+        --  an actual reference below needs a table slot for that entry.
+        if r.foreign <> 0 or (r.exposed <> 0 and i + 1 <> roots.main_item) then exposed[i] = true end if
         for part in h.t.descriptors[r.descriptors..<r.descriptors + r.descriptor_count] do
             if part.target <> 0 then exposed[part.target - 1] = true end if
         end for
@@ -270,8 +273,9 @@ public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool,
         r := items[i]
         try flag(b, r.datum <> 0)
         if r.datum <> 0 then
-            datum := try hosted.describe(h, i + 1)
-            try flag(b, datum.kind == hosted.thread_data)
+            --  Even a freestanding module addresses thread storage
+            --  relative to its instance's TLS base.
+            try flag(b, r.declaration <> 0 and h.w.store.items[checking.declared(h.w, r.declaration) - 1].thread <> 0)
         else
             try flag(b, exposed[i])
             try wasm.unsigned(b, i + 1)
@@ -309,13 +313,20 @@ public emit: (h: hosted.context, roots: hosted.roots, wasi: bool, browser: bool,
     end for
     --  Wasm locals have no spill homes. Layout writes only zero offsets
     --  to these entries, so all routines can share one blank workspace.
-    mut values: [73728]frames.location = zeroed
+    --  Match the driver slot pool and per-routine instruction budget.
+    --  Layout rewrites each occupied slot offset for the next routine.
+    mut cells: [98304]frames.location = zeroed
+    mut starts: [98304]usize = zeroed
+    mut values: [routines.value_capacity]frames.location = zeroed
     mut sig := lenof items
     for r in items do
         continue when r.datum <> 0 or r.foreign <> 0
-        try routine(h, b, r, bases[0..<n], info, values, sig)
+        try routine(h, b, r, bases[0..<n], info, cells, starts, values, sig)
     end for
     source: wasm.reader = (bytes: facts[0..<count[0]], used: count[1..<2])
     output: wasm.buffer = (bytes: h.o.bytes, used: h.o.used)
-    try wasm.translate(source, output, storage[fact_capacity..<size])
+    wasm.translate(source, output, storage[fact_capacity..<size]) else begin
+        fail exceeded when wasm.exceeded() <> 0
+        fail wasm.invalid
+    end
 end emit
