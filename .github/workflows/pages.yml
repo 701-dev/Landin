@@ -3,15 +3,6 @@
 #  This is not a gate.  It renders the documents, verifies that the render
 #  dropped nothing, and deploys; it runs no compiler test.  The gate is
 #  gate.yml.
-#
-#  The licensed code face is not in this repository and never will be:
-#  MonoLisa's EULA licenses it to one licensee and forbids supplying the
-#  font data on.  It is fetched at build time from the maintainer's own
-#  object storage, the family's one source for this project, which
-#  assets/fonts.py names and where a developer's `fonts.py --fetch` takes
-#  its copy too; what arrives is held to assets/fonts/licensed.sha256
-#  (D1336).  A build that cannot reach it renders in the fallback stack,
-#  so the fetch is fatal rather than best-effort.
 
 name: pages
 
@@ -105,18 +96,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Fetch the licensed face
-        run: |
-          set -eu
-          dest="${RUNNER_TEMP}/licensed-fonts"
-          #  The stylesheet is the list of faces, so a subset added upstream
-          #  arrives without editing this workflow.  It is text from outside
-          #  the repository, so fonts.py fetches a face only as woff2/FILE,
-          #  reads what arrived as a render will, pins included, and only
-          #  then gives it the directory's name.
-          LANDIN_FONTS="$dest" python3 assets/fonts.py --fetch
-          echo "LANDIN_FONTS=$dest" >> "$GITHUB_ENV"
 
       - name: Render and verify
         run: python3 docs/site/render_html.py --from . --verify

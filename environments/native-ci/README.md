@@ -78,8 +78,7 @@ Schema-2 policies explicitly name `routine` or `milestone` and the debugger
 choice; new approvals expose the scope and required job hashes. Missing jobs,
 substituted commands or relabelled scope are refused. There is no recording-mode
 or incremental acceptance. `HOST-ONLY` is allowed only in routine debug scope;
-release runtime/ABI execution remains complete. Private font absence is
-recorded explicitly; publication still requires the licensed fonts.
+release runtime/ABI execution remains complete.
 
 The [validation workflow](../../docs/process.md) describes the development
 loop that replaced it; the measured costs of this one are in that file's

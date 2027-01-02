@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""assets/fonts.py reads a family's stylesheet without trusting it.
-
-The licensed family's stylesheet is fetched at publish time from storage
-outside the repository, and what the module makes of it lands inside a
-`<style>` element on every page.  These cases give the module a stylesheet
-that tries to leave that element, a declaration or the fonts directory, a
-pinned file that changed, and a source to fetch from that names files it
-should not.  A bare `--fetch` fills the cache from the project's storage,
-replaces only a directory a fetch made, and keeps the earlier copy when
-the new one is refused.
-"""
-import contextlib
-import hashlib
-import io
-import os
+"""Exercise the stylesheet parser and the vendored site fonts."""
 from pathlib import Path
 import sys
 import tempfile
@@ -23,9 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "assets"))
 import fonts  # noqa: E402
 
-HEADER = "/*! MonoLisa, licensed to one site. @preserve */\n"
+HEADER = "/*! Example. @preserve */\n"
 FACE = """@font-face {
-  font-family: 'MonoLisaCode';
+  font-family: 'Maple Mono';
   font-style: %(style)s;
   font-weight: 100 900;
   src: url(%(url)s) format('woff2');
@@ -34,33 +20,24 @@ FACE = """@font-face {
 """
 
 
-class Licensed(unittest.TestCase):
+class Stylesheet(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.source = self.root / "source"
-        saved = fonts.PINS, os.environ.get(fonts.LICENSED_VAR)
-        fonts.PINS = self.root / "licensed.sha256"
-        os.environ[fonts.LICENSED_VAR] = str(self.source)
+        self.source = self.root
+        self.addCleanup(setattr, fonts, "VENDOR", fonts.VENDOR)
+        self.addCleanup(setattr, fonts, "FAMILIES", fonts.FAMILIES)
+        fonts.VENDOR = self.root
+        fonts.FAMILIES = (fonts.FAMILIES[1],)
 
-        def restore():
-            fonts.PINS = saved[0]
-            if saved[1] is None:
-                os.environ.pop(fonts.LICENSED_VAR, None)
-            else:
-                os.environ[fonts.LICENSED_VAR] = saved[1]
-        self.addCleanup(restore)
-
-    def family(self, header=HEADER, url="/woff2/0-MonoLisa.woff2", more="",
-               style="normal", files=("0-MonoLisa.woff2",)):
-        folder = self.source / "monolisa"
+    def family(self, header=HEADER, url="/woff2/Example.woff2", more="",
+               style="normal", files=("Example.woff2",)):
+        folder = self.source / "maple-mono"
         (folder / "woff2").mkdir(parents=True, exist_ok=True)
         for name in files:
             (folder / "woff2" / name).write_bytes(b"wOF2 " + name.encode())
-        (folder / "LICENSE.md").write_text("terms\n")
-        (self.source / "README.md").write_text("the faces\n")
-        (folder / "monolisa.css").write_text(
+        (folder / "maple-mono.css").write_text(
             header + FACE % dict(url=url, more=more, style=style))
 
     def refused(self, words):
@@ -72,8 +49,8 @@ class Licensed(unittest.TestCase):
         self.family()
         block = fonts.css()
         self.assertIn(HEADER.strip(), block)
-        self.assertIn('@font-face{src:url(fonts/0-MonoLisa.woff2) format("woff2");'
-                      "font-family:'MonoLisaCode';font-style:normal;"
+        self.assertIn('@font-face{src:url(fonts/Example.woff2) format("woff2");'
+                      "font-family:'Maple Mono';font-style:normal;"
                       "font-weight:100 900;unicode-range:U+0000-00FF, U+26??;"
                       "font-display:swap}", block)
         self.assertNotIn("<", block)
@@ -100,175 +77,22 @@ class Licensed(unittest.TestCase):
             self.family(url=url)
             self.refused("a face's file is named")
 
-    def test_a_pinned_file_that_changed_is_refused(self):
-        self.family()
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(fonts.main(["--pin"]), 0)
-        pinned = fonts.pins()
-        self.assertEqual(sorted(pinned), ["monolisa/monolisa.css",
-                                          "monolisa/woff2/0-MonoLisa.woff2"])
-        self.assertEqual(pinned["monolisa/woff2/0-MonoLisa.woff2"],
-                         hashlib.sha256(b"wOF2 0-MonoLisa.woff2").hexdigest())
-        fonts.css()
-        face = self.source / "monolisa/woff2/0-MonoLisa.woff2"
-        face.write_bytes(b"another face")
-        self.refused("monolisa/woff2/0-MonoLisa.woff2 is not the file")
-        self.family()
-        sheet = self.source / "monolisa/monolisa.css"
-        sheet.write_text(sheet.read_text() + "/* a later edit */\n")
-        self.refused("monolisa/monolisa.css is not the file")
-        # A face the stylesheet came to name after the pin is not pinned.
-        self.family(url="/woff2/1-MonoLisa.woff2", files=("1-MonoLisa.woff2",))
-        fonts.PINS.write_text("%s  monolisa/monolisa.css\n" % hashlib.sha256(
-            sheet.read_bytes()).hexdigest())
-        self.refused("monolisa/woff2/1-MonoLisa.woff2 is not pinned")
-        fonts.PINS.write_text("not a pin\n")
-        self.refused("not a DIGEST  PATH line")
-
-    def fetch(self):
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            status = fonts.main(["--fetch", self.source.as_uri(), str(self.root / "fetched")])
-        return status, said.getvalue()
-
-    def test_fetch_takes_the_faces_the_stylesheet_names(self):
-        self.family()
-        status, said = self.fetch()
-        self.assertEqual(status, 0, said)
-        fetched = self.root / "fetched"
-        self.assertEqual(sorted(path.relative_to(fetched).as_posix()
-                                for path in fetched.rglob("*") if path.is_file()),
-                         [fonts.FETCHED, "README.md", "monolisa/LICENSE.md",
-                          "monolisa/monolisa.css", "monolisa/woff2/0-MonoLisa.woff2"])
-        # Unpinned, it says so where the run's summary shows it.
-        self.assertIn("::warning::the licensed face is not pinned", said)
-        # It refuses to fetch over something that is already there.
-        status, said = self.fetch()
-        self.assertEqual(status, 1)
-        self.assertIn("wants a new directory", said)
-
-    def test_fetch_writes_nothing_a_stylesheet_names_outside_woff2(self):
-        victim = self.root / "render_html.py"
-        victim.write_text("the renderer\n")
-        (self.source / "served.py").parent.mkdir(parents=True)
-        (self.source / "served.py").write_text("print('served by the bucket')\n")
-        for url in ("../../render_html.py", "../served.py", "/woff2/../../served.py",
-                    "/served.py", "woff2/sub/x.woff2"):
-            with self.subTest(url=url):
-                self.family(url=url)
-                status, said = self.fetch()
-                self.assertEqual(status, 1, said)
-                self.assertIn("which is not woff2/FILE.woff2", said)
-                self.assertEqual(victim.read_text(), "the renderer\n")
-                # Nothing of the refused fetch is left, under its name or beside it.
-                self.assertEqual(sorted(path.name for path in self.root.iterdir()),
-                                 ["render_html.py", "source"])
-
-    def test_fetch_holds_what_arrived_to_the_pins(self):
-        self.family()
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(fonts.main(["--pin"]), 0)
-        (self.source / "monolisa/woff2/0-MonoLisa.woff2").write_bytes(b"replaced in the bucket")
-        os.environ[fonts.LICENSED_VAR] = str(self.root / "nowhere")
-        status, said = self.fetch()
-        self.assertEqual(status, 1, said)
-        self.assertIn("is not the file licensed.sha256 pins", said)
-
-    def test_an_unpinned_fetch_brings_a_replacement_down_to_be_pinned(self):
-        self.family()
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(fonts.main(["--pin"]), 0)
-        (self.source / "monolisa/woff2/0-MonoLisa.woff2").write_bytes(b"the new package")
-        os.environ[fonts.LICENSED_VAR] = str(self.root / "nowhere")
-        dest = self.root / "fetched"
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            status = fonts.main(["--fetch", self.source.as_uri(), str(dest),
-                                 "--unpinned"])
-        self.assertEqual(status, 0, said.getvalue())
-        self.assertIn("checked for form only", said.getvalue())
-        # Its form is still held: a face outside woff2/ is refused.
-        self.family(url="../served.py")
-        with contextlib.redirect_stdout(io.StringIO()) as refused:
-            status = fonts.main(["--fetch", self.source.as_uri(),
-                                 str(self.root / "again"), "--unpinned"])
-        self.assertEqual(status, 1)
-        self.assertIn("which is not woff2/FILE.woff2", refused.getvalue())
-        # And the pins hold again for the next fetch.
-        self.family()
-        (self.source / "monolisa/woff2/0-MonoLisa.woff2").write_bytes(b"the new package")
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            status = fonts.main(["--fetch", self.source.as_uri(),
-                                 str(self.root / "pinned")])
-        said = said.getvalue()
-        self.assertEqual(status, 1, said)
-        self.assertIn("is not the file licensed.sha256 pins", said)
-        # Pinning from what the unpinned fetch brought makes it the pinned copy.
-        os.environ[fonts.LICENSED_VAR] = str(dest)
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(fonts.main(["--pin"]), 0)
-        self.assertEqual(fonts.pins()["monolisa/woff2/0-MonoLisa.woff2"],
-                         hashlib.sha256(b"the new package").hexdigest())
-
-    def bare_fetch(self):
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            status = fonts.main(["--fetch"])
-        return status, said.getvalue()
-
-    def test_a_bare_fetch_fills_the_cache_from_the_project_s_storage(self):
-        self.family()
-        saved = fonts.LICENSED_SOURCE, os.environ.get("XDG_CACHE_HOME")
-        self.addCleanup(lambda: (setattr(fonts, "LICENSED_SOURCE", saved[0]),
-                                 os.environ.pop("XDG_CACHE_HOME", None) if saved[1] is None
-                                 else os.environ.__setitem__("XDG_CACHE_HOME", saved[1])))
-        fonts.LICENSED_SOURCE = self.source.as_uri()
-        os.environ["XDG_CACHE_HOME"] = str(self.root / "cache")
-        os.environ.pop(fonts.LICENSED_VAR)
-        cache = self.root / "cache/landin/fonts"
-        self.assertEqual(fonts.licensed_root(), cache)
-        self.assertEqual(fonts.missing(), ["MonoLisaCode"])
-        status, said = self.bare_fetch()
-        self.assertEqual(status, 0, said)
-        self.assertIn("fetched into %s" % cache, said)
-        self.assertEqual(fonts.missing(), [])
-        self.assertIn("0-MonoLisa.woff2", [name for name, _ in fonts.files()])
-        # Fetching again replaces what the first fetch made.
-        (self.source / "monolisa/woff2/0-MonoLisa.woff2").write_bytes(b"wOF2 the next one")
-        status, said = self.bare_fetch()
-        self.assertEqual(status, 0, said)
-        self.assertEqual((cache / "monolisa/woff2/0-MonoLisa.woff2").read_bytes(),
-                         b"wOF2 the next one")
-        # A fetch that is refused leaves the copy it would have replaced.
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(fonts.main(["--pin"]), 0)
-        (self.source / "monolisa/woff2/0-MonoLisa.woff2").write_bytes(b"changed in storage")
-        status, said = self.bare_fetch()
-        self.assertEqual(status, 1, said)
-        self.assertIn("is not the file licensed.sha256 pins", said)
-        self.assertEqual((cache / "monolisa/woff2/0-MonoLisa.woff2").read_bytes(),
-                         b"wOF2 the next one")
-        self.assertEqual(sorted(path.name for path in cache.parent.iterdir()), ["fonts"])
-
-    def test_a_bare_fetch_replaces_only_a_directory_a_fetch_made(self):
-        self.family()
-        saved = fonts.LICENSED_SOURCE
-        self.addCleanup(setattr, fonts, "LICENSED_SOURCE", saved)
-        fonts.LICENSED_SOURCE = self.source.as_uri()
-        mine = self.root / "mine"
-        (mine / "monolisa").mkdir(parents=True)
-        (mine / "monolisa/notes.txt").write_text("a developer's own files\n")
-        os.environ[fonts.LICENSED_VAR] = str(mine)
-        status, said = self.bare_fetch()
-        self.assertEqual(status, 1, said)
-        self.assertIn("was not made by --fetch, so it is not replaced", said)
-        self.assertEqual((mine / "monolisa/notes.txt").read_text(), "a developer's own files\n")
-        self.assertEqual(sorted(path.name for path in self.root.iterdir()), ["mine", "source"])
-
+    def test_missing_face_stops_the_render(self):
+        self.family(files=())
+        with self.assertRaises(FileNotFoundError):
+            fonts.css()
 
 
 class Vendored(unittest.TestCase):
+    def test_code_styles_and_weights_ship_together(self):
+        self.assertTrue(fonts.stack("mono").startswith('"Maple Mono",'))
+        self.assertEqual({(f.decls["font-style"], f.decls["font-weight"])
+                          for f in fonts.faces("mono")},
+                         {(style, weight) for style in ("normal", "italic")
+                          for weight in ("400", "500", "600", "700")})
+        self.assertEqual({path for _, path in fonts.files()},
+                         set(fonts.VENDOR.glob("*/woff2/*.woff2")))
+
     def test_the_vendored_family_reads_and_carries_no_markup(self):
         block = fonts.css()
         self.assertIn("@font-face{src:url(fonts/", block)

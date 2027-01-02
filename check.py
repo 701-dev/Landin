@@ -6261,6 +6261,8 @@ def third_party_notices():
     inventory = read_file(os.path.join(ROOT, "LICENSE"), encoding="utf-8")
     notices = {
         "assets/icons.py": ("Lucide", "ISC"),
+        "assets/fonts/maple-mono/OFL.txt":
+            ("The Maple Mono Project Authors", "SIL Open Font License"),
         "assets/fonts/nunito-sans/OFL.txt":
             ("The Nunito Sans Project Authors", "SIL Open Font License"),
         "highlight/tree-sitter/src/tree_sitter/LICENSE":
@@ -10361,23 +10363,9 @@ def check_fonts(full_run):
     this is a check the vendoring is still wide enough and not a check the
     documents stayed narrow.
 
-    The code face is licensed rather than vendored -- its EULA forbids
-    passing the files on, so they are not in the repository, and
-    `python3 assets/fonts.py --fetch` brings the pinned copy from the
-    project's object storage to where the module finds it, through
-    `LANDIN_FONTS` or in the cache directory.  A host that has not
-    fetched it is an ordinary host, not a broken one: the family's
-    coverage is reported skipped rather than failed.  The gate's
-    `documents` job fetches it before this check, so the coverage is
-    checked on every candidate; the publishing workflow refuses only its
-    absence.
-
-    The code face's subsets were cut in the foundry's customiser, and a
-    few characters the documents set in code are in no package of it.
-    `UNCARRIED` in the module names each one a document sets anyway, with
-    its reason, and the page sets it in the stack behind the family; an undeclared one
-    still fails, and a declaration a subset has come to carry, or that no
-    document holds any more, fails too.
+    Code coverage comes from the shared character map of the vendored
+    faces. Check their hashes before using it. The prose subsets still
+    use the ranges declared by their stylesheet.
     """
     if not full_run:
         return []
@@ -10389,78 +10377,33 @@ def check_fonts(full_run):
             return []
 
     out = []
-    code = read_file(module, encoding="utf-8")
     css = read_file(site, encoding="utf-8")
-
-    #  Where the module looks for a licensed family, asked of the module
-    #  itself, so this check and the renderer cannot look in two
-    #  different places.  It is loaded by path under a name of its own:
-    #  the check may run over a copy of the tree another check imported.
-    loader = importlib.util.spec_from_file_location("check_fonts_module",
-                                                    module)
-    located = importlib.util.module_from_spec(loader)
-    try:
-        loader.loader.exec_module(located)
-        licensed_root = str(located.licensed_root())
-    except Exception as error:
-        out.append((module, 1, "no licensed-family location this check "
-                               "can read: %s" % error))
-        return out
-
-    #  Each family, its own stylesheet, and the ranges its subsets carry.
-    families = re.findall(
-        r'family="([^"]+)",\s*\n\s*css="([^"]+)", licensed=(True|False)',
-        code)
-    if not families:
-        out.append((module, 1, "no family this check can read"))
+    loader = importlib.util.spec_from_file_location("check_fonts_module", module)
+    fonts = importlib.util.module_from_spec(loader)
     covered = {}
-    for family, relative, licensed in families:
-        if licensed == "True":
-            source = os.path.join(licensed_root, relative)
-            if not os.path.exists(source):
-                print("check_fonts: %s is not available on this host "
-                      "(looked in %s; python3 assets/fonts.py --fetch "
-                      "fetches it); its coverage was not checked"
-                      % (family, os.path.dirname(source)))
-                continue
-        else:
-            source = os.path.join(ROOT, "assets/fonts", relative)
-            if not os.path.exists(source):
-                out.append((module, 1, "%s names %s, which is not vendored"
-                                       % (family, relative)))
-                continue
-        sheet = read_file(source, encoding="utf-8")
-        spans = []
-        for face in re.findall(r"@font-face\s*\{(.*?)\}", sheet, re.S):
-            #  A src url that resolves nowhere is a face the browser skips
-            #  in silence, falling through to the next subset or the stack.
-            for url in re.findall(r"url\(\s*['\"]?([^'\")]+?)['\"]?\s*\)",
-                                  face):
-                name = os.path.basename(url)
-                if not os.path.exists(os.path.join(os.path.dirname(source),
-                                                   "woff2", name)):
-                    out.append((relative, 1, "asks for %s, which is not in "
-                                             "woff2/" % name))
-            found = re.search(r"unicode-range:\s*([^;}]+)", face)
-            if not found:
-                #  No range means the whole of Unicode, which is what an
-                #  unsubsetted family says, and it covers everything.
-                spans.append((0, 0x10FFFF))
-                continue
-            for low, high in re.findall(r"U\+([0-9A-Fa-f]+)(?:-([0-9A-Fa-f]+))?",
-                                        found.group(1)):
-                spans.append((int(low, 16), int(high or low, 16)))
-        if not spans:
-            out.append((relative, 1, "no @font-face this check can read"))
-        else:
-            covered[family] = spans
+    try:
+        loader.loader.exec_module(fonts)
+        for spec in fonts.FAMILIES:
+            faces = fonts.faces(spec["role"])
+            if spec["role"] == "mono":
+                # A full webfont has no CSS range. Bind the extracted cmap
+                # to every style so a replacement cannot silently lose glyphs.
+                path = faces[0].path.parents[1] / "coverage.json"
+                data = json.loads(path.read_text(encoding="utf-8"))
+                hashes = {face.name: hashlib.sha256(face.path.read_bytes()).hexdigest()
+                          for face in faces}
+                if hashes != data["sha256"]:
+                    raise ValueError(f"{path} does not match the code faces; "
+                                     "see assets/fonts/README.md")
+                spans = [(int(a, 16), int(b, 16))
+                         for a, b in fonts.RANGE.findall(data["ranges"])]
+            else:
+                spans = [pair for face in faces for pair in face.ranges]
+            covered[spec["family"]] = spans
+    except Exception as error:
+        return [(module, 1, "cannot read vendored fonts: %s" % error)]
 
-    #  The characters a family declares it leaves to its stack, each with
-    #  its reason, so a known gap is named once rather than failing every
-    #  run on a host that has the family.
-    declared = getattr(located, "UNCARRIED", {})
-    licensed_names = {family for family, _, licensed in families
-                      if licensed == "True"}
+    declared = fonts.UNCARRIED
 
     #  Every document the pages are rendered from, read out of the
     #  renderer rather than listed again here.
@@ -10478,14 +10421,8 @@ def check_fonts(full_run):
                 and ch not in declared.get(family, {})
                 and not any(low <= ord(ch) <= high for low, high in spans)})
             if missing:
-                if family in licensed_names:
-                    remedy = ("cut a package that does in the foundry's "
-                              "customiser and pin it (assets/fonts/README.md), "
-                              "or, where the font has no glyph for it, name "
-                              "each in assets/fonts.py's UNCARRIED with why "
-                              "it stays")
-                else:
-                    remedy = "vendor the subset that does, in assets/fonts/"
+                remedy = ("vendor a face that does or document the fallback "
+                          "in assets/fonts.py's UNCARRIED")
                 out.append((relative, 1,
                             "%s has no subset carrying %s; %s"
                             % (family, ", ".join("U+%04X" % ord(c)

@@ -932,6 +932,7 @@ class Inventories(unittest.TestCase):
             check, copied=[one for one in every if one != copy])))
 
     NOTICES = ["LICENSE", "assets/icons.py",
+               "assets/fonts/maple-mono/OFL.txt",
                "assets/fonts/nunito-sans/OFL.txt",
                "highlight/tree-sitter/src/tree_sitter/LICENSE",
                "devices/notices/LICENSE.pico-sdk",

@@ -11,8 +11,7 @@ highlighting are all inlined, so one file can be opened from disk,
 mailed, or served as it is.  What sits beside them is what a browser
 showing the document is not the one asking for -- the card a crawler
 fetches, the two icons that want to be files -- and the webfonts, which
-are inlined nowhere because eighty subsets are a megabyte and a page
-carrying its four would carry them again on the next page.
+are shared across pages so the browser can reuse each file.
 
 Nothing here is a parser. The highlighting is not even here: it comes from
 highlight/landin_highlight.py, the one scanner every Landin highlighter is
@@ -328,17 +327,12 @@ body{
   font-family:var(--ui); font-size:16px; line-height:1.6;
   font-feature-settings:"kern" 1,"liga" 1;
 }
-/*  The code face's features: calt and liga draw `->`, `<>` and `:=` as
-    one shape each, and zero slashes the digit.  dlig is the code face's
-    own and is switched on only once that face is known to have loaded
-    (JS sets .mono-dlig): a fallback face's dlig draws a struck `st`.  */
+/* Maple Mono uses calt for programming ligatures. */
 code,pre,.mono,.tag,.cite,.label{
   font-family:var(--mono);
   font-feature-settings:"kern" 1,"calt" 1,"liga" 1,"zero" 1;
 }
-.mono-dlig :is(code,pre,.mono,.tag,.cite,.label){
-  font-feature-settings:"kern" 1,"calt" 1,"liga" 1,"dlig" 1,"zero" 1;
-}
+
 code{
   font-size:.85em; padding:.05rem .18rem; color:var(--ink);
   background:var(--panel-2); border-radius:2px;
@@ -789,23 +783,8 @@ PRINT_CSS = """
 CSS = (CSS.replace("{UI_STACK}", fonts.stack("ui"))
           .replace("{MONO_STACK}", fonts.stack("mono")))
 
-#  The faces themselves are files beside the pages, not data: urls: the
-#  thirty-six subsets come to 650 KB, and a page that carried even the
-#  four an English reader needs would be 140 KiB heavier for glyphs the
-#  next page would carry again.  The declarations are inlined, so a page
-#  still knows what it wants to be set in; `font-display:swap` is what
-#  makes a page whose faces did not arrive readable rather than blank.
-#
-#  A host without the licensed code face renders without it -- the pages
-#  fall to the stack behind the family -- and says so once, here, rather
-#  than failing: the build that must not go out that way is the publish,
-#  and pages.yml's fetch of the face is what refuses it.  A developer
-#  gets the face with `python3 assets/fonts.py --fetch`.
+#  Inline the declarations and share the font files across pages.
 FONT_CSS = fonts.css()
-for _family in fonts.missing():
-    print("render_html: %s is not available on this host; the pages "
-          "fall back to the stack behind it (python3 assets/fonts.py "
-          "--fetch fetches it)" % _family, file=sys.stderr)
 
 #  The theme switch remembers itself.  It stores the theme chosen rather
 #  than the box's state, because the box means "not what the system
@@ -834,7 +813,7 @@ PREVIEW = 400
 
 JS = """
 (function(){
-  var PREVIEW=%d, MONO=%s;
+  var PREVIEW=%d;
   var root=document.documentElement;
   var side=document.querySelector('nav.side');
   var menu=document.getElementById('menu');
@@ -901,25 +880,6 @@ JS = """
       if(t) t.scrollIntoView({block:'start',behavior:'instant'});
     }); }); });
   })();
-
-  /* The code face's discretionary ligatures are its own; a fallback
-     face's draw a struck `st`.  They go on only once the face itself has
-     loaded. */
-  if(document.fonts && MONO){
-    var mono=function(){
-      var on=false;
-      document.fonts.forEach(function(f){
-        if(f.family.replace(/["']/g,'')===MONO && f.status==='loaded') on=true;
-      });
-      if(on) root.classList.add('mono-dlig');
-      return on;
-    };
-    if(!mono()){
-      document.fonts.addEventListener('loadingdone',function once(){
-        if(mono()) document.fonts.removeEventListener('loadingdone',once);
-      });
-    }
-  }
 
   /* copy a listing */
   function selectCode(b,pre){
@@ -1206,8 +1166,7 @@ JS = """
   }
   window.addEventListener('hashchange',function(){ hide(); lit(); }); lit();
 })();
-""" % (PREVIEW, json.dumps("" if fonts.family("mono") in fonts.missing()
-                           else fonts.family("mono")))
+""" % PREVIEW
 
 
 def esc(text):
@@ -2644,7 +2603,7 @@ def says_json(region, says):
 
 #  A page can link its style and scripts rather than carry them.  Read as
 #  text -- by a fetch tool, a screen reader's text mode or `curl | sed` --
-#  an inline page opens with 28 KB of @font-face rules and two scripts, and
+#  an inline page opens with @font-face rules and two scripts, and
 #  a library page then lists every module's name before the module.  A
 #  linked page names its files in the head, loads the theme from a file
 #  where the inline script stood, so the box is still set before the first
@@ -3006,11 +2965,6 @@ def write_resources(docs, extra_pages=()):
     (SITE / "apple-touch-icon.png").write_bytes(
         landin_icon.card(180, 180, share=0.62))
 
-    #  The faces.  Which of the thirty-six a reader fetches is the browser's
-    #  decision, from the `unicode-range` of each: an English page asks
-    #  for four of them, and a page that gained an arrow would ask for a
-    #  fifth without the build being changed.  That is the reason the
-    #  subsets are shipped whole rather than merged into one file.
     fonts_dir = SITE / fonts.OUT_DIR
     fonts_dir.mkdir(exist_ok=True)
     for name, source in fonts.files():

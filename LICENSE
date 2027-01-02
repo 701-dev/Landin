@@ -24,6 +24,8 @@ Third-party material carries its own notice next to it. Preserve those
 notices when copying the corresponding material:
 
   * Lucide icon paths: ISC; notice in assets/icons.py.
+  * Maple Mono font files: SIL Open Font License 1.1;
+    notice in assets/fonts/maple-mono/OFL.txt.
   * Nunito Sans font files: SIL Open Font License 1.1;
     notice in assets/fonts/nunito-sans/OFL.txt.
   * The routines of core/math ported from FreeBSD's msun: Sun
@@ -98,12 +100,6 @@ notices when copying the corresponding material:
     device header, Apache-2.0, licence in
     devices/notices/LICENSE-Apache-2.0.stm32h7. Each fixture's NOTICE says
     which; the headers are fetched by hash and not in this tree.
-
-The optional MonoLisa files are fetched from the project's font storage
-by assets/fonts.py and are not included in this tree, which holds only
-their SHA-256 digests in assets/fonts/licensed.sha256. Their separate
-license is documented in assets/fonts/README.md; this project's dual terms
-do not apply to them.
 
 Unless you state otherwise, a contribution you intentionally submit for
 inclusion in this repository is licensed under the same dual terms, without

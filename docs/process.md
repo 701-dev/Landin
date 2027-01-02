@@ -1166,7 +1166,7 @@ claim.
 | job | runner | runs |
 |---|---|---|
 | `inputs` | `ubuntu-24.04-arm` | choose tier (`lean` on pushes/PRs, `full` on schedule/`scope=full`/`Gate: complete`, `boards` on `scope=boards`) and `selected` jobs; verify tier-matching reuse for an identical candidate, explanatory edit or release flake-hash commit (D4339); take passed boards/timing/manifests where allowed (D1647, D1649, D2775, D6020) |
-| `documents` | `ubuntu-24.04` | Python 3.12, `assets/fonts.py --fetch`, cached `.scratch/check-grammar-corpus.json`, `check.py` over full history (about 15–22 s warm, 48–58 s job total), and `scripts/commit_identity.py` |
+| `documents` | `ubuntu-24.04` | Python 3.12, cached `.scratch/check-grammar-corpus.json`, `check.py` over full history (about 15–22 s warm, 48–58 s job total), and `scripts/commit_identity.py` |
 | `scripts` | `ubuntu-24.04` | under the image's own Python 3.12, every `scripts/tests` module at once through `scripts/script_tests.py`, `check.py`'s controls among them in shards, every workflow through the pinned actionlint and its `run:` scripts through the pinned shellcheck, which `scripts/actionlint.py --install` fetches and verifies, and the determinism, quality and debugging controls |
 | `linux-debug-build` | `ubuntu-24.04` | build the debug executables once for the `compiler` shards, `compiler-checks`, `wasm`, `crypto`, `build-modes` and the Linux x86-64 determinism manifest |
 | `compiler` matrix | `ubuntu-24.04` | the debug compiler's complete suite in four `--shard` jobs, `compiler-1` to `compiler-4`, at `LANDIN_TEST_JOBS=8`, every library body checked among it (D3555) |
@@ -1337,8 +1337,7 @@ push and, where the boards run, requires every host in its matrix to emit
 the same bytes; it emits and hashes but never assembles, links or runs. It
 also supports manual dispatch, which runs every host. `pages.yml`
 publishes <https://www.701.dev> when a site input changes on `main`, or
-when dispatched manually; it fetches the licensed code face from object
-storage because it is not in this repository, renders and verifies, and
+when dispatched manually. It renders and verifies the site and
 runs no compiler test. `scripts/site.sh` renders and packages and does not
 publish. `links.yml` checks changed documents on a push and every document
 weekly or manually; a change to the link checker's configuration, or an

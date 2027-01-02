@@ -270,25 +270,14 @@ site's own, and `check.py` holds them to the stylesheet in
 variant there rather than in a consumer, and keep it standard-library-only
 so the site keeps its no-dependency build. See `assets/README.md`.
 
-The two faces the pages are set in are declared in `assets/fonts.py`, not
-in the site renderer. Each family is the subset webfont package its source
-delivers, and `assets/fonts.py` produces every rendering of them: the
-`@font-face` block a page carries, the `--ui` and `--mono` stacks, and the
-list of files copied beside the pages. `Nunito Sans` is under the OFL and
-vendored in `assets/fonts/`; `MonoLisaCode` is under a foundry EULA that
-forbids passing the files on, so it is not in the repository: its one source
-is the project's object storage, pinned by `assets/fonts/licensed.sha256`,
-and `python3 assets/fonts.py --fetch` brings it to a host, into the cache
-directory or the one `LANDIN_FONTS` names. A host without it renders in the
-fallback stack while the publishing workflow refuses. The module reads each
-family's own stylesheet rather than transcribing thirty-six `unicode-range`
-lists, and `check.py` holds every character of every rendered document to
-falling inside a subset of both families, because a range nobody covers is
-a paragraph in a fallback face that no word count can see; a character the
-code face has no glyph for is accepted only where `UNCARRIED` in the module
-names it with its reason. Add a family there rather than in a consumer,
-keep it standard-library-only, and do not trim the subsets to today's
-documents. See `assets/fonts/README.md`.
+The site uses Nunito Sans for prose and Maple Mono for code. Both families
+are vendored under the SIL Open Font License 1.1 in `assets/fonts/`.
+`assets/fonts.py` reads their stylesheets and supplies the `@font-face`
+rules, the `--ui` and `--mono` stacks and the list of files to copy.
+`check.py` checks the document sources against the prose subsets’ CSS
+ranges and the code faces’ extracted character map. Each exception in
+`UNCARRIED` explains why the site uses a fallback for that character.
+See `assets/fonts/README.md` for the sources and update procedure.
 
 Syntax highlighting lives in `highlight/`, not in the site renderer.
 `highlight/landin_highlight.py` owns the lexical vocabulary rendered by the

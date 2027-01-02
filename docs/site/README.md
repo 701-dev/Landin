@@ -56,16 +56,10 @@ Other repository files, including editor-specific guides, link to their
 canonical source view. URL queries,
 fragments, external links and page-local anchors retain their meaning.
 
-The faces are not chosen here. They come from
-[`assets/fonts.py`](../../assets/fonts/README.md), through which every
-rendering of the two families goes: `Nunito Sans` for prose, vendored, and
-`MonoLisaCode` for code, kept out of the repository as its licence
-requires and fetched from the project's object storage, against the
-digests the repository pins, by `python3 assets/fonts.py --fetch`. So `--ui` and `--mono` cannot name a face the site does not ship
-beside the pages. The `@font-face` rules are read out of each family's own
-stylesheet rather than transcribed: they carry thirty `unicode-range`
-lists, and a mistyped range does not fail the build but quietly sets a
-paragraph in a fallback face.
+[`assets/fonts.py`](../../assets/fonts/README.md) reads both vendored
+stylesheets and supplies the `@font-face` rules, the `--ui` and `--mono`
+stacks and the files copied beside the pages. Nunito Sans sets the prose
+and Maple Mono sets the code. A missing file stops the build.
 
 The mark is not drawn here either. It comes from
 [`assets/icon.svg`](../../assets/README.md) through `landin_icon.py`, which
@@ -116,8 +110,8 @@ target or a quote that ended the attribute would be script on the site.
 ```
 
 Publication is [`.github/workflows/pages.yml`](../../.github/workflows/pages.yml)
-and nothing else. It runs when site inputs change on `main` or on manual dispatch, fetches the licensed code
-face from object storage, renders with the same `--verify` pass, writes the
+and nothing else. It runs when site inputs change on `main` or on manual
+dispatch, renders with the same `--verify` pass, writes the
 `www.701.dev` CNAME and deploys to GitHub Pages. It is not a gate and runs no
 compiler test. Its `concurrency` group serializes publications and never
 cancels one in flight, because a cancelled deploy can leave the site
@@ -134,13 +128,8 @@ separately and either could go stale. Every page still declares which of the
 two it wants to be found at, because a reader who arrives at the other one
 should be told rather than guessed at.
 
-The licensed code face is not in this repository and the workflow fetches it
-from object storage before rendering. That fetch is fatal rather than
-best-effort: a silent fallback publishes a site set in the wrong face, which
-no word count can see.
-
 For a failed publication, inspect the `pages` run in GitHub Actions. The
-`build` job logs show font fetch, render and artifact upload failures; the
+`build` job logs show render and artifact upload failures, and the
 `deploy` job logs and the `github-pages` environment show deployment status.
 If a deploy is still running or its result is unclear, check that run's status
 before starting recovery. Once the cause is resolved, run the `pages` workflow
@@ -196,25 +185,16 @@ because of what they weigh.
 | `og.png` | crawlers, and any chat window a link is pasted into | `og:image` is fetched by things that do not render SVG, and a `data:` URL is not a URL they can fetch |
 | `icon-mono.svg` | Safari, for a pinned tab | Safari has never accepted a `data:` URL for `mask-icon`, so as one it simply did not appear |
 | `apple-touch-icon.png` | iOS, for a home-screen icon | wants a raster |
-| `fonts/*.woff2` | the browser's font loader, once for the whole site | thirty subsets are close to a megabyte, and a page carrying even the three an English reader needs would be 140 KB heavier for glyphs the next page would carry again |
+| `fonts/*.woff2` | the browser's font loader, once for the whole site | the browser can reuse the same files across pages |
 
 The icons in the bar and the copy buttons come from
 [`assets/icons.py`](../../assets/README.md) as one inline `<symbol>` sprite
 per page, referenced with `<use>`: a page carries 140 copy buttons, and as
 inline copies their identical path data came to tens of kilobytes.
 
-The faces are the one row of that table the page cannot do without and
-still look like itself, so the declarations travel in the page even though
-the files do not: `font-display:swap` is what makes a page whose faces
-never arrived show the fallback stack immediately rather than after three
-seconds of invisible text. Which of the thirty subsets a reader fetches is
-the browser's decision, from each face's `unicode-range` — the tour asks
-for three of them. `check.py` holds the other end of that: a document that
-drifts outside the ranges fails the build rather than the page. A host
-that has not fetched the code face renders in the fallback stack and says
-so; `python3 assets/fonts.py --fetch` puts it where the build finds it. What refuses to publish that way is the
-workflow: its font fetch is fatal rather than best-effort, because a
-silent fallback ships a site set in the wrong face.
+The browser chooses files by style, weight and, for Nunito Sans, Unicode
+range. With `font-display:swap`, readers see the fallback stack while the
+files load or if they open an HTML file without its `fonts/` directory.
 
 `llms.txt`, `llms-primer.txt` and `llms-full.txt` sit beside them for a
 reader that is a program. The index is the `llms.txt` convention: a title, a

@@ -203,14 +203,6 @@ jobs:
   #  Documents, grammar and the transcription tables.  Nothing to install
   #  and nothing to build, so this is the fastest verdict available.
   #
-  #  The licensed code face is fetched first, as pages.yml fetches it, so
-  #  check_fonts checks its coverage of every rendered document here.
-  #  Without it check_fonts reports that coverage as not checked, and
-  #  pages.yml would not stop the publish: it refuses only the family's
-  #  absence, not a character none of its subsets carries.  The fetch
-  #  needs no secret: one request of about a megabyte from the pinned
-  #  storage, held to assets/fonts/licensed.sha256.
-  #
   #  The whole history, because the register's age rule reads each row's
   #  age from it and a shallow checkout leaves the rule unchecked.
   documents:
@@ -219,13 +211,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      - name: Fetch the licensed code face
-        run: |
-          set -eu
-          dest="${RUNNER_TEMP}/licensed-fonts"
-          LANDIN_FONTS="$dest" python3 assets/fonts.py --fetch
-          echo "LANDIN_FONTS=$dest" >> "$GITHUB_ENV"
 
       - name: Cache check.py's grammar corpus derivation
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
