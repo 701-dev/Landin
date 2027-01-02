@@ -35,9 +35,11 @@ uv run --no-project --with fonttools --with brotli python3 assets/fonts/maple-mo
 python3 check.py
 ```
 
-The generator compares every face's `cmap`. The checker verifies the file
-digests in `coverage.json` before using its ranges. Nunito Sans coverage
-uses the Google Fonts stylesheet's declared ranges.
+The generator compares every face's `cmap`. To verify an existing map,
+rerun the generator and check that `git diff -- assets/fonts/maple-mono/coverage.json`
+is empty. The standard-library checker verifies the face and range digests
+to catch file replacements and accidental edits between regenerations.
+Nunito Sans coverage uses the Google Fonts stylesheet's declared ranges.
 
 Among the checked document sources, Maple Mono lacks the case-mapping
 examples' ǅ and ǆ and the matrix

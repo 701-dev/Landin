@@ -96,6 +96,7 @@ class Vendored(unittest.TestCase):
     def test_the_vendored_family_reads_and_carries_no_markup(self):
         block = fonts.css()
         self.assertIn("@font-face{src:url(fonts/", block)
+        self.assertIn("The Maple Mono Project Authors. SIL Open Font License 1.1", block)
         self.assertNotIn("<", block)
 
 

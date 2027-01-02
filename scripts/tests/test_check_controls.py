@@ -2195,6 +2195,14 @@ class Vocabularies(unittest.TestCase):
             face.write_bytes(b"changed")
         self.assertIn("coverage.json does not match", self.fonts_with(change)[0])
 
+    def test_edited_ranges_with_unchanged_faces_are_refused(self):
+        def change(root):
+            path = root / "assets/fonts/maple-mono/coverage.json"
+            data = json.loads(path.read_text())
+            data["ranges"] += " U+0180-0180"
+            path.write_text(json.dumps(data))
+        self.assertIn("coverage.json has edited ranges", self.fonts_with(change)[0])
+
     def test_a_stale_fallback_declaration_is_refused(self):
         def declare(root):
             path = root / "assets/fonts.py"

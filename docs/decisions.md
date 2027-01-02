@@ -1503,7 +1503,7 @@ because writing the text layer is what forced them.
 | [D1132](decisions/D1132.md) | A job the rig's runner refuses loses its worker |
 | [D1133](decisions/D1133.md) | A release is cut from a commit on main whose own gate passed, and is public only whole |
 | [D1134](decisions/D1134.md) | A recording replaces a session's messages, and neither a transcript that did not run nor its status |
-| [D1135](decisions/D1135.md) | A page links to an address or to the repository, and a fetched stylesheet is read and not trusted |
+| [D1135](decisions/D1135.md) | A page links to an address or to the repository, and the site checks font stylesheets |
 | [D1336](decisions/D1336.md) | The licensed code face comes from the project's object storage, pinned |
 | [D1337](decisions/D1337.md) | A release tag is an administrator's, its publication waits for approval, and its archives are attested |
 | [D1667](decisions/D1667.md) | A release publishes a user image built from its Linux archives over Debian's own GCC |
@@ -1902,3 +1902,4 @@ because writing the text layer is what forced them.
 | [D8001](decisions/D8001.md) | The 32-bit targets run AES two blocks at a time in bit planes, and GHASH from 32-bit multiplies |
 | [D8002](decisions/D8002.md) | Poly1305 keeps ten 13-bit limbs on 32-bit targets |
 | [D8003](decisions/D8003.md) | The ChaCha block takes its shape from the target |
+| [D8124](decisions/D8124.md) | The site ships Maple Mono for code |

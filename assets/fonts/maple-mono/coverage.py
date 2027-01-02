@@ -25,7 +25,9 @@ def main():
         else:
             ranges.append([point, point])
     spans = " ".join(f"U+{a:04X}-{b:04X}" for a, b in ranges)
-    data = {"sha256": hashes, "ranges": spans}
+    data = {"sha256": hashes,
+            "ranges_sha256": hashlib.sha256(spans.encode("ascii")).hexdigest(),
+            "ranges": spans}
     (root / "coverage.json").write_text(json.dumps(data, indent=2) + "\n")
 
 

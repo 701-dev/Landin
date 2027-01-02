@@ -10395,8 +10395,12 @@ def check_fonts(full_run):
                 if hashes != data["sha256"]:
                     raise ValueError(f"{path} does not match the code faces; "
                                      "see assets/fonts/README.md")
+                ranges = data["ranges"]
+                if hashlib.sha256(ranges.encode("ascii")).hexdigest() != data["ranges_sha256"]:
+                    raise ValueError(f"{path} has edited ranges; regenerate it "
+                                     "as described in assets/fonts/README.md")
                 spans = [(int(a, 16), int(b, 16))
-                         for a, b in fonts.RANGE.findall(data["ranges"])]
+                         for a, b in fonts.RANGE.findall(ranges)]
             else:
                 spans = [pair for face in faces for pair in face.ranges]
             covered[spec["family"]] = spans
